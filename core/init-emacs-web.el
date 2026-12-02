@@ -601,7 +601,9 @@ text properties are invalid."
           (dolist (tag '(owner-sender-tag admin-sender-tag))
             (plist-put (alist-get tag styles) :passive-face 'telega-shadow))
           styles))
-  (add-hook 'enable-theme-functions #'+telega-redraw-for-theme)
+  ;; 主题已固定为 ashen-day，不用 enable-theme-functions 自动重绘：该 hook
+  ;; 每次启用/预览主题都要重刷 Telega root 与全部 chat buffer，实测每次换主
+  ;; 题多花数秒。确需换主题时，换完手动执行 `M-x +telega-redraw-for-theme'。
   (add-hook 'telega-msg-ignore-predicates
             (telega-match-gen-predicate 'msg '(sender is-blocked)))
   (require 'telega-mnz)

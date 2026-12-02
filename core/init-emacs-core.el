@@ -281,6 +281,37 @@
                       (save-place-alist . nil)))
     (add-to-list 'so-long-variable-overrides override)))
 
+;; [large-file] Skip line numbers, hl-line and font-lock in huge files.
+;; 2 MiB: real source files stay below it; logs and dumps rarely need
+;; these three decorations, which cost the most per buffer.
+(defcustom +large-file-threshold (* 2 1024 1024)
+  "Size in characters above which `+large-file-guard' trims a buffer."
+  :type 'integer
+  :group 'files)
+
+(defun +large-file-guard ()
+  "Disable costly decorations above `+large-file-threshold'."
+  (when (> (buffer-size) +large-file-threshold)
+    (dolist (mode '(display-line-numbers-mode hl-line-mode font-lock-mode))
+      (when (and (boundp mode) (symbol-value mode))
+        (funcall mode -1)))
+    (when (fboundp 'global-hl-line-unhighlight)
+      (global-hl-line-unhighlight))
+    (message "Large file (%.1f MiB): line numbers, hl-line, font-lock off"
+             (/ (buffer-size) 1048576.0))))
+
+(defun +large-file-suppress-global-hl-line (fn &rest args)
+  "Skip `global-hl-line-highlight' above `+large-file-threshold'."
+  (unless (> (buffer-size) +large-file-threshold)
+    (apply fn args)))
+
+(unless (advice-member-p #'+large-file-suppress-global-hl-line
+                         'global-hl-line-highlight)
+  (advice-add 'global-hl-line-highlight
+              :around #'+large-file-suppress-global-hl-line))
+
+(add-hook 'find-file-hook #'+large-file-guard)
+
 ;; [glyphless-display] Don't render glyphs, in case of undisplayable characters.
 (use-package glyphless-mode
   :hook (after-init . glyphless-display-mode)
@@ -800,6 +831,16 @@ Like normal Emacs `C-k'.  Kill to end of line and put content in kill-ring."
 ;; No daemon: prot's reasons (crashed before; clearer lifecycle).
 (setq server-client-instructions nil)
 (require 'server)
+;; [server] Raise the listen backlog: `:server t' means QLEN defaults to 5,
+;; so a burst of emacsclient connections can be refused while Emacs is busy.
+;; Only the server socket is rewritten; other network servers are untouched.
+;; Takes effect on the next `server-start' (i.e. after an Emacs restart).
+(defadvice! +server-large-backlog-a (fn &rest args)
+  :around #'make-network-process
+  (if (and (eq (plist-get args :server) t)
+           (equal (plist-get args :name) server-name))
+      (apply fn (plist-put args :server 128))
+    (apply fn args)))
 (unless (or (server-running-p) (daemonp))
   (server-start))
 

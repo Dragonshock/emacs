@@ -153,6 +153,10 @@
    consult-theme
    :preview-key (list "C-M-p" :debounce 0.6 'any))
 
+  ;; `consult-theme' 会为每个候选加载一次做预览；TUI/256 色帧下每次加载都
+  ;; 很贵，故只保留 ashen 两个变体，加上整个 modus 家族（正则串匹配）。
+  (setq consult-themes '(ashen-day ashen-night "\\`modus-"))
+
   (defvar +consult-source-fd
     (list :name     "Find"
           :narrow   ?f

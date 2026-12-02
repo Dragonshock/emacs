@@ -36,26 +36,12 @@
   "The face for the popper mode-line indicator."
   :group 'faces)
 
-(defun +mode-line-box-match-background (&rest _)
-  "Color each mode-line box with that face's own background.
-Ashen draws the box in the foreground color.  Matching the background
-keeps the box without a contrasting outline.  `:overline' is cleared
-so an earlier top-only line does not remain."
-  (dolist (face '(mode-line mode-line-inactive))
-    (let ((background (face-background face nil 'default)))
-      (when (and (stringp background) (not (string-empty-p background)))
-        (set-face-attribute face nil
-                            :overline nil
-                            :box (list :line-width 1 :color background))))))
-
 (defun +tab-bar-selected-underline-off (&rest _)
   "Remove the underline under the selected tab-bar tab.
 Ashen uses that underline as the current-tab mark.  `tab-line' is
 left unchanged."
   (set-face-attribute 'tab-bar-tab nil :underline nil))
 
-(add-hook 'enable-theme-functions #'+mode-line-box-match-background)
-(add-hook 'after-init-hook #'+mode-line-box-match-background)
 (add-hook 'enable-theme-functions #'+tab-bar-selected-underline-off)
 (add-hook 'after-init-hook #'+tab-bar-selected-underline-off)
 
@@ -145,10 +131,12 @@ left unchanged."
         ;; 只读 `unread_unmuted_count'，不再为每个未读事件遍历全部 chat
         ;; 并跑两次 `telega-filter-chats'（上游 telega-core.el 的
         ;; `telega-chats-list' 是 hash-table-values，O(N) 分配）。
+        ;; `online-p' 可能为符号 `unknown'（`frame-focus-state' 返回值），
+        ;; 而 `:inverse-video' 只接受 t/nil，故先强制成布尔。
         (let ((new (let* ((online-p (funcall telega-online-status-function))
                           (count (or (plist-get telega--unread-chat-count :unread_unmuted_count) 0))
                           (text (propertize (concat " T" (unless (zerop count) (number-to-string count)) " ")
-                                            'face `(:inherit font-lock-keyword-face :inverse-video ,online-p))))
+                                            'face `(:inherit font-lock-keyword-face :inverse-video ,(and online-p t)))))
                      `((tab-bar-telega menu-item ,text telega
                                        :help "Open Telega")))))
           ;; `equal' ignores text properties, and the online indicator

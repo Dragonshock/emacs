@@ -33,6 +33,8 @@ __pycache__/
 /AGENTS.md
 /dev-docs/
 /scripts/update-gnus-sources
+# Machine-local Telega tdlib installer (environment-specific build paths).
+/scripts/install-telega-tdlib
 # Elfeed local-feed generators: machine-private (no secrets in repo, but they
 # encode this machine's feed setup).  Config tolerates their absence; recover
 # from commit 557ed0c if moving to a new machine.

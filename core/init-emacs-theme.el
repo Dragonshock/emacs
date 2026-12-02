@@ -1,9 +1,26 @@
 ;;; -*- lexical-binding: t -*-
-;; Declared here, not in init-emacs-ui: `init.el' requires init-emacs-theme before init-emacs-ui and
-;; +load-theme runs immediately below (tty-setup-hook with
-;; :unless-daemonp-call-immediately). The declaration is what puts
-;; straight/build/ashen on `custom-theme-load-path' and `load-path', so it must
-;; precede the first `load-theme' call.
+;; [modus-themes] Local fork of protesilaos/modus-themes with local tweaks.
+(use-package modus-themes
+  :load-path "/Users/dragon/repo/local/modus-themes"
+  :demand t)
+
+;; [modus-themes] Trial overrides.  Add (KEY VALUE) pairs here; VALUE is
+;; a color string or another named color.  Move settled pairs into the
+;; fork's palettes and remove them here.
+(setq modus-themes-common-palette-overrides
+      '((number fg-link)))
+
+;; Per-variant examples (uncomment to use):
+;; (setq modus-operandi-palette-overrides '((bg-main "#fafafa")))
+;; (setq modus-vivendi-palette-overrides '((bg-main "#0d0e1c")))
+
+;; Style options:
+(setq modus-themes-italic-constructs t)
+(setq modus-themes-bold-constructs t)
+;; (setq modus-themes-mixed-fonts t)
+;; (setq modus-themes-variable-pitch-ui t)
+
+;; [ashen] Kept for study; the default theme is the Modus fork above.
 (use-package ashen
   :straight (:host github :repo "LuciusChen/ashen")
   :demand t)
@@ -30,7 +47,7 @@
         (selection      . "#d0d0d0")   ; 252
         (region         . "#c6c6c6"))) ; 251
 
-(defcustom +theme 'ashen-day
+(defcustom +theme 'modus-operandi
   "The fixed theme used by both GUI and TUI frames."
   :type 'symbol
   :group 'faces)

@@ -439,7 +439,7 @@ t，之后恢复并 ~redraw-frame~（daemon 下跳过）——这一段专治深
 
 *** Appearance
 
-- ~init-emacs-theme~ —— 固定亮色主题 ~ashen-day~（GUI 与 TUI 都是），不跟随系统明暗。
+- ~init-emacs-theme~ —— 固定亮色主题 ~modus-operandi~（本机 fork；GUI 与 TUI 都是），不跟随系统明暗。
 - ~init-emacs-ui~ —— 窗口装饰、行号、边框等视觉细节。
 - ~init-emacs-platform~ —— macOS 特化：~s-~ 快捷键（外观跟随已随固定主题决定删除）。
 - ~init-emacs-highlight~ —— 高亮类小包的取舍（被注释掉的那些是否决，不是待办）。
@@ -1214,6 +1214,51 @@ File 菜单里的子项、以及列出成 buffer 的 ~recentf-open-files~（这�
                       (font-lock-maximum-decoration . 1)
                       (save-place-alist . nil)))
     (add-to-list 'so-long-variable-overrides override)))
+#+end_src
+
+*** The =init-emacs-core.el= section for a large-file guard
+
+~so-long~ 处理的是「行太长」，这里补另一个会被误认为 Emacs 卡死的场景：文件本身太大。行号、整行
+高亮、语法高亮这三样都随 buffer 大小线性变贵，几 MiB 之后每次滚动都要重算，体感就是按一下键停半秒。
+
+阈值取 2 MiB：真正的源码文件几乎都在这条线以下；超过的通常是日志、转储、压缩前的大 JSON 这类本来
+也不需要逐行编号和语法着色的文件。只关三个 mode——~display-line-numbers-mode~（每行都要算行号宽度）、
+~hl-line-mode~（滚动到每个新位置都要重画整行高亮）、~font-lock-mode~（对全文做语法分析，是大文件里
+最贵的一项）。本配置用的是 ~global-hl-line-mode~，它通过 ~post-command-hook~ 高亮，不会启用
+buffer-local 的 ~hl-line-mode~，所以下面同时 advice ~global-hl-line-highlight~，让它在超大 buffer 里
+直接跳过。搜索、复制、跳转这些不依赖它们的操作照常可用。
+
+#+begin_src emacs-lisp :tangle core/init-emacs-core.el :mkdirp yes
+;; [large-file] Skip line numbers, hl-line and font-lock in huge files.
+;; 2 MiB: real source files stay below it; logs and dumps rarely need
+;; these three decorations, which cost the most per buffer.
+(defcustom +large-file-threshold (* 2 1024 1024)
+  "Size in characters above which `+large-file-guard' trims a buffer."
+  :type 'integer
+  :group 'files)
+
+(defun +large-file-guard ()
+  "Disable costly decorations above `+large-file-threshold'."
+  (when (> (buffer-size) +large-file-threshold)
+    (dolist (mode '(display-line-numbers-mode hl-line-mode font-lock-mode))
+      (when (and (boundp mode) (symbol-value mode))
+        (funcall mode -1)))
+    (when (fboundp 'global-hl-line-unhighlight)
+      (global-hl-line-unhighlight))
+    (message "Large file (%.1f MiB): line numbers, hl-line, font-lock off"
+             (/ (buffer-size) 1048576.0))))
+
+(defun +large-file-suppress-global-hl-line (fn &rest args)
+  "Skip `global-hl-line-highlight' above `+large-file-threshold'."
+  (unless (> (buffer-size) +large-file-threshold)
+    (apply fn args)))
+
+(unless (advice-member-p #'+large-file-suppress-global-hl-line
+                         'global-hl-line-highlight)
+  (advice-add 'global-hl-line-highlight
+              :around #'+large-file-suppress-global-hl-line))
+
+(add-hook 'find-file-hook #'+large-file-guard)
 #+end_src
 
 *** The =init-emacs-core.el= section for ~glyphless-mode~
@@ -2138,6 +2183,12 @@ Emacs 本体，关掉最后一个帧自然退出，出问题重启的也是一�
 里已经设过一次，这里随 prot 原块整段照搬、再设一次无害。~server-running-p~ 保证已有 socket 不重入
 （别的实例先起了就不重入）；~daemonp~ 时跳过——daemon 自己就是 server。
 
+再补一条高并发小修：~server-start~ 建 socket 时传的是 ~:server t~，而 ~make-network-process~ 对这种
+写法的 listen backlog 默认只取 5。~emacsclient~ 一多（脚本并发调用、编辑器集成同时连进来）就可能在这
+条队列上被拒，表现是连接时好时坏。下面用一条只对 server socket 生效的 advice 把它改成 128：仅当
+~:name~ 等于 ~server-name~ 且 ~:server~ 为 ~t~ 时改写，其它网络 server 不受影响。新值在下次
+~server-start~（即重启 Emacs）时生效，已经起来的 server 不会中途换队列。
+
 + 包名（Emacs 内置）：~server~
 + Git 仓库：
   - GitHub：<https://github.com/emacs-mirror/emacs>（源码随 Emacs 自带）
@@ -2148,6 +2199,16 @@ Emacs 本体，关掉最后一个帧自然退出，出问题重启的也是一�
 ;; No daemon: prot's reasons (crashed before; clearer lifecycle).
 (setq server-client-instructions nil)
 (require 'server)
+;; [server] Raise the listen backlog: `:server t' means QLEN defaults to 5,
+;; so a burst of emacsclient connections can be refused while Emacs is busy.
+;; Only the server socket is rewritten; other network servers are untouched.
+;; Takes effect on the next `server-start' (i.e. after an Emacs restart).
+(defadvice! +server-large-backlog-a (fn &rest args)
+  :around #'make-network-process
+  (if (and (eq (plist-get args :server) t)
+           (equal (plist-get args :name) server-name))
+      (apply fn (plist-put args :server 128))
+    (apply fn args)))
 (unless (or (server-running-p) (daemonp))
   (server-start))
 #+end_src
@@ -2532,43 +2593,69 @@ Squirrel 输入法本体（PID 966）持有，而 GUI Emacs 即使单实例也�
 
 ** The =init-emacs-theme.el= module
 
-这一节的职责只有一条：让 Emacs 恒用亮色主题 ~ashen-day~（GUI 与 TUI 都是，2026-11-27 决定固
-定亮色，不再跟随系统明暗）。它排在 ~init-emacs-ui~（会读主题状态）之前，因为下面那句 ~+load-theme~ 挂在
+这一节的职责只有一条：让 Emacs 恒用亮色主题 ~modus-operandi~（本机 fork 的 modus-themes，GUI 与 TUI
+都是，2026-11-27 决定固定亮色，不再跟随系统明暗）。它排在 ~init-emacs-ui~（会读主题状态）之前，因为下面那句 ~+load-theme~ 挂在
 ~tty-setup-hook~ 上、并且是立即调用的。
 
-*** The =init-emacs-theme.el= section for ~ashen~
+*** The =init-emacs-theme.el= section for ~modus-themes~
 
-~ashen~ 是作者 LuciusChen 的一份低饱和度个人主题，从 Rosé Pine 的移植改出来，分两个变体：
-~ashen-night~ 是炭黑底、dusty rose 与 gold/periwinkle/lilac 作强调色，~ashen-day~ 是暖白底、
-teal-gray 文字配 dusty rose 强调。调色板按语义 key 定义，可以在运行时覆盖而不必改源码。
+本机 fork 了上游 modus-themes：GitHub 为 =Dragonshock/modus-themes=，本地克隆在
+=~/repo/local/modus-themes=；=origin= 指向 fork，=upstream= 指回 =protesilaos/modus-themes=，便于定期
+同步。配置直接用本地克隆（~:load-path~），改源码重启即生效；modus 不再由 straight 管理。
 
-~use-package ashen~ 带 ~:demand t~ 且必须留在文件最前面：这个声明把 =straight/build/ashen= 挂上
-~custom-theme-load-path~ 与 ~load-path~，而同一文件底部的 ~+load-theme~ 通过 ~tty-setup-hook~ 上
-的 ~:unless-daemonp-call-immediately~ 在加载时就会真的跑一次。第一次 ~load-theme~ 必须已经能找到
-ashen 目录，所以这个声明既不能挪到 ~init-emacs-ui~，也不能挪到文件后面——这是全文少数「位置本身就是正确
-性」的地方。紧接着把夜间调色板的三个中性 key 量化到 xterm 调色板的精确点：~current-line~ 用
-~#262626~（235）、~alt-background~ 用 ~#303030~（236）、~selection~ 用 ~#3a3a3a~（237）。原因：
-256 色终端会把 ~#222328~ 近似成蓝色的 17 号、把 ~#2e323a~ 近似成青色的 23 号，块与导航条因此偏色。
-回滚只需删掉那段 ~setq~ 再 tangle，主题原值即恢复。
++ 包名：~modus-themes~
++ Git 仓库：
+  - Fork：<https://github.com/Dragonshock/modus-themes>
+  - 上游：<https://github.com/protesilaos/modus-themes>
 
-日间调色板做了同样的量化（2026-11-27）：~ashen-day~ 的暖白近白 key（~#fffaf4~ 等）在 256 色下会
-近似到 ANSI 15/7，而 Ghostty 的 Gruvbox 主题把这两个索引重映射成奶黄/灰褐——这正是 TUI 出现奶黄块的
-根因（见 notes/046）。因此把 day 的五个中性 key 量化到 232-255 灰阶 ramp 的精确点：~background~ 用
-~#eeeeee~（255）、~current-line~ 用 ~#e4e4e4~（254）、~alt-background~ 用 ~#dadada~（253）、
-~selection~ 用 ~#d0d0d0~（252）、~region~ 用 ~#c6c6c6~（251）。灰阶条目在 GUI 与 TUI 渲染一致。
-GUI 的代价是 day 底色由暖白变成中性浅灰；回滚同样是删掉那段 ~setq~ 再 tangle。
+#+begin_src emacs-lisp :tangle core/init-emacs-theme.el :mkdirp yes
+;;; -*- lexical-binding: t -*-
+;; [modus-themes] Local fork of protesilaos/modus-themes with local tweaks.
+(use-package modus-themes
+  :load-path "/Users/dragon/repo/local/modus-themes"
+  :demand t)
+#+end_src
+
+*** The =init-emacs-theme.el= section for ~modus-themes~ overrides（试色区）
+
+试色时改这里，不动 fork 源码。每条是 ~(键 值)~，值可以写颜色字符串或另一个具名颜色；
+~modus-themes-common-palette-overrides~ 对所有变体生效，单变体用
+~modus-operandi-palette-overrides~ / ~modus-vivendi-palette-overrides~ 等。改完 tangle 并重载主题，
+定稿后把条目搬进 fork 的 palette，再从本区删掉。
+
+#+begin_src emacs-lisp :tangle core/init-emacs-theme.el :mkdirp yes
+;; [modus-themes] Trial overrides.  Add (KEY VALUE) pairs here; VALUE is
+;; a color string or another named color.  Move settled pairs into the
+;; fork's palettes and remove them here.
+(setq modus-themes-common-palette-overrides
+      '((number fg-link)))
+
+;; Per-variant examples (uncomment to use):
+;; (setq modus-operandi-palette-overrides '((bg-main "#fafafa")))
+;; (setq modus-vivendi-palette-overrides '((bg-main "#0d0e1c")))
+
+;; Style options:
+(setq modus-themes-italic-constructs t)
+(setq modus-themes-bold-constructs t)
+;; (setq modus-themes-mixed-fonts t)
+;; (setq modus-themes-variable-pitch-ui t)
+#+end_src
+
+*** The =init-emacs-theme.el= section for ~ashen~（保留供研究）
+
+~ashen~ 是 LuciusChen 的低饱和度个人主题（day/night 两个变体），保留在配置里供对照研究；默认主题
+仍是上面的 modus fork。声明让 =straight/build/ashen= 挂上 ~custom-theme-load-path~，所以
+~consult-theme~ 能列出 ~ashen-day~ 与 ~ashen-night~。
+
+夜间与日间调色板的中性 key 仍按 2026-11-27 的量化覆盖处理（避免 256 色终端把近白/深灰近似成错误色相）；
+研究原始配色时可临时删掉这两段 ~setq~ 再 tangle。
 
 + 包名（GitHub LuciusChen/ashen）：~ashen~
 + Git 仓库：
   - GitHub：<https://github.com/LuciusChen/ashen>
 
 #+begin_src emacs-lisp :tangle core/init-emacs-theme.el :mkdirp yes
-;;; -*- lexical-binding: t -*-
-;; Declared here, not in init-emacs-ui: `init.el' requires init-emacs-theme before init-emacs-ui and
-;; +load-theme runs immediately below (tty-setup-hook with
-;; :unless-daemonp-call-immediately). The declaration is what puts
-;; straight/build/ashen on `custom-theme-load-path' and `load-path', so it must
-;; precede the first `load-theme' call.
+;; [ashen] Kept for study; the default theme is the Modus fork above.
 (use-package ashen
   :straight (:host github :repo "LuciusChen/ashen")
   :demand t)
@@ -2598,12 +2685,13 @@ GUI 的代价是 day 底色由暖白变成中性浅灰；回滚同样是删掉�
 
 *** The =init-emacs-theme.el= section for ~+theme~
 
-本配置固定亮色（2026-11-27 决定）：~+theme~ 是唯一出口，换主题只改这个默认值（如改回 ~ashen-night~）。
+本配置固定亮色（2026-11-27 决定）：~+theme~ 是唯一出口，换主题只改这个默认值（如 ~modus-vivendi~、
+~modus-operandi-tinted~）。
 不再跟随系统外观，~+light-theme~ 与 ~+system-appearance~ 已删除。它是普通 ~defcustom~，没有 ~:set~ 函数，
 改完立刻生效。
 
 #+begin_src emacs-lisp :tangle core/init-emacs-theme.el :mkdirp yes
-(defcustom +theme 'ashen-day
+(defcustom +theme 'modus-operandi
   "The fixed theme used by both GUI and TUI frames."
   :type 'symbol
   :group 'faces)
@@ -2620,14 +2708,13 @@ GUI 的代价是 day 底色由暖白变成中性浅灰；回滚同样是删掉�
 不再只挑图形帧：daemon 的第一个帧（无论 GUI 还是 ~emacsclient -t~）可能晚于 ~tty-setup-hook~ 的
 立即调用，每个新帧都要保证默认主题已在。
 
-终端帧的底色：亮色主题的底色已量化为 ~#eeeeee~（灰阶 255 的精确点，见上文 day 量化；原值
-~#fffaf4~ 在 256 色下实际近似到 ANSI 15），必须由 Emacs 自己画出来——
-终端（Ghostty/herdr）是深色，若把底色交还终端，浅色文字会落在深色底上不可读。所以固定亮色下
-**不做**底色透传：原先的 ~+tty-inherit-terminal-background~（把 TTY 帧 ~background-color~ 清成
-~unspecified~）已删除。代价是 TTY 的浅色块与终端深色内边距之间有一圈色差，可接受；若将来改回
-~ashen-night~ 且终端仍深色，可再恢复透传。
+终端帧的底色：固定亮色下底色由 Emacs 自己画出来（modus-operandi 的 ~bg-main~ 是 ~#ffffff~），
+因为终端（Ghostty/herdr）是深色，若把底色交还终端，浅色主题的深色文字会落在深色底上不可读。
+所以**不做**底色透传：原先的 ~+tty-inherit-terminal-background~（把 TTY 帧 ~background-color~
+清成 ~unspecified~）已删除。TUI 256 色下 ~#ffffff~ 会落到 ANSI 15，可能被终端主题重映射，需目视
+确认；若要量化，在 fork 的 palette 里加 override。
 
-值得说明的是那句 ~mapc #'disable-theme~——ashen 由明暗两个主题组成，直接叠加载时后一个的 face 会
+值得说明的是那句 ~mapc #'disable-theme~——modus 由明暗多个主题组成，直接叠加载时后一个的 face 会
 覆盖前一个，但前一个留下的 face 集合不会消失；先全部关掉再加载，结果就只由 ~+theme~ 决定。
 
 已删除（2026-11-27）：固定主题后无需探测终端背景。原先第二个 src 块里的
@@ -2953,9 +3040,8 @@ daemon 启动里。它出现在外观层是因为只有主题会读它，但作�
 
 *** The =init-emacs-ui.el= section for ~window-divider~
 
-内置的 ~window-divider-mode~ 在窗口边缘画一条细线，比早先用 face 背景模拟分隔线干净。三个变量定样
-式：~window-divider-default-places~ 从默认的 ~right-only~ 改成 ~t~（右边与底部都画），两条宽度从默
-认的 6 改成 1，配合深色主题就是一条分隔线。
+内置的 ~window-divider-mode~ 在窗口边缘画一条细线，比早先用 face 背景模拟分隔线干净。~right~ 保留
+1px 分隔线；~bottom~ 宽度设 0，因为 mode-line 已做成无边框，底部再画就会多出一条游离的横线。
 
 模式挂在 ~window-setup-hook~ 而不是 ~after-init-hook~：它要在第一个帧的窗口布局建好之后才开，否则
 daemon 启动时没有窗口可画。
@@ -2967,7 +3053,7 @@ daemon 启动时没有窗口可画。
 #+begin_src emacs-lisp :tangle core/init-emacs-ui.el :mkdirp yes
 ;; [window-divider] Display window divider
 (setq window-divider-default-places t
-      window-divider-default-bottom-width 1
+      window-divider-default-bottom-width 0
       window-divider-default-right-width 1)
 (add-hook! window-setup-hook #'window-divider-mode)
 #+end_src
@@ -3075,7 +3161,7 @@ scrollview indicator（fringe 在终端不可用），GUI 的 fringe 滚动条�
 
 平台层现在只管 macOS 快捷键（2026-11-27 起）。外观跟随已随「固定主题」的决定删除：Linux 的 XDG
 Settings portal（~color-scheme~）整节移除，macOS 的 ~AppleInterfaceStyle~ 轮询定时器也移除，主题
-恒为 ~ashen-day~，见 ~init-emacs-theme~。~s-~ 快捷键跟着平台走，因为它只对 macOS 有意义。
+恒为 ~modus-operandi~（本机 fork），见 ~init-emacs-theme~。~s-~ 快捷键跟着平台走，因为它只对 macOS 有意义。
 
 *** The =init-emacs-platform.el= section for macOS
 
@@ -3556,18 +3642,15 @@ TRAMP 指示（~mode-line-remote~ 的 ~-~，不用远程文件时就是一条横
                 (-3 "%p")))
 #+end_src
 
-*** The =init-emacs-modeline.el= section for two face fixes
+*** The =init-emacs-modeline.el= section for a face fix
 
-这一块没有包，只有一个自定义 face 和两个修正函数。~+mode-line-meta-face~ 给 ~init-emacs-window~ 里的
+这一块没有包，只有一个自定义 face 和一个修正函数。~+mode-line-meta-face~ 给 ~init-emacs-window~ 里的
 popper 指示器用，继承 ~font-lock-function-name-face~ 加粗体，所以换主题时跟着换色。
 
-两个修正针对 ashen 的两处风格选择。~mode-line~ 的 box 在 ashen 里是用前景色画的
-（~:box (:line-width 1 :color foreground)~），会在模式行外多出一圈对比明显的描边，
-~+mode-line-box-match-background~ 把 box 颜色改成各自的背景色，顺带清掉 ~:overline~ 免得残留一条细
-线。~tab-bar-tab~ 在 ashen 里用下划线标记当前标签，与 tab-bar 自己的高亮重复，
-~+tab-bar-selected-underline-off~ 把下划线去掉（~tab-line~ 不动）。两个函数同时挂
-~enable-theme-functions~ 与 ~after-init-hook~：换主题要重设，而首次启动时主题已经加载完，
-~enable-theme-functions~ 不会再触发。
+原先还有 ~+mode-line-box-match-background~（把 ashen 的前景色 box 改成背景色）。fork 的 modus-theme 已把
+mode-line 定义成无 box、无下划线（`modus-themes.el:6228` 的 face 规格），这个修正不再需要，已删除。
+剩下 ~+tab-bar-selected-underline-off~：去掉 ~tab-bar-tab~ 的下划线（~tab-line~ 不动），挂在
+~enable-theme-functions~ 与 ~after-init-hook~，换主题与首次启动都能生效。
 
 #+begin_src emacs-lisp :tangle core/init-emacs-modeline.el :mkdirp yes
 ;;; -*- lexical-binding: t -*-
@@ -3579,26 +3662,12 @@ popper 指示器用，继承 ~font-lock-function-name-face~ 加粗体，所以�
   "The face for the popper mode-line indicator."
   :group 'faces)
 
-(defun +mode-line-box-match-background (&rest _)
-  "Color each mode-line box with that face's own background.
-Ashen draws the box in the foreground color.  Matching the background
-keeps the box without a contrasting outline.  `:overline' is cleared
-so an earlier top-only line does not remain."
-  (dolist (face '(mode-line mode-line-inactive))
-    (let ((background (face-background face nil 'default)))
-      (when (and (stringp background) (not (string-empty-p background)))
-        (set-face-attribute face nil
-                            :overline nil
-                            :box (list :line-width 1 :color background))))))
-
 (defun +tab-bar-selected-underline-off (&rest _)
   "Remove the underline under the selected tab-bar tab.
 Ashen uses that underline as the current-tab mark.  `tab-line' is
 left unchanged."
   (set-face-attribute 'tab-bar-tab nil :underline nil))
 
-(add-hook 'enable-theme-functions #'+mode-line-box-match-background)
-(add-hook 'after-init-hook #'+mode-line-box-match-background)
 (add-hook 'enable-theme-functions #'+tab-bar-selected-underline-off)
 (add-hook 'after-init-hook #'+tab-bar-selected-underline-off)
 #+end_src
@@ -3753,10 +3822,12 @@ telega 段另外收窄了成本：原实现每个未读事件都 ~(telega-chats-
         ;; 只读 `unread_unmuted_count'，不再为每个未读事件遍历全部 chat
         ;; 并跑两次 `telega-filter-chats'（上游 telega-core.el 的
         ;; `telega-chats-list' 是 hash-table-values，O(N) 分配）。
+        ;; `online-p' 可能为符号 `unknown'（`frame-focus-state' 返回值），
+        ;; 而 `:inverse-video' 只接受 t/nil，故先强制成布尔。
         (let ((new (let* ((online-p (funcall telega-online-status-function))
                           (count (or (plist-get telega--unread-chat-count :unread_unmuted_count) 0))
                           (text (propertize (concat " T" (unless (zerop count) (number-to-string count)) " ")
-                                            'face `(:inherit font-lock-keyword-face :inverse-video ,online-p))))
+                                            'face `(:inherit font-lock-keyword-face :inverse-video ,(and online-p t)))))
                      `((tab-bar-telega menu-item ,text telega
                                        :help "Open Telega")))))
           ;; `equal' ignores text properties, and the online indicator
@@ -4146,6 +4217,10 @@ UI 与 Orderless 的匹配。
   (consult-customize
    consult-theme
    :preview-key (list "C-M-p" :debounce 0.6 'any))
+
+  ;; `consult-theme' 会为每个候选加载一次做预览；TUI/256 色帧下每次加载都
+  ;; 很贵，故只保留 ashen 两个变体，加上整个 modus 家族（正则串匹配）。
+  (setq consult-themes '(ashen-day ashen-night "\\`modus-"))
 
   (defvar +consult-source-fd
     (list :name     "Find"
@@ -10146,7 +10221,9 @@ text properties are invalid."
           (dolist (tag '(owner-sender-tag admin-sender-tag))
             (plist-put (alist-get tag styles) :passive-face 'telega-shadow))
           styles))
-  (add-hook 'enable-theme-functions #'+telega-redraw-for-theme)
+  ;; 主题已固定为 ashen-day，不用 enable-theme-functions 自动重绘：该 hook
+  ;; 每次启用/预览主题都要重刷 Telega root 与全部 chat buffer，实测每次换主
+  ;; 题多花数秒。确需换主题时，换完手动执行 `M-x +telega-redraw-for-theme'。
   (add-hook 'telega-msg-ignore-predicates
             (telega-match-gen-predicate 'msg '(sender is-blocked)))
   (require 'telega-mnz)
