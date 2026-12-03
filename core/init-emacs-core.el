@@ -425,9 +425,10 @@
     (when (and (file-directory-p dir) (not (member dir exec-path)))
       (add-to-list 'exec-path dir t)
       (setenv "PATH" (concat (getenv "PATH") path-separator dir))))
-  ;; etaf-md's mermaid renderer runs `command -v mmdc' and walks up from that
-  ;; path to node_modules/@mermaid-js/mermaid-cli. The Nix symlink layout in
-  ;; ~/.local/share/etaf-md must therefore come first on PATH.
+  ;; ob-mermaid and mermaid-mode still need `mmdc' on PATH; etaf-md 0.3.19 no
+  ;; longer uses it (Mermaid goes through etaf-doc's native module). The Nix
+  ;; wrapper in ~/.local/share/etaf-md points at the mermaid-cli entry script,
+  ;; so that directory must come first on PATH.
   (let ((etaf-shim (expand-file-name "~/.local/share/etaf-md/bin")))
     (add-to-list 'exec-path etaf-shim)
     (setenv "PATH" (concat etaf-shim path-separator (getenv "PATH")))))

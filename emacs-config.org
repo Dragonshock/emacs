@@ -1475,9 +1475,10 @@ README 的问题陈述是「命令在 shell 里能用，在 Emacs 里不能」�
     (when (and (file-directory-p dir) (not (member dir exec-path)))
       (add-to-list 'exec-path dir t)
       (setenv "PATH" (concat (getenv "PATH") path-separator dir))))
-  ;; etaf-md's mermaid renderer runs `command -v mmdc' and walks up from that
-  ;; path to node_modules/@mermaid-js/mermaid-cli. The Nix symlink layout in
-  ;; ~/.local/share/etaf-md must therefore come first on PATH.
+  ;; ob-mermaid and mermaid-mode still need `mmdc' on PATH; etaf-md 0.3.19 no
+  ;; longer uses it (Mermaid goes through etaf-doc's native module). The Nix
+  ;; wrapper in ~/.local/share/etaf-md points at the mermaid-cli entry script,
+  ;; so that directory must come first on PATH.
   (let ((etaf-shim (expand-file-name "~/.local/share/etaf-md/bin")))
     (add-to-list 'exec-path etaf-shim)
     (setenv "PATH" (concat etaf-shim path-separator (getenv "PATH")))))
@@ -4739,10 +4740,18 @@ GUI client 不受影响，仍照常合并。
 ~autorevert~ 是内置的文件外部改动监视：磁盘上的文件变了就重读 buffer。
 
 这里没有用 ~global-auto-revert-mode~，而是定义了一个本地的 ~+auto-revert-mode~ 当「惰性」替代品。
-它挂在 ~window-buffer-change-functions~、~window-selection-change-functions~、~focus-in-hook~、
-~after-save-hook~、~server-switch-hook~ 上，只在 buffer 真的被显示、被切回来、或者刚存过盘时检查
-是否过期，而不是给每个文件挂一个定时器或通知。~+auto-revert-buffer-h~ 里还有两个例外：minibuffer
-活跃时不动（会打断输入），远端文件默认不查（除非 ~auto-revert-remote-files~ 打开）。
+它挂在 ~window-buffer-change-functions~、~window-selection-change-functions~、
+~after-focus-change-function~、~after-save-hook~、~server-switch-hook~ 上，只在 buffer 真的被显示、
+被切回来、或者刚存过盘时检查是否过期，而不是给每个文件挂一个定时器或通知。~+auto-revert-buffer-h~
+里还有两个例外：minibuffer 活跃时不动（会打断输入），远端文件默认不查（除非
+~auto-revert-remote-files~ 打开）。
+
+焦点这一项用的是 ~after-focus-change-function~ 而不是更早的 ~focus-in-hook~：后者自 Emacs 27.1
+起已废弃。两者有两点不同，代码里因此单独处理。其一，它不是 hook 而是一个只容纳单个函数的变量，
+要用 ~add-function~ / ~remove-function~ 增删，不能跟着其余几个一起走 ~add-hook~ / ~remove-hook~
+（用 ~add-hook~ 会把它变成一个列表，Emacs 调用时就会报错）。其二，它在焦点获得与失去时都会触发，
+而原 hook 只在获得时触发；~+auto-revert-visible-buffers-h~ 只是检查过期的 buffer，多调用一次没有
+副作用。
 
 其余参数配合这个策略：~auto-revert-use-notify nil~ 不用文件通知而用轮询，行为在多个平台上更可预
 测；~auto-revert-stop-on-user-input nil~ 让它别在半途停下；~auto-revert-verbose t~ 留一条重读消
@@ -4800,9 +4809,18 @@ GUI client 不受影响，仍照常合并。
     (let ((fn (if +auto-revert-mode #'add-hook #'remove-hook)))
       (funcall fn 'window-buffer-change-functions #'+auto-revert-window-buffer-h)
       (funcall fn 'window-selection-change-functions #'+auto-revert-selected-window-h)
-      (funcall fn 'focus-in-hook #'+auto-revert-visible-buffers-h)
       (funcall fn 'after-save-hook #'+auto-revert-visible-buffers-h)
-      (funcall fn 'server-switch-hook #'+auto-revert-buffer-h))))
+      (funcall fn 'server-switch-hook #'+auto-revert-buffer-h))
+    ;; `after-focus-change-function' replaces the obsolete `focus-in-hook'
+    ;; (obsolete since Emacs 27.1).  It is a function variable, not a hook, so
+    ;; it cannot go through add-hook/remove-hook above; this pair adds and
+    ;; removes our function on the same terms, keeping whichever function was
+    ;; there before.
+    (if +auto-revert-mode
+        (add-function :after after-focus-change-function
+                      #'+auto-revert-visible-buffers-h)
+      (remove-function after-focus-change-function
+                       #'+auto-revert-visible-buffers-h))))
 #+end_src
 
 *** The =init-emacs-edit.el= section for ~ws-butler~
@@ -5990,11 +6008,12 @@ dired 的「另一半命令」都住在这里：复制、改名、压缩、调�
 
 *** The =init-emacs-dired.el= section for ~dired-x~
 
-内置的「扩展目录编辑」——它自己的 customization group 描述就是「Extended directory editing (dired-x).」。本配置用到两样：~dired-omit-mode~（~.~ 一键隐藏/显示被 ~dired-omit-files~ 命中的行）与 ~dired-info~（~I~）。
+内置的「扩展目录编辑」——它自己的 customization group 描述就是「Extended directory editing (dired-x).」。本配置用到两样：~dired-omit-mode~（~.~ 一键隐藏/显示被 ~dired-omit-files~ 命中的行）与 ~dired-do-info~（~I~）。
 
 设置里三条是改动：~dired-omit-files "^\\..*\\'"~（默认只藏 ~#autosave#~ 与 ~.~ / ~..~，这里改成藏所有点开头的文件）、~dired-omit-verbose nil~（默认 t，隐藏时不刷 message）、~dired-clean-confirm-killing-deleted-buffers nil~（默认 t，目录被删掉之后杀它的 dired buffer 不再追问）。
 
-另四条与 ~I~ 键来自 prot 的 dired 设置（2026-11-28），都是内置 defcustom：~dired-clean-up-buffers-too t~（删目录时连 buffer 一起清理）、~dired-x-hands-off-my-keys t~（不让 dired-x 重绑按键，键位表保持可读）、~dired-bind-man nil~ 与 ~dired-bind-info nil~（不把 ~M~ / ~I~ 默认抢给 man/info，于是 ~I~ 可以自己绑成 ~dired-info~）。
+另两条与 ~I~ 键来自 prot 的 dired 设置（2026-11-28）：~dired-clean-up-buffers-too t~（删目录时连 buffer 一起清理）、~dired-x-hands-off-my-keys t~（不让 dired-x 重绑按键，键位表保持可读），~I~ 直接绑到内置的 ~dired-do-info~。
+prot 的原设置里还有 ~dired-bind-man nil~ 与 ~dired-bind-info nil~（不把 ~M~ / ~I~ 默认抢给 man/info），这两个变量自 Emacs 29.1 起已标记为不再使用，Emacs 自己也不再读取它们，所以这里不设；~I~ 原先绑的 ~dired-info~ 同样自 29.1 起成为 ~dired-do-info~ 的废弃别名，改用本名。
 
 + 包名（Emacs 内置）：~dired-x~
 + Git 仓库：
@@ -6006,21 +6025,19 @@ dired 的「另一半命令」都住在这里：复制、改名、压缩、调�
   :after dired
   :bind (:map dired-mode-map
               ("." . dired-omit-mode)
-              ("I" . dired-info))
+              ("I" . dired-do-info))
   :config
   (setq dired-omit-verbose nil
         ;; hide dot files
         dired-omit-files "^\\..*\\'"
         ;; Disable the prompt about killing the Dired buffer for a deleted directory.
         dired-clean-confirm-killing-deleted-buffers nil
-        ;; prot's dired settings (all built-in defcustoms):
-        ;; clean up the Dired buffers of a deleted directory too; keep dired-x
-        ;; from rebinding keys behind our back, and free up M and I so that I can
-        ;; be `dired-info' below.
+        ;; prot's dired settings (built-in defcustoms): clean up the Dired
+        ;; buffers of a deleted directory too, and keep dired-x from rebinding
+        ;; keys behind our back.  `dired-bind-man' and `dired-bind-info' are
+        ;; not set: both are obsolete since Emacs 29.1 and no longer read.
         dired-clean-up-buffers-too t
-        dired-x-hands-off-my-keys t
-        dired-bind-man nil
-        dired-bind-info nil))
+        dired-x-hands-off-my-keys t))
 #+end_src
 
 *** The =init-emacs-dired.el= section for ~wdired~
@@ -7448,46 +7465,81 @@ Emacs 31 自带的 Markdown major mode，基于 tree-sitter（解析两个语法
 ETAF Markdown Preview：把本地 Markdown 文档在普通 buffer 里渲染成现代阅读视图——居中版心、
 标题层级、表格、callout、带语言标签和复制按钮的代码块、mermaid 图、KaTeX 公式、图片/视频卡片。
 编辑源文件时预览逐块刷新（~etaf-md-preview~ 分屏边写边看），页面本身只读。系统级的外部程序
-（mermaid-cli、ffmpeg、qrencode、Chrome）本机均已就绪，无需额外配置。
+（ffmpeg、qrencode、Chrome）本机均已就绪，无需额外配置；Mermaid 与公式的渲染路径在 0.3.19
+变了，见下文的升级记录。
 
-上游只发源码，五个仓库全走 straight 的 GitHub recipe：本体 ~etaf-md~ 依赖 ECSS / Ebox /
-ETAF UI / ETAF 四个框架仓库，straight 的 recipe 不声明包间依赖，所以先显式装依赖再装本体。
+上游以源码分发（官方另有 package.el archive，本配置不用），全走 straight 的 GitHub recipe：本体 ~etaf-md~ 依赖 ETAF UI / ETAF / Ebox /
+ECSS / ETAF Doc / ETAF Media 六个框架包。这六个包**同住一个仓库**：原来的
+=emacs-taf/ecss=、=ebox=、=etaf-ui= 三个仓库已被上游归档（2026-11-28），内容并入了只读投影仓库
+=emacs-taf/etaf= 的 =packages/<包名>/= 下；只有 ~etaf~ 本体是这个仓库一开始就有的。straight 的
+recipe 不声明包间依赖，所以先把这些 recipe 全部登记，再逐个安装，最后装本体。六个框架包之外，
+上游的 ~etaf-install~ 也一并登记：它提供 ~etaf-install-native~ 与 ~etaf-install-doctor~ 两个
+命令，负责下载与检查原生模块。
 
-**已知待办（2026-11-28）**：上游已把这套仓库重组为 ~packages/etaf/*.el~（原来是 ~lisp/*.el~），
-而下面的 recipe 没写 ~:files~。所以**不能直接 pull 升级**：直接拉会让 =straight/build/etaf/=
-变成空目录（实测 20+ 个符号链接断掉）。升级必须同时给 recipe 补 ~:files~ 并验证 mermaid 渲染；
-完整清单见 ~dev-docs/notes/051-etaf-upgrade-todo.md~。
+**升级记录（2026-12-03）**：投影仓库里每个包都是「入口文件 =packages/<包名>/<包名>.el= +
+=packages/<包名>/lisp/*.el=」，仓库根目录没有 ~lisp/~，所以 recipe 必须显式写 ~:files~——
+不写的话默认规则一个文件都匹配不到，构建目录会是空的。~:files~ 用两条通配把入口文件与实现
+文件一起压平到构建根目录；上游入口文件里的 ~lisp/~ 引导逻辑在找不到该子目录时会直接跳过，
+依赖的正是这种压平布局。七个 recipe 的 ~:repo~ 相同，straight 会自动只克隆一份并共享。
 
-同时注意 ~straight/versions/default.el~ 里这两个包记的是**本地 commit**
-（~etaf~ =9049df4=、~etaf-md~ =5d4f43f=），上游不存在——本机 thaw 有效，**换机器会拉不到**，
-需要按 notes/051 的两种做法之一处理。
+新版 ~etaf-md~ 硬性要求 ~etaf-doc~ 与 ~etaf-media~，所以这两个包必须一起登记安装；只升级
+~etaf~ 与 ~etaf-md~ 而不补这两个包，加载时会报 =Could not find package etaf-media=。
+另外新版不再带 =scripts/mermaid-render.mjs=，Mermaid 与公式改由 ~etaf-doc~ 的原生模块渲染，
+所以 ~etaf-md~ 的 ~:files~ 只留 ~:defaults~。原生模块不经过 straight，安装器来自上面登记的
+~etaf-install~ 包：首次使用时执行一次 =M-x etaf-install-native= 下载模块，
+=M-x etaf-install-doctor= 可检查状态。~etaf-doc~ 与 ~etaf-media~ 的 recipe 把各自的
+=native/manifest.json= 一并放进构建目录，安装器靠它确定要下载哪个模块。按上游源码，模块缺席时
+mermaid 围栏与 ~$$~ 公式会保持为源码而不出图；这一条本机没有实测。早先的待办记录见
+~dev-docs/notes/051-etaf-upgrade-todo.md~。
 
-+ 包名（GitHub emacs-taf）：~etaf-md~ 及其四个框架依赖
++ 包名（GitHub emacs-taf）：~etaf-md~ 及其六个框架依赖
 + Git 仓库：
   - GitHub：<https://github.com/emacs-taf/etaf-md>（README 与 docs/ 文档）
+  - GitHub：<https://github.com/emacs-taf/etaf>（六个框架包所在的只读投影仓库）
 
 #+begin_src emacs-lisp :tangle core/init-emacs-writing.el :mkdirp yes
 ;; [etaf-md] Markdown reading view on ETAF/Ebox
-;; Straight resolves Package-Requires through the recipe cache, so a
-;; dependency later in the dolist is still "not found" when an earlier
-;; package pulls it in. Register all four recipes first, then build.
-(dolist (recipe '((ecss :type git :host github :repo "emacs-taf/ecss")
-                  (ebox :type git :host github :repo "emacs-taf/ebox")
-                  (etaf-ui :type git :host github :repo "emacs-taf/etaf-ui")
-                  (etaf :type git :host github :repo "emacs-taf/etaf")))
+;; Upstream's read-only projection (emacs-taf/etaf) keeps every framework
+;; package as packages/<pkg>/<pkg>.el plus packages/<pkg>/lisp/*.el, with no
+;; lisp/ at the repository root, so the default :files matches nothing. These
+;; two globs pull the entry file and its implementation files into the build
+;; root; upstream's entry files look for a lisp/ sub-directory beside them and
+;; fall back to the flattened layout when it is absent.
+;; All seven recipes share one :repo, so straight derives the same :local-repo
+;; "etaf" and clones the projection once. etaf-doc and etaf-media are hard
+;; requirements of etaf-md and must be registered and built before it.
+;; etaf-install provides the native-module installer (etaf-install-native /
+;; etaf-install-doctor); the module itself never goes through straight.  The
+;; two native/manifest.json files are copied into the build tree (the sub-list
+;; keeps the "native" directory) so the installer can discover them.
+(dolist (recipe '((ecss :type git :host github :repo "emacs-taf/etaf"
+                       :files ("packages/ecss/*.el" "packages/ecss/lisp/*.el"))
+                  (ebox :type git :host github :repo "emacs-taf/etaf"
+                        :files ("packages/ebox/*.el" "packages/ebox/lisp/*.el"))
+                  (etaf-ui :type git :host github :repo "emacs-taf/etaf"
+                           :files ("packages/etaf-ui/*.el" "packages/etaf-ui/lisp/*.el"))
+                  (etaf :type git :host github :repo "emacs-taf/etaf"
+                        :files ("packages/etaf/*.el" "packages/etaf/lisp/*.el"))
+                  (etaf-doc :type git :host github :repo "emacs-taf/etaf"
+                            :files ("packages/etaf-doc/*.el" "packages/etaf-doc/lisp/*.el"
+                                    ("native" "packages/etaf-doc/native/manifest.json")))
+                  (etaf-media :type git :host github :repo "emacs-taf/etaf"
+                              :files ("packages/etaf-media/*.el" "packages/etaf-media/lisp/*.el"
+                                      ("native" "packages/etaf-media/native/manifest.json")))
+                  (etaf-install :type git :host github :repo "emacs-taf/etaf"
+                                :files ("packages/etaf-install/*.el" "packages/etaf-install/lisp/*.el"))))
   (straight-register-package recipe))
-(dolist (package '(ecss ebox etaf-ui etaf))
+(dolist (package '(ecss ebox etaf-ui etaf etaf-doc etaf-media etaf-install))
   (straight-use-package package))
 
 (use-package etaf-md
-  ;; The renderer looks for scripts/mermaid-render.mjs under the built
-  ;; package directory, and straight flattens plain :files entries to the
-  ;; build root, so the prefixed sub-list keeps the scripts/ path.
-  :straight (:host github :repo "emacs-taf/etaf-md"
-                    :files (:defaults ("scripts" "scripts/mermaid-render.mjs")))
+  ;; Upstream 0.3.19 dropped scripts/mermaid-render.mjs; Mermaid and MathJax
+  ;; now go through etaf-doc's QuickJS native module, so :defaults suffices.
+  :straight (:host github :repo "emacs-taf/etaf-md" :files (:defaults))
   :commands (etaf-md-open etaf-md-preview)
   :config
-  ;; 'auto: follow the active Emacs theme (also: dark / light / sepia)
+  ;; 'auto: derive page colors from the active frame's faces, paint no page
+  ;; background (also: dark / light / sepia)
   (setq etaf-md-theme 'auto))
 #+end_src
 
@@ -9204,15 +9256,18 @@ README.org：面向 GNU Emacs 的全能文档阅读器，支持多种主要文�
 ~USE_PKGCONFIG=yes~ 与 Home Manager 的 pkgconfig 路径递进去。删掉这段 recipe，包还在，但下次重编译
 就找不到 mupdf。
 
-+ 包名（Codeberg MonadicSheep/emacs-reader）：~emureader~
++ 包名（Codeberg MonadicSheep/emureader）：~emureader~
 + Git 仓库：
-  - Codeberg：<https://codeberg.org/MonadicSheep/emacs-reader>
+  - Codeberg：<https://codeberg.org/MonadicSheep/emureader>（仓库已从 =emacs-reader= 改名，旧地址目前靠重定向可用）
 
 #+begin_src emacs-lisp :tangle core/init-emacs-tools.el :mkdirp yes
 ;; [emureader] read docs in emacs.  The package renamed from `reader' and
-;; its module from `render-core' to `emureader-dyn' (see its Makefile).
+;; its module from `render-core' to `emureader-dyn' (see its Makefile).  The
+;; upstream repository was renamed from `emacs-reader' to `emureader'; the old
+;; URL still redirects, but :repo names the current one.  :local-repo keeps the
+;; existing clone directory and lockfile key.
 (use-package emureader
-  :straight  `(emureader :type git :host codeberg :repo "MonadicSheep/emacs-reader"
+  :straight  `(emureader :type git :host codeberg :repo "MonadicSheep/emureader"
                          :package "emureader" :local-repo "emacs-reader"
                          :files (:defaults ,(concat "emureader-dyn" module-file-suffix))
                          ;; The Makefile forces USE_PKGCONFIG off when it finds nix, then
@@ -10258,12 +10313,16 @@ advice 了 ~dired-do-copy~，把 dired 里标记的文件附到可见的 chatbuf
 
 *** The =init-emacs-web.el= section for ~chirp~
 
-README：Emacs 里的 X/Twitter 浏览器，认证与取数全部交给 ~twitter-cli~，Chirp 自己只做 buffer：
-只读视图用 ~special-mode~、图片用 ~image-mode~、撰写 buffer 可编辑。
+README：Emacs 里的 X/Twitter 浏览器。0.1.0（2026-12-03）起认证与取数都由 Chirp 自己用原生
+Emacs 的 X 后端完成，不再依赖外部的 ~twitter-cli~；Chirp 只做 buffer：只读视图用 ~special-mode~、
+图片用 ~image-mode~、撰写 buffer 可编辑。
 
-十一个 ~:commands~ 是它全部的入口，都是延后加载。~:init~ 先做两件事：缓存目录与草稿目录都改到
-no-littering 的 =var/chirp/= 下，并 ~make-directory~——首次用之前就得存在。~:config~ 是一串「关掉」：
-不显头像、不显媒体、不要分隔符，同 ~telega~ 那边「图片会影响启动」是同一个思路。
+十一个 ~:commands~ 是它全部的入口，都是延后加载；主入口在 0.1.0 由 ~chirp-home~ 改名为 ~chirp~。
+~:init~ 先做两件事：缓存目录与草稿目录都改到 no-littering 的 =var/chirp/= 下，并 ~make-directory~——
+首次用之前就得存在。~:config~ 只剩两条「关掉」：不显头像、不显媒体。0.1.0 同时移除了
+~chirp-tweet-separator~ 与 ~chirp-tweet-separator-indent~，条目之间改用空行间距，图形界面下是否画
+分隔线由新的 ~chirp-show-entry-separators~ 控制，所以这里不再有第三条设置。
+上游在同一版把全部 =*.el= 从 ~lisp/~ 搬到了仓库根目录，默认 ~:files~ 正好命中，recipe 不用改。
 
 + 包名（GitHub LuciusChen/chirp）：~chirp~
 + Git 仓库：
@@ -10271,9 +10330,14 @@ no-littering 的 =var/chirp/= 下，并 ~make-directory~——首次用之前就
 
 #+begin_src emacs-lisp :tangle core/init-emacs-web.el :mkdirp yes
 ;; [chirp] twitter client
+;; Upstream 0.1.0 moved every library from lisp/ to the repository root, so
+;; the default :files picks them up and no :files is needed.  It also renamed
+;; `chirp-home' to `chirp' and removed `chirp-tweet-separator' and
+;; `chirp-tweet-separator-indent' (entries are now separated by blank lines;
+;; `chirp-show-entry-separators' controls optional rules in graphical frames).
 (use-package chirp
   :straight (:host github :repo "LuciusChen/chirp")
-  :commands (chirp-home
+  :commands (chirp
              chirp-following
              chirp-bookmarks
              chirp-likes
@@ -10292,9 +10356,7 @@ no-littering 的 =var/chirp/= 下，并 ~make-directory~——首次用之前就
   (make-directory chirp-compose-temporary-directory t)
   :config
   (setq chirp-show-avatars nil
-        chirp-show-tweet-media nil
-        chirp-tweet-separator ""
-        chirp-tweet-separator-indent 0))
+        chirp-show-tweet-media nil))
 #+end_src
 
 *** The =init-emacs-web.el= section for ~browse-url~

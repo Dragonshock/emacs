@@ -620,9 +620,14 @@ text properties are invalid."
   :demand t)
 
 ;; [chirp] twitter client
+;; Upstream 0.1.0 moved every library from lisp/ to the repository root, so
+;; the default :files picks them up and no :files is needed.  It also renamed
+;; `chirp-home' to `chirp' and removed `chirp-tweet-separator' and
+;; `chirp-tweet-separator-indent' (entries are now separated by blank lines;
+;; `chirp-show-entry-separators' controls optional rules in graphical frames).
 (use-package chirp
   :straight (:host github :repo "LuciusChen/chirp")
-  :commands (chirp-home
+  :commands (chirp
              chirp-following
              chirp-bookmarks
              chirp-likes
@@ -641,9 +646,7 @@ text properties are invalid."
   (make-directory chirp-compose-temporary-directory t)
   :config
   (setq chirp-show-avatars nil
-        chirp-show-tweet-media nil
-        chirp-tweet-separator ""
-        chirp-tweet-separator-indent 0))
+        chirp-show-tweet-media nil))
 
 ;; [browse-url] Pass a URL to browser
 (use-package browse-url

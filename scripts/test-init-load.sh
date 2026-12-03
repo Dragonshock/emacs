@@ -17,7 +17,7 @@ trap 'rm -f "$out"' EXIT INT TERM
 
 cd "$repo_dir" || exit 1
 
-emacs -Q --batch -l early-init.el -l init.el \
+emacs -Q --batch --init-directory="$repo_dir" -l early-init.el -l init.el \
       --eval '(princ "REACHED-END\n")' \
       --eval '(princ (format "THEMES=%S\n" custom-enabled-themes))' >"$out" 2>&1
 status=$?
@@ -79,11 +79,15 @@ for pkg in corfu vertico; do
 done
 
 # Exit 0 alone cannot tell "theme loaded" from "theme silently skipped":
-# assert the theme really is enabled.
-if grep -qF 'THEMES=(ashen-night)' "$out"; then
-    check PASS "ashen-night is enabled (THEMES=(ashen-night))"
+# assert the theme really is enabled.  The expected theme is read from the
+# tangled `+theme' default, so this follows the fixed theme (ashen-night
+# until 2026-11-27, modus-operandi since) instead of freezing one name here.
+expected_theme=$(sed -nE "s/^\(defcustom \+theme '([a-z0-9-]+).*/\1/p" \
+                   "$repo_dir/core/init-emacs-theme.el" | head -n 1)
+if [ -n "$expected_theme" ] && grep -qF "THEMES=($expected_theme)" "$out"; then
+    check PASS "$expected_theme is enabled (THEMES=($expected_theme))"
 else
-    check FAIL "ashen-night is enabled (got: $(grep -o 'THEMES=.*' "$out" || echo 'no THEMES line'))"
+    check FAIL "${expected_theme:-+theme} is enabled (got: $(grep -o 'THEMES=.*' "$out" || echo 'no THEMES line'))"
 fi
 
 if [ "$fail" -ne 0 ]; then

@@ -57,9 +57,18 @@
     (let ((fn (if +auto-revert-mode #'add-hook #'remove-hook)))
       (funcall fn 'window-buffer-change-functions #'+auto-revert-window-buffer-h)
       (funcall fn 'window-selection-change-functions #'+auto-revert-selected-window-h)
-      (funcall fn 'focus-in-hook #'+auto-revert-visible-buffers-h)
       (funcall fn 'after-save-hook #'+auto-revert-visible-buffers-h)
-      (funcall fn 'server-switch-hook #'+auto-revert-buffer-h))))
+      (funcall fn 'server-switch-hook #'+auto-revert-buffer-h))
+    ;; `after-focus-change-function' replaces the obsolete `focus-in-hook'
+    ;; (obsolete since Emacs 27.1).  It is a function variable, not a hook, so
+    ;; it cannot go through add-hook/remove-hook above; this pair adds and
+    ;; removes our function on the same terms, keeping whichever function was
+    ;; there before.
+    (if +auto-revert-mode
+        (add-function :after after-focus-change-function
+                      #'+auto-revert-visible-buffers-h)
+      (remove-function after-focus-change-function
+                       #'+auto-revert-visible-buffers-h))))
 
 ;; [ws-butler] Remove trailing whitespace with lines touched
 (use-package ws-butler

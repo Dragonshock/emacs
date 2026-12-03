@@ -68,21 +68,19 @@
   :after dired
   :bind (:map dired-mode-map
               ("." . dired-omit-mode)
-              ("I" . dired-info))
+              ("I" . dired-do-info))
   :config
   (setq dired-omit-verbose nil
         ;; hide dot files
         dired-omit-files "^\\..*\\'"
         ;; Disable the prompt about killing the Dired buffer for a deleted directory.
         dired-clean-confirm-killing-deleted-buffers nil
-        ;; prot's dired settings (all built-in defcustoms):
-        ;; clean up the Dired buffers of a deleted directory too; keep dired-x
-        ;; from rebinding keys behind our back, and free up M and I so that I can
-        ;; be `dired-info' below.
+        ;; prot's dired settings (built-in defcustoms): clean up the Dired
+        ;; buffers of a deleted directory too, and keep dired-x from rebinding
+        ;; keys behind our back.  `dired-bind-man' and `dired-bind-info' are
+        ;; not set: both are obsolete since Emacs 29.1 and no longer read.
         dired-clean-up-buffers-too t
-        dired-x-hands-off-my-keys t
-        dired-bind-man nil
-        dired-bind-info nil))
+        dired-x-hands-off-my-keys t))
 
 ;; [wdired] Editable Dired buffer
 (use-package wdired

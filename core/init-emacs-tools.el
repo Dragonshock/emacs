@@ -7,9 +7,12 @@
         speedbar-window-default-width 30))
 
 ;; [emureader] read docs in emacs.  The package renamed from `reader' and
-;; its module from `render-core' to `emureader-dyn' (see its Makefile).
+;; its module from `render-core' to `emureader-dyn' (see its Makefile).  The
+;; upstream repository was renamed from `emacs-reader' to `emureader'; the old
+;; URL still redirects, but :repo names the current one.  :local-repo keeps the
+;; existing clone directory and lockfile key.
 (use-package emureader
-  :straight  `(emureader :type git :host codeberg :repo "MonadicSheep/emacs-reader"
+  :straight  `(emureader :type git :host codeberg :repo "MonadicSheep/emureader"
                          :package "emureader" :local-repo "emacs-reader"
                          :files (:defaults ,(concat "emureader-dyn" module-file-suffix))
                          ;; The Makefile forces USE_PKGCONFIG off when it finds nix, then

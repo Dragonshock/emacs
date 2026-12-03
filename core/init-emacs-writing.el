@@ -38,26 +38,47 @@
                         :weight 'unspecified)))
 
 ;; [etaf-md] Markdown reading view on ETAF/Ebox
-;; Straight resolves Package-Requires through the recipe cache, so a
-;; dependency later in the dolist is still "not found" when an earlier
-;; package pulls it in. Register all four recipes first, then build.
-(dolist (recipe '((ecss :type git :host github :repo "emacs-taf/ecss")
-                  (ebox :type git :host github :repo "emacs-taf/ebox")
-                  (etaf-ui :type git :host github :repo "emacs-taf/etaf-ui")
-                  (etaf :type git :host github :repo "emacs-taf/etaf")))
+;; Upstream's read-only projection (emacs-taf/etaf) keeps every framework
+;; package as packages/<pkg>/<pkg>.el plus packages/<pkg>/lisp/*.el, with no
+;; lisp/ at the repository root, so the default :files matches nothing. These
+;; two globs pull the entry file and its implementation files into the build
+;; root; upstream's entry files look for a lisp/ sub-directory beside them and
+;; fall back to the flattened layout when it is absent.
+;; All seven recipes share one :repo, so straight derives the same :local-repo
+;; "etaf" and clones the projection once. etaf-doc and etaf-media are hard
+;; requirements of etaf-md and must be registered and built before it.
+;; etaf-install provides the native-module installer (etaf-install-native /
+;; etaf-install-doctor); the module itself never goes through straight.  The
+;; two native/manifest.json files are copied into the build tree (the sub-list
+;; keeps the "native" directory) so the installer can discover them.
+(dolist (recipe '((ecss :type git :host github :repo "emacs-taf/etaf"
+                       :files ("packages/ecss/*.el" "packages/ecss/lisp/*.el"))
+                  (ebox :type git :host github :repo "emacs-taf/etaf"
+                        :files ("packages/ebox/*.el" "packages/ebox/lisp/*.el"))
+                  (etaf-ui :type git :host github :repo "emacs-taf/etaf"
+                           :files ("packages/etaf-ui/*.el" "packages/etaf-ui/lisp/*.el"))
+                  (etaf :type git :host github :repo "emacs-taf/etaf"
+                        :files ("packages/etaf/*.el" "packages/etaf/lisp/*.el"))
+                  (etaf-doc :type git :host github :repo "emacs-taf/etaf"
+                            :files ("packages/etaf-doc/*.el" "packages/etaf-doc/lisp/*.el"
+                                    ("native" "packages/etaf-doc/native/manifest.json")))
+                  (etaf-media :type git :host github :repo "emacs-taf/etaf"
+                              :files ("packages/etaf-media/*.el" "packages/etaf-media/lisp/*.el"
+                                      ("native" "packages/etaf-media/native/manifest.json")))
+                  (etaf-install :type git :host github :repo "emacs-taf/etaf"
+                                :files ("packages/etaf-install/*.el" "packages/etaf-install/lisp/*.el"))))
   (straight-register-package recipe))
-(dolist (package '(ecss ebox etaf-ui etaf))
+(dolist (package '(ecss ebox etaf-ui etaf etaf-doc etaf-media etaf-install))
   (straight-use-package package))
 
 (use-package etaf-md
-  ;; The renderer looks for scripts/mermaid-render.mjs under the built
-  ;; package directory, and straight flattens plain :files entries to the
-  ;; build root, so the prefixed sub-list keeps the scripts/ path.
-  :straight (:host github :repo "emacs-taf/etaf-md"
-                    :files (:defaults ("scripts" "scripts/mermaid-render.mjs")))
+  ;; Upstream 0.3.19 dropped scripts/mermaid-render.mjs; Mermaid and MathJax
+  ;; now go through etaf-doc's QuickJS native module, so :defaults suffices.
+  :straight (:host github :repo "emacs-taf/etaf-md" :files (:defaults))
   :commands (etaf-md-open etaf-md-preview)
   :config
-  ;; 'auto: follow the active Emacs theme (also: dark / light / sepia)
+  ;; 'auto: derive page colors from the active frame's faces, paint no page
+  ;; background (also: dark / light / sepia)
   (setq etaf-md-theme 'auto))
 
 ;; [md-babel] Execute Markdown fenced blocks through Org Babel
