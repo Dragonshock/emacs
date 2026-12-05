@@ -299,18 +299,49 @@
 
 (add-hook 'find-file-hook #'+large-file-guard)
 
-;; [glyphless-display] Don't render glyphs, in case of undisplayable characters.
-(use-package glyphless-mode
-  :hook (after-init . glyphless-display-mode)
-  :config
-  ;; Upstream draws format-control and variation-selector characters as a
-  ;; thin space, and the glyphless-char face underlines it.  In a TTY those
-  ;; underlined cells look like a line through the text and shift columns;
-  ;; both groups are zero-width characters, so draw nothing instead.
-  (setopt glyphless-char-display-control
-          '((format-control . zero-width)
-            (variation-selectors . zero-width)
-            (no-font . hex-code))))
+;; [glyphless-display] Suppress zero-width format/variation characters on TTY.
+;; `glyphless-char-display-control' is built-in; do NOT hook `glyphless-display-mode'
+;; (a buffer-local mode that forces acronym boxes like "VS16"/"ZWJ").
+(setopt glyphless-char-display-control
+        '((format-control . zero-width)
+          (variation-selectors . zero-width)
+          (no-font . hex-code)))
+
+;; WORKAROUND (GNU Emacs 31.1 src/term.c `append_composite_glyph' bug +
+;; Emacs vs. Ghostty/Herdr VS16 emoji-presentation width mismatch):
+;; On TTY frames, `append_composite_glyph' inserts only 1 glyph slot (no
+;; `padding_p' slot) for width-2 COMPOSITE_GLYPHs, undercounting `row->used'
+;; and `cmplus' by 1 col per glyph and causing am+xenl line-wrap/row-shift
+;; cascades on `:extend t' lines; composition also bypasses
+;; `glyphless-char-display-control' so raw U+FE0F reaches the terminal and
+;; widens char-width=1 bases (☁️/➡️/✔️) to 2 cols.
+;; `compose-gstring-for-terminal' is invoked only on TTY frames (never GUI),
+;; and width-1 Latin combining marks (e.g. e + U+0301) remain composed.
+;; RE-CHECK ON EMACS UPGRADE (> 31.1): remove once both (A) `src/term.c'
+;; `append_composite_glyph' emits `padding_p' slots for `pixel_width > 1' AND
+;; (B) Emacs and Ghostty/Herdr agree on VS16/ZWJ widths (e.g. Mode 2027).
+(with-eval-after-load 'composite
+  (defun +tty-skip-wide-or-emoji-compositions-a (orig gstring direction)
+    "Skip TTY compositions containing width>1 glyphs or emoji modifiers."
+    (let ((len (lgstring-glyph-len gstring))
+          (i 0)
+          (skip nil))
+      (while (and (< i len) (not skip))
+        (when-let* ((g (lgstring-glyph gstring i)))
+          (let ((ch (lglyph-char g))
+                (w (lglyph-width g)))
+            (when (or (> w 1)
+                      (and (>= ch #xFE00) (<= ch #xFE0F))
+                      (memq ch '(#x200D #x20E3))
+                      (and (>= ch #x1F3FB) (<= ch #x1F3FF)))
+              (setq skip t))))
+        (setq i (1+ i)))
+      (unless skip
+        (funcall orig gstring direction))))
+  (unless (advice-member-p #'+tty-skip-wide-or-emoji-compositions-a
+                           'compose-gstring-for-terminal)
+    (advice-add 'compose-gstring-for-terminal :around
+                #'+tty-skip-wide-or-emoji-compositions-a)))
 
 ;; [Scrolling]
 (setq

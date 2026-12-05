@@ -21,6 +21,12 @@
 
 - **ETAF 全家桶升级已完成**(2026-12-03 / 2026-12-05):7 个框架包(`ecss`/`ebox`/`etaf-ui`/`etaf`/`etaf-doc`/`etaf-media`/`etaf-install`)已统一指向 `emacs-taf/etaf` 的 `packages/` 子目录并补齐 `:files`,`etaf-md` 已更新至上游最新,原生 QuickJS 模块(`etaf-doc`)已安装并由 `etaf-md-doctor` 验证通过,`straight/versions/default.el` 已与上游真实 commit 对齐,旧归档仓 `straight/repos/{ecss,ebox,etaf-ui}` 已清理。历史记录见 `dev-docs/notes/051-etaf-upgrade-todo.md`。
 
+- **Emacs 升级复核:TTY 宽组合字符 Bug workaround**(2026-12-06):`init-emacs-core` 中的
+  `+tty-skip-wide-or-emoji-compositions-a`（advice `compose-gstring-for-terminal`）用于规避
+  GNU Emacs 31.1 `src/term.c` `append_composite_glyph` 少写宽 `COMPOSITE_GLYPH` `padding_p` slot
+  的 C bug 以及 Emacs 与 Ghostty/Herdr 的 VS16 展宽分歧（详见 `emacs-config.org` 对应章节的复核清单）。
+  **用户要求:后续 Emacs 大/小版本升级时,主动复核这两个源头问题是否已在上游修复,确认双项修复后移除该 workaround。**
+
 ## 本地密钥与凭据(排查备忘)
 
 - **GPG 加密子键会单独过期**(2026-11-28 续期过一次)。症状很有迷惑性:

@@ -592,6 +592,22 @@ text properties are invalid."
           (dolist (tag '(owner-sender-tag admin-sender-tag))
             (plist-put (alist-get tag styles) :passive-face 'telega-shadow))
           styles))
+  ;; Mixed GUI-server + `emacsclient -t' fix: `telega-ins--move-to-column'
+  ;; emits GUI pixel specs `(space :align-to (PIXEL))' whenever TDLib updates
+  ;; `*Telega Root*' while a GUI frame is selected, blowing up alignment by
+  ;; `frame-char-width' (7x) on TTY frames.  Use integer column specs whenever
+  ;; any TTY frame exists, and keep 4 columns of right-margin slack on root.
+  (defadvice! +telega-ins--move-to-column-column-spec-a (column)
+    :override #'telega-ins--move-to-column
+    (let ((align-to (if (and (display-graphic-p)
+                             (not (cl-some (lambda (f) (not (display-graphic-p f)))
+                                           (frame-list))))
+                        (list (telega-chars-xwidth column))
+                      column)))
+      (telega-ins--with-props `(display (space :align-to ,align-to))
+        (telega-ins " "))))
+  (setq telega-root-auto-fill-margin-columns 4)
+
   ;; 主题已固定为 ashen-day，不用 enable-theme-functions 自动重绘：该 hook
   ;; 每次启用/预览主题都要重刷 Telega root 与全部 chat buffer，实测每次换主
   ;; 题多花数秒。确需换主题时，换完手动执行 `M-x +telega-redraw-for-theme'。

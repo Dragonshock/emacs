@@ -1254,33 +1254,103 @@ buffer-local 的 ~hl-line-mode~，所以下面同时 advice ~global-hl-line-high
 (add-hook 'find-file-hook #'+large-file-guard)
 #+end_src
 
-*** The =init-emacs-core.el= section for ~glyphless-mode~
+*** The =init-emacs-core.el= section for ~glyphless-char-display-control~ and TTY composition workaround
 
-~glyphless-mode~ 是内置的全局 minor mode：把无法显示的字符换成占位框，免得在字体缺字时看到空白或
-豆腐块。它的 Commentary 很短，行为都写在 ~glyphless-char-display-control~ 里。
+这一节处理两类紧密相关的 TTY 显示错位问题（2026-12-06 经 =emacs -Q -nw= 隔离 PTY 复现与实时 VT 网格取证定位）：
 
-上游默认把 ~format-control~ 与 ~variation-selectors~ 画成 ~thin-space~,而占位用的 ~glyphless-char~
-face 自带 ~:underline t~——于是每个零宽字符（Telegram 文本里常见的 ZWJ、变体选择符等）都会占一个
-带下划线的格子。TUI 下这些格子叠在文字行上，看起来就是「字上一条横线」加列错位。这里把这两类改成
-~zero-width~（不显示、不占列），~no-font~ 仍用 ~hex-code~ 便于发现真正缺字。
+1. **隐藏零宽控制符与变体选择符（~glyphless-char-display-control~）**：上游默认把 ~format-control~ 与
+   ~variation-selectors~ 画成 ~thin-space~，而占位用的 ~glyphless-char~ face 自带 ~:underline t~——于是
+   每个零宽字符（Telegram 文本里常见的 ZWJ、变体选择符等）都会占一个带下划线的格子，在 TUI 下表现为「字上
+   一条横线」加列错位。这里直接顶层 ~setopt~ 将这两类设为 ~zero-width~，~no-font~ 保持 ~hex-code~ 便于发现
+   真正缺字。注意 ~glyphless-char-display-control~ 是 Emacs 预加载的内置选项，**不要**再挂
+   ~(use-package glyphless-mode :hook (after-init . glyphless-display-mode))~——~glyphless-display-mode~
+   是 buffer-local minor mode，它的作用恰恰相反（强制把隐藏字符画成 ~VS16~/~ZWJ~ 缩写方块），此前误挂在
+   ~after-init~ 上只污染了 ~*scratch*~。
 
-+ 包名（Emacs 内置）：~glyphless-mode~
+2. **规避 GNU Emacs 31.1 TTY 宽组合字符列宽 Bug 与终端 VS16 展宽分歧（~compose-gstring-for-terminal~ advice）**：
+   在 ~emacsclient -t~（经 Ghostty 1.4.0 / Herdr 0.9.5 内嵌 ~libghostty-vt~，~TERM=xterm-256color~）打开
+   Telega 等含 Emoji 的界面时，会出现频道名上下重复、首字被浅蓝背景块劈开、左右半行拼错、光标行号偏移以及旧
+   Dired 行残留。实测根因由两个叠加问题构成：
+   - **主根因（GNU Emacs 31.1 C 源码 Bug，~src/term.c~ ~produce_composite_glyph~ / ~append_composite_glyph~）**：
+     在 TTY frame 上，当 ~auto-composition-mode~ 把宽度为 2 的字符与尾随 ~U+FE0F~（VS16）或修饰符（如
+     ~🤖️Monkey~、~🛫️VPS~、~⚡️⚡️⚡️⚡️~）组合成 ~COMPOSITE_GLYPH~ 时，~produce_composite_glyph~ 设
+     ~it->pixel_width = 2~ 但 ~it->nglyphs = 1~，~append_composite_glyph~ 只插入 **1 个** glyph slot、
+     漏掉了普通宽字符 ~append_glyph~ 会补写的 ~padding_p = true~ 占位 slot。结果每个宽 ~COMPOSITE_GLYPH~
+     都在 ~row->used[TEXT_AREA]~ 与终端光标计数 ~cmplus~ 里少算 1 列；遇到 ~:extend t~（如 ~hl-line~、
+     ~telega-root-heading~）或显式背景色铺满整行空格时，Emacs 会向 N 列 TTY 实际输出 N+1..N+4 列，触发
+     ~am~ 自动折行（劈开下行首字），紧接着 ~cmcheckmagic~（~src/cm.c~）误判自己刚好撞到 ~xenl~ 边界而多发
+     ~\r\n~，把终端物理光标多踹下去 1 行，引发整屏纵向错位、增量更新写串行与旧行残留。
+   - **共因（Emacs ~char-width-table~ 与现代终端 VS16 展宽不一致）**：146 个默认窄字符 + ~U+FE0F~（如
+     ~☁️~ ~U+2601+FE0F~、~➡️~ ~U+27A1+FE0F~、~✔️~ ~U+2714+FE0F~、~❤️~ ~U+2764+FE0F~、~🎗️~ ~U+1F397+FE0F~）
+     在 Emacs 算宽度 1，而 Herdr ~ghostty_vt~ 与 Ghostty（~grapheme-width-method=unicode~）收到 ~U+FE0F~
+     后会展宽为 2 列。由于 ~auto-composition-mode~ 在查询 ~glyphless-char-display~ 之前就截获并把原始
+     ~U+FE0F~ 发给了终端，每遇到一个这类字符同样会溢出右边距 1 列。
+   - **修复手法**：给 **仅在 TTY frame 上调用** 的 ~compose-gstring-for-terminal~ 挂 ~:around~ advice，跳过
+     包含宽字符（~width > 1~）或 Emoji 修饰符（~#xFE00..#xFE0F~、ZWJ ~#x200D~、Keycap ~#x20E3~、肤色修饰符
+     ~#x1F3FB..#x1F3FF~）的 TTY 组合。跳出组合后，~U+FE0F~/~U+200D~ 落回 ~glyphless-char-display-control~
+     被置零宽不输出，**一箭双雕同时根治主根因与共因**；同时 **GUI ~Emacs.app~ 零影响**（GUI 从不调用
+     ~compose-gstring-for-terminal~），TTY 下的宽 1 拉丁组合重音（如 ~e + U+0301~ → ~é~）也完整保留。
+
+3. **后续升级 Emacs 时的源头复核清单（满足全部两项后方可移除本 workaround）**：
+   - *核查 A（Emacs C 源码 Bug 是否已修）*：检查新版本 Emacs 源码 ~src/term.c~ 中 ~produce_composite_glyph~ /
+     ~append_composite_glyph~ 是否已为 ~it->pixel_width > 1~ 的 ~COMPOSITE_GLYPH~ 设置 ~it->nglyphs =
+     it->pixel_width~ 并补写 ~(it->pixel_width - 1)~ 个 ~padding_p = true~ slot；或在 40 列 ~emacs -Q -nw~
+     PTY 中用 ~:extend t~ 渲染 ~"🤖\uFE0FMonkey\n"~ 与 ~"AI⚡\uFE0F⚡\uFE0F⚡\uFE0F⚡\uFE0FZ\n"~，确认实际输出
+     宽度精确等于 40 列（当前 Emacs 31.1 实测分别为 41 列与 44 列）。仅当核查 A 通过，才可去掉 ~(> w 1)~ 分支。
+   - *核查 B（Emacs 与 Herdr/Ghostty 的 VS16/ZWJ 宽度是否已对齐）*：检查新版本 Emacs 是否已支持终端
+     grapheme-cluster 宽度协议（如 DEC Mode 2027）或使 ~char-width~ 对 ~☁️~（~U+2601+FE0F~）/ ~➡️~
+     （~U+27A1+FE0F~）的列宽与 Herdr ~ghostty_vt~ / Ghostty 渲染一致；在 40 列 ~emacs -Q -nw~ PTY 中渲染带
+     ~:extend t~ 的 ~"Cloud☁\uFE0FX\n"~，确认终端实际占用列数精确等于 40 列（不折行）。仅当核查 A 与 B 均通过，
+     方可整体移除 ~+tty-skip-wide-or-emoji-compositions-a~。
+
++ 包名（Emacs 内置）：~disp-table~ / ~composite~
 + Git 仓库：
   - GitHub：<https://github.com/emacs-mirror/emacs>（源码随 Emacs 自带）
 
 #+begin_src emacs-lisp :tangle core/init-emacs-core.el :mkdirp yes
-;; [glyphless-display] Don't render glyphs, in case of undisplayable characters.
-(use-package glyphless-mode
-  :hook (after-init . glyphless-display-mode)
-  :config
-  ;; Upstream draws format-control and variation-selector characters as a
-  ;; thin space, and the glyphless-char face underlines it.  In a TTY those
-  ;; underlined cells look like a line through the text and shift columns;
-  ;; both groups are zero-width characters, so draw nothing instead.
-  (setopt glyphless-char-display-control
-          '((format-control . zero-width)
-            (variation-selectors . zero-width)
-            (no-font . hex-code))))
+;; [glyphless-display] Suppress zero-width format/variation characters on TTY.
+;; `glyphless-char-display-control' is built-in; do NOT hook `glyphless-display-mode'
+;; (a buffer-local mode that forces acronym boxes like "VS16"/"ZWJ").
+(setopt glyphless-char-display-control
+        '((format-control . zero-width)
+          (variation-selectors . zero-width)
+          (no-font . hex-code)))
+
+;; WORKAROUND (GNU Emacs 31.1 src/term.c `append_composite_glyph' bug +
+;; Emacs vs. Ghostty/Herdr VS16 emoji-presentation width mismatch):
+;; On TTY frames, `append_composite_glyph' inserts only 1 glyph slot (no
+;; `padding_p' slot) for width-2 COMPOSITE_GLYPHs, undercounting `row->used'
+;; and `cmplus' by 1 col per glyph and causing am+xenl line-wrap/row-shift
+;; cascades on `:extend t' lines; composition also bypasses
+;; `glyphless-char-display-control' so raw U+FE0F reaches the terminal and
+;; widens char-width=1 bases (☁️/➡️/✔️) to 2 cols.
+;; `compose-gstring-for-terminal' is invoked only on TTY frames (never GUI),
+;; and width-1 Latin combining marks (e.g. e + U+0301) remain composed.
+;; RE-CHECK ON EMACS UPGRADE (> 31.1): remove once both (A) `src/term.c'
+;; `append_composite_glyph' emits `padding_p' slots for `pixel_width > 1' AND
+;; (B) Emacs and Ghostty/Herdr agree on VS16/ZWJ widths (e.g. Mode 2027).
+(with-eval-after-load 'composite
+  (defun +tty-skip-wide-or-emoji-compositions-a (orig gstring direction)
+    "Skip TTY compositions containing width>1 glyphs or emoji modifiers."
+    (let ((len (lgstring-glyph-len gstring))
+          (i 0)
+          (skip nil))
+      (while (and (< i len) (not skip))
+        (when-let* ((g (lgstring-glyph gstring i)))
+          (let ((ch (lglyph-char g))
+                (w (lglyph-width g)))
+            (when (or (> w 1)
+                      (and (>= ch #xFE00) (<= ch #xFE0F))
+                      (memq ch '(#x200D #x20E3))
+                      (and (>= ch #x1F3FB) (<= ch #x1F3FF)))
+              (setq skip t))))
+        (setq i (1+ i)))
+      (unless skip
+        (funcall orig gstring direction))))
+  (unless (advice-member-p #'+tty-skip-wide-or-emoji-compositions-a
+                           'compose-gstring-for-terminal)
+    (advice-add 'compose-gstring-for-terminal :around
+                #'+tty-skip-wide-or-emoji-compositions-a)))
 #+end_src
 
 *** The =init-emacs-core.el= section for scrolling
@@ -9756,10 +9826,17 @@ of spawning a process that can only fail."
 README：完整功能的非官方 Telegram 客户端，实现了官方客户端的大部分特性，缺的主要是 voice/video
 chat 的完整支持；核心成熟到可以日常聊天。
 
-这一段几乎全是针对上游行为的 hack，值得知道的有四类：图片类选项必须在 ~:init~ 里先设（其它选项在它们
+这一段几乎全是针对上游行为的 hack，值得知道的有五类：图片类选项必须在 ~:init~ 里先设（其它选项在它们
 之前就取了默认值）；赞助消息用 ~:override~ 的 advice 直接返回 nil，再在 ~telega-ready-hook~ 里关掉服务端开关；贴纸靠
 advice 临时把 ~telega-use-images~ 绑成 ~t~（全局是 ~nil~，否则图片会影响启动）；~telega-alert~ 的
-title/body 里带文本属性，macOS 通知不接受，所以用 ~:filter-args~ 剥掉。
+title/body 里带文本属性，macOS 通知不接受，所以用 ~:filter-args~ 剥掉；最后是 **GUI server +
+~emacsclient -t~ 混用修复**（2026-12-06）：上游 ~telega-ins--move-to-column~（~telega-core.el~）调用
+无参 ~(display-graphic-p)~，在 GUI ~Emacs.app~ 跑 ~server-start~ 且同时连着 ~emacsclient -t~ 时，
+后台 TDLib 回调若在 GUI frame 选中期间更新共享的 ~*Telega Root*~，会写入像素对齐
+~(space :align-to (PIXEL))~（按 GUI ~frame-char-width = 7~ 换算），切回 TTY 后会被当成 7 倍字符列数把
+未读数和消息预览全部挤出右边界；因此用 ~+telega-ins--move-to-column-column-spec-a~ 在存在任意 TTY frame
+时改用整数列对齐，并把 ~telega-root-auto-fill-margin-columns~ 从默认 1 调到 4，避免行尾紧贴终端右边距。
+升级 ~telega~ 时可核查上游 ~telega-ins--move-to-column~ 是否已按 frame 兼容混合 GUI/TTY 场景，若已原生修复即可移除该 advice。
 原先还重定义过 ~telega-completions--bot-commands~（上游 bot 命令补全返回嵌套列表）：上游已修复，
 本地副本与上游逐字节相同，该重定义已删除。
 原先用于 Vertico 贴纸预览的 ~+telega-stickerset-preview-with-vertico-a~ 也已移除：上游
@@ -10111,6 +10188,22 @@ text properties are invalid."
           (dolist (tag '(owner-sender-tag admin-sender-tag))
             (plist-put (alist-get tag styles) :passive-face 'telega-shadow))
           styles))
+  ;; Mixed GUI-server + `emacsclient -t' fix: `telega-ins--move-to-column'
+  ;; emits GUI pixel specs `(space :align-to (PIXEL))' whenever TDLib updates
+  ;; `*Telega Root*' while a GUI frame is selected, blowing up alignment by
+  ;; `frame-char-width' (7x) on TTY frames.  Use integer column specs whenever
+  ;; any TTY frame exists, and keep 4 columns of right-margin slack on root.
+  (defadvice! +telega-ins--move-to-column-column-spec-a (column)
+    :override #'telega-ins--move-to-column
+    (let ((align-to (if (and (display-graphic-p)
+                             (not (cl-some (lambda (f) (not (display-graphic-p f)))
+                                           (frame-list))))
+                        (list (telega-chars-xwidth column))
+                      column)))
+      (telega-ins--with-props `(display (space :align-to ,align-to))
+        (telega-ins " "))))
+  (setq telega-root-auto-fill-margin-columns 4)
+
   ;; 主题已固定为 ashen-day，不用 enable-theme-functions 自动重绘：该 hook
   ;; 每次启用/预览主题都要重刷 Telega root 与全部 chat buffer，实测每次换主
   ;; 题多花数秒。确需换主题时，换完手动执行 `M-x +telega-redraw-for-theme'。
