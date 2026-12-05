@@ -98,12 +98,40 @@ hook runs.  An empty title leaves input active and hides the mark."
           (sis--get)
           (sis--update-cursor-color)))))
 
-  ;; HACK: Set cursor color automatically
+  (defun +sis--frame-cursor-color (frame)
+    "Return the active theme's base cursor color for FRAME.
+Reads the theme's `cursor' face spec rather than `(face-background \\='cursor)'
+so `set-cursor-color' calls during input-source switches cannot overwrite it."
+    (let* ((theme-spec (cadr (car (get 'cursor 'theme-face))))
+           (chosen (and theme-spec (face-spec-choose theme-spec frame)))
+           (color (or (plist-get chosen :background)
+                      (face-foreground 'default frame t))))
+      (if (and (stringp color)
+               (not (string-prefix-p "unspecified" color)))
+          color
+        (if (eq (frame-parameter frame 'background-mode) 'dark)
+            "#ffffff" "#000000"))))
+
+  ;; Resolve cursor colors per selected frame so mixed GUI (light) + TTY (dark)
+  ;; frames under `modus-dual' never paint an invisible cursor on the other frame.
+  (defadvice! +sis-frame-cursor-colors-a (fn &rest args)
+    :around #'sis--update-cursor-color
+    (let* ((frame (selected-frame))
+           (other-color (face-foreground 'error frame t))
+           (sis-default-cursor-color (+sis--frame-cursor-color frame))
+           (sis-other-cursor-color
+            (if (and (stringp other-color)
+                     (not (string-prefix-p "unspecified" other-color)))
+                other-color
+              sis-other-cursor-color)))
+      (apply fn args)))
+
   (add-hook! (enable-theme-functions server-after-make-frame-hook) :unless-daemonp-call-immediately
     (defun +sis-set-cursor-color (&rest _)
-      (setq sis-other-cursor-color (face-foreground 'error nil t)
-            sis-default-cursor-color (face-background 'cursor nil t))
-      (+sis-refresh-cursor-color)))
+      (dolist (frame (frame-list))
+        (when (frame-live-p frame)
+          (with-selected-frame frame
+            (+sis-refresh-cursor-color))))))
 
   ;; Recover the terminal cursor color when leaving Emacs (TUI only).
   (add-hook! kill-emacs-hook #'sis--reset-tty-cursor-color)

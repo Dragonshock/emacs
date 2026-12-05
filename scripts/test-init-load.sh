@@ -80,8 +80,8 @@ done
 
 # Exit 0 alone cannot tell "theme loaded" from "theme silently skipped":
 # assert the theme really is enabled.  The expected theme is read from the
-# tangled `+theme' default, so this follows the fixed theme (ashen-night
-# until 2026-11-27, modus-operandi since) instead of freezing one name here.
+# tangled `+theme' default, so this follows the active default theme
+# (ashen-night -> modus-operandi -> modus-dual) instead of freezing one name.
 expected_theme=$(sed -nE "s/^\(defcustom \+theme '([a-z0-9-]+).*/\1/p" \
                    "$repo_dir/core/init-emacs-theme.el" | head -n 1)
 if [ -n "$expected_theme" ] && grep -qF "THEMES=($expected_theme)" "$out"; then

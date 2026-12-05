@@ -445,9 +445,9 @@ echo area 被裁的问题。
 
 *** Appearance
 
-- ~init-emacs-theme~ —— 固定亮色主题 ~modus-operandi~（~Dragonshock/modus-themes~ fork，经 straight 拉取；GUI 与 TUI 都是），不跟随系统明暗。
+- ~init-emacs-theme~ —— 双模式主题 ~modus-dual~（基于 ~Dragonshock/modus-themes~ fork，经 straight 拉取：GUI 亮色 ~modus-operandi~ + TUI 暗色 ~modus-vivendi~ 同时生效），不跟随系统明暗。
 - ~init-emacs-ui~ —— 窗口装饰、行号、边框等视觉细节。
-- ~init-emacs-platform~ —— macOS 特化：~s-~ 快捷键（外观跟随已随固定主题决定删除）。
+- ~init-emacs-platform~ —— macOS 特化：~s-~ 快捷键与后台外部窗口置顶助手（~+macos-raise-pid~ / ~+macos-open-and-raise~；外观跟随已随固定主题决定删除）。
 - ~init-emacs-highlight~ —— 高亮类小包的配置。
 - ~init-emacs-modeline~ —— 模式行。
 
@@ -2235,9 +2235,7 @@ mode 都挂在 ~liberime-after-start~ 上，启动时机交给 liberime。~:stra
 ~+liberime-available~ 下，确保本机缺失 librime、跳过 ~rimel~ 时不会把 ~default-input-method~ 指向
 未注册的输入法。
 
-本节的其余部分是按这份配置定制的收尾：隐藏 native 输入法的 mode-line 标题、退出 Emacs 时重置 TTY
-光标颜色（日常 TUI 光标颜色恢复在 ~sis-cursor-color-restore-hook~ 为 nil 时已由 ~sis~ 自己发 OSC 12
-处理）、inline 模式里英文两侧空格的收紧规则。
+本节的其余部分是按这份配置定制的收尾：隐藏 native 输入法的 mode-line 标题、按当前选中帧动态解析光标颜色（避免 ~modus-dual~ 下 GUI 亮底与 TUI 暗底共用全局 ~sis-default-cursor-color~ 导致某侧光标隐身）、退出 Emacs 时重置 TTY 光标颜色（日常 TUI 光标颜色恢复在 ~sis-cursor-color-restore-hook~ 为 nil 时已由 ~sis~ 自己发 OSC 12 处理）、inline 模式里英文两侧空格的收紧规则。
 
 + 包名（MELPA，recipe → GitHub laishulu/emacs-smart-input-source）：~sis~
 + Git 仓库：
@@ -2272,12 +2270,40 @@ hook runs.  An empty title leaves input active and hides the mark."
           (sis--get)
           (sis--update-cursor-color)))))
 
-  ;; HACK: Set cursor color automatically
+  (defun +sis--frame-cursor-color (frame)
+    "Return the active theme's base cursor color for FRAME.
+Reads the theme's `cursor' face spec rather than `(face-background \\='cursor)'
+so `set-cursor-color' calls during input-source switches cannot overwrite it."
+    (let* ((theme-spec (cadr (car (get 'cursor 'theme-face))))
+           (chosen (and theme-spec (face-spec-choose theme-spec frame)))
+           (color (or (plist-get chosen :background)
+                      (face-foreground 'default frame t))))
+      (if (and (stringp color)
+               (not (string-prefix-p "unspecified" color)))
+          color
+        (if (eq (frame-parameter frame 'background-mode) 'dark)
+            "#ffffff" "#000000"))))
+
+  ;; Resolve cursor colors per selected frame so mixed GUI (light) + TTY (dark)
+  ;; frames under `modus-dual' never paint an invisible cursor on the other frame.
+  (defadvice! +sis-frame-cursor-colors-a (fn &rest args)
+    :around #'sis--update-cursor-color
+    (let* ((frame (selected-frame))
+           (other-color (face-foreground 'error frame t))
+           (sis-default-cursor-color (+sis--frame-cursor-color frame))
+           (sis-other-cursor-color
+            (if (and (stringp other-color)
+                     (not (string-prefix-p "unspecified" other-color)))
+                other-color
+              sis-other-cursor-color)))
+      (apply fn args)))
+
   (add-hook! (enable-theme-functions server-after-make-frame-hook) :unless-daemonp-call-immediately
     (defun +sis-set-cursor-color (&rest _)
-      (setq sis-other-cursor-color (face-foreground 'error nil t)
-            sis-default-cursor-color (face-background 'cursor nil t))
-      (+sis-refresh-cursor-color)))
+      (dolist (frame (frame-list))
+        (when (frame-live-p frame)
+          (with-selected-frame frame
+            (+sis-refresh-cursor-color))))))
 
   ;; Recover the terminal cursor color when leaving Emacs (TUI only).
   (add-hook! kill-emacs-hook #'sis--reset-tty-cursor-color)
@@ -2481,9 +2507,10 @@ Squirrel 输入法本体（PID 966）持有，而 GUI Emacs 即使单实例也�
 
 ** The =init-emacs-theme.el= module
 
-这一节的职责只有一条：让 Emacs 恒用亮色主题 ~modus-operandi~（~Dragonshock/modus-themes~ fork，GUI 与 TUI
-都是，2026-11-27 决定固定亮色，不再跟随系统明暗）。它排在 ~init-emacs-ui~（会读主题状态）之前，因为下面那句 ~+load-theme~ 挂在
-~tty-setup-hook~ 上、并且是立即调用的。
+这一节的职责只有一条：让 Emacs 默认启用双模式主题 ~modus-dual~（基于 ~Dragonshock/modus-themes~ fork，
+GUI 帧恒用亮色 ~modus-operandi~，TUI 帧恒用暗色 ~modus-vivendi~，同一 Emacs server 下两类帧可同时并存，
+不跟随系统明暗）。它排在 ~init-emacs-ui~（会读主题状态）之前，因为下面那句主题加载挂在 ~tty-setup-hook~
+上、并且非 daemon 模式下会立即调用。
 
 *** The =init-emacs-theme.el= section for ~modus-themes~
 
@@ -2508,8 +2535,8 @@ Squirrel 输入法本体（PID 966）持有，而 GUI Emacs 即使单实例也�
 
 试色时改这里，不动 fork 源码。每条是 ~(键 值)~，值可以写颜色字符串或另一个具名颜色；
 ~modus-themes-common-palette-overrides~ 对所有变体生效，单变体用
-~modus-operandi-palette-overrides~ / ~modus-vivendi-palette-overrides~ 等。改完 tangle 并重载主题，
-定稿后把条目搬进 fork 的 palette，再从本区删掉。
+~modus-operandi-palette-overrides~ / ~modus-vivendi-palette-overrides~ 等。改完 tangle 后执行
+~M-x +reload-dual-modus-theme~ 重建并重载 ~modus-dual~，定稿后把条目搬进 fork 的 palette，再从本区删掉。
 
 #+begin_src emacs-lisp :tangle core/init-emacs-theme.el :mkdirp yes
 ;; [modus-themes] Trial overrides.  Add (KEY VALUE) pairs here; VALUE is
@@ -2531,57 +2558,126 @@ Squirrel 输入法本体（PID 966）持有，而 GUI Emacs 即使单实例也�
 
 *** The =init-emacs-theme.el= section for ~+theme~
 
-本配置固定亮色（2026-11-27 决定）：~+theme~ 是唯一出口，换主题只改这个默认值（如 ~modus-vivendi~、
-~modus-operandi-tinted~）。
-不再跟随系统外观，~+light-theme~ 与 ~+system-appearance~ 已删除。它是普通 ~defcustom~，没有 ~:set~ 函数，
-改完立刻生效。
+~+theme~ 默认是合成主题 ~modus-dual~，将 ~+gui-theme~（默认 ~modus-operandi~）绑定到 ~(type graphic)~、
+将 ~+tty-theme~（默认 ~modus-vivendi~）绑定到 ~(type tty)~。若想退回全局单主题，直接把 ~+theme~ 改成
+任意单主题名（如 ~modus-operandi~ 或 ~modus-vivendi~），或临时用 ~M-x consult-theme~ 切换即可。
 
 #+begin_src emacs-lisp :tangle core/init-emacs-theme.el :mkdirp yes
-(defcustom +theme 'modus-operandi
-  "The fixed theme used by both GUI and TUI frames."
-  :type 'symbol
-  :group 'faces)
+(defcustom +gui-theme 'modus-operandi
+  "Theme applied to GUI frames when `+theme' is `modus-dual'."
+  :type 'symbol :group 'faces)
+
+(defcustom +tty-theme 'modus-vivendi
+  "Theme applied to TTY frames when `+theme' is `modus-dual'."
+  :type 'symbol :group 'faces)
+
+(defcustom +theme 'modus-dual
+  "Default theme (`modus-dual' pairs `+gui-theme' on GUI with `+tty-theme' on TTY)."
+  :type 'symbol :group 'faces)
 #+end_src
 
 *** The =init-emacs-theme.el= section for ~+load-theme~
 
-本配置固定亮色（2026-11-27 决定）：~+load-theme~ 不再探测系统外观、也不再按帧类型分叉，只做一件
-事——加载 ~+theme~（GUI 与 TUI 都是），已加载则跳过。平台层的外观探测（Linux 的 D-Bus
-~color-scheme~、macOS 的 ~AppleInterfaceStyle~ 轮询）随之整体删除，主题层与平台层之间不再有明暗
-信号这条依赖边。
+~modus-dual~ 在内存中一次性合并 ~+gui-theme~ 与 ~+tty-theme~ 的全部 ~theme-face~ 规格（两个源主题均以
+~NO-ENABLE=t~ 加载，使 ~custom-enabled-themes~ 中只保留 ~modus-dual~）。合并时用 ~+modus-dual--tag~
+按 ~face-spec-choose~ 的精确语义展开每条 ~(default . ATTRS)~ 子句、剔除与目标显示类型冲突的 ~(type ...)~
+分支，再分别加上 ~(type graphic)~ 与 ~(type tty)~ 条件，避免 ~mode-line~ 等带 ~default~ 子句的 face
+在两套主题之间互相串色。
 
-~after-make-frame-functions~ 上的 ~+load-theme-for-frame~ 对**所有**新帧补一次 ~+load-theme~，
-不再只挑图形帧：daemon 的第一个帧（无论 GUI 还是 ~emacsclient -t~）可能晚于 ~tty-setup-hook~ 的
-立即调用，每个新帧都要保证默认主题已在。
+主题变量（~theme-value~）层面只过滤掉两项：
+- ~frame-background-mode~：它是全局开关，一旦非 nil 就会覆盖所有帧的明暗判断；构建时把它各自记录到
+  ~modus-dual~ 符号属性上并保持全局为 ~nil~，由 ~+modus-dual--sync-bg~ 先写每终端独立的
+  ~(set-terminal-parameter frame 'background-mode ...)~ 再调 ~(frame-set-background-mode frame)~（既让
+  GUI 帧保持 ~light~、TTY 帧保持 ~dark~，又能抵御浅色终端 OSC 11 探测将其回写）。
+- ~hl-todo-keyword-faces~：~init-emacs-highlight~ 已改用随帧自适应的 face 符号，避免单主题十六进制色值在另一侧帧上失对比。
 
-终端帧的底色：固定亮色下底色由 Emacs 自己画出来（modus-operandi 的 ~bg-main~ 是 ~#ffffff~），
-因为终端（Ghostty/herdr）是深色，若把底色交还终端，浅色主题的深色文字会落在深色底上不可读。
-所以**不做**底色透传：原先的 ~+tty-inherit-terminal-background~（把 TTY 帧 ~background-color~
-清成 ~unspecified~）已删除。TUI 256 色下 ~#ffffff~ 会落到 ANSI 15，可能被终端主题重映射，需目视
-确认；若要量化，在 fork 的 palette 里加 override。
+终端帧的底色保留 ~modus-vivendi~ 标准的 ~#000000~（不改成 ~unspecified~）：它与 Ghostty 的不透明
+~Modus Vivendi~ 主题完全一致，同时保证 Emacs 的 ~frame--current-background-mode~ 与 ~etaf-md~ 都能准确识别
+暗色背景。
 
-值得说明的是那句 ~mapc #'disable-theme~——modus 由明暗多个主题组成，直接叠加载时后一个的 face 会
-覆盖前一个，但前一个留下的 face 集合不会消失；先全部关掉再加载，结果就只由 ~+theme~ 决定。
-
-已删除（2026-11-27）：固定主题后无需探测终端背景。原先第二个 src 块里的
-~+tty-apply-reported-background~（~xterm--report-background-handler~ 的 advice）与
-~window-setup-hook~ 上的 ~+tty-query-background-once~ 都为「按终端明暗选主题」服务，随固定主题
-决定一并删除。
+性能与手动切主题：~modus-dual~ 只在首次加载（或手动 ~M-x +reload-dual-modus-theme~）时构建一次，重建前先
+~disable-theme~ 清理旧的 ~theme-settings~ 再覆盖定义，确保被移除的 face/变量都能干净还原；后续新建 GUI/TUI
+帧不会重建两千余个 face，只做一次 O(1) 的帧 ~background-mode~ 同步。若用户通过 ~M-x consult-theme~
+手动切到了其他单主题，新建帧不会把手动选择覆盖掉；想回到双模式时运行 ~M-x +load-theme~ 即可。
 
 #+begin_src emacs-lisp :tangle core/init-emacs-theme.el :mkdirp yes
-(add-hook! tty-setup-hook :unless-daemonp-call-immediately
-  (defun +load-theme (&optional theme)
-    "Load THEME, or the fixed default theme.  GUI and TUI both use it."
-    (setq theme (or theme +theme))
-    (unless (member theme custom-enabled-themes)
-      (mapc #'disable-theme custom-enabled-themes)
-      (load-theme theme t))))
+(defun +modus-dual--tag (spec type)
+  "Gate face SPEC clauses to TYPE (`graphic' or `tty'), folding `default'."
+  (let (defs out uncond)
+    (dolist (e spec)
+      (let* ((d (car e)) (r (cdr e))
+             (a (if (and (consp (car r)) (null (cdr r))) (car r) r))
+             (req (and (listp d) (assq 'type d))))
+        (cond ((eq d 'default) (setq defs (append defs a)))
+              ((or (eq d t) (null d)) (setq uncond t)
+               (push (cons `((type ,type)) (append defs a)) out))
+              ((and (listp d) (or (null req) (memq type (cdr req))))
+               (push (cons (if req d (cons `(type ,type) d)) (append defs a)) out)))))
+    (nreverse (if (and defs (not uncond)) (cons (cons `((type ,type)) defs) out) out))))
 
-(add-hook! after-make-frame-functions
-  (defun +load-theme-for-frame (frame)
-    "Ensure the fixed default theme on every newly created FRAME."
-    (with-selected-frame frame
-      (+load-theme))))
+(defun +modus-dual--build ()
+  "Build in-memory `modus-dual' from `+gui-theme' and `+tty-theme'."
+  (let ((faces (make-hash-table :test 'eq)) vars merged (custom--inhibit-theme-enable t))
+    (dolist (p `((,+gui-theme . graphic) (,+tty-theme . tty)))
+      (load-theme (car p) t t)
+      (put 'modus-dual (cdr p) nil)
+      (dolist (s (get (car p) 'theme-settings))
+        (pcase s
+          (`(theme-face ,f ,_ ,spec)
+           (puthash f (nconc (gethash f faces) (+modus-dual--tag spec (cdr p))) faces))
+          (`(theme-value frame-background-mode ,_ ,val) (put 'modus-dual (cdr p) (eval val t)))
+          (`(theme-value ,v ,_ ,val)
+           (when (and (eq (cdr p) 'graphic) (not (eq v 'hl-todo-keyword-faces)))
+             (push (list v val) vars))))))
+    (put 'modus-dual 'theme-settings nil)
+    (custom-declare-theme 'modus-dual 'modus-dual-theme "Dual GUI/TTY Modus theme."
+                          '(:kind color-scheme :family modus-themes))
+    (maphash (lambda (f spec) (push (list f spec) merged)) faces)
+    (apply #'custom-theme-set-faces 'modus-dual merged)
+    (when vars (apply #'custom-theme-set-variables 'modus-dual (nreverse vars)))
+    (provide-theme 'modus-dual)))
+
+(defun +modus-dual--sync-bg (&optional frame)
+  "Sync FRAME's `background-mode' for `modus-dual' (resistant to OSC 11)."
+  (let* ((f (or frame (selected-frame))) (gui (display-graphic-p f))
+         (mode (or (get 'modus-dual (if gui 'graphic 'tty)) (if gui 'light 'dark))))
+    (setq frame-background-mode nil)
+    (set-terminal-parameter f 'background-mode mode)
+    (frame-set-background-mode f)))
+
+(add-hook! enable-theme-functions :depth -50
+  (defun +modus-dual--on-enable (theme)
+    (when (eq theme 'modus-dual) (mapc #'+modus-dual--sync-bg (frame-list)))))
+
+(defun +load-theme (&optional theme rebuild)
+  "Load THEME (default `+theme').  Rebuild `modus-dual' when REBUILD is non-nil."
+  (interactive)
+  (setq theme (or theme +theme))
+  (cond
+   ((eq theme 'modus-dual)
+    (let ((build (or rebuild (not (get 'modus-dual 'theme-settings)))))
+      (if (or build (not (memq 'modus-dual custom-enabled-themes)))
+          (progn (mapc #'disable-theme custom-enabled-themes)
+                 (when build (+modus-dual--build))
+                 (enable-theme 'modus-dual))
+        (+modus-dual--sync-bg (selected-frame)))))
+   ((not (memq theme custom-enabled-themes))
+    (mapc #'disable-theme custom-enabled-themes)
+    (load-theme theme t))))
+
+(defun +reload-dual-modus-theme ()
+  "Rebuild and re-enable `modus-dual' (e.g., after editing palette overrides)."
+  (interactive)
+  (+load-theme 'modus-dual t))
+
+(defun +load-theme-for-frame (&optional frame)
+  "Ensure default theme on startup and sync `modus-dual' `background-mode'."
+  (with-selected-frame (or frame (selected-frame))
+    (cond ((null custom-enabled-themes) (+load-theme))
+          ((memq 'modus-dual custom-enabled-themes) (+modus-dual--sync-bg)))))
+
+(add-hook! tty-setup-hook :depth 90 :unless-daemonp-call-immediately #'+load-theme-for-frame)
+(add-hook! after-make-frame-functions #'+load-theme-for-frame)
 #+end_src
 
 *** The =init-emacs-theme.el= section to provide the feature
@@ -2977,17 +3073,22 @@ MonoLisaCode，实际字体是 PragmataPro Liga，表没动）。Org 必须排�
 
 ** The =init-emacs-platform.el= module
 
-平台层现在只管 macOS 快捷键（2026-11-27 起）。外观跟随已随「固定主题」的决定删除：Linux 的 XDG
-Settings portal（~color-scheme~）整节移除，macOS 的 ~AppleInterfaceStyle~ 轮询定时器也移除，主题
-恒为 ~modus-operandi~（~Dragonshock/modus-themes~ fork），见 ~init-emacs-theme~。~s-~ 快捷键跟着平台走，因为它只对 macOS 有意义。
+平台层现在负责 macOS 特化能力：~s-~ 快捷键，以及后台 Emacs.app 拉起外部窗口时的 AppKit 置顶助手（~+macos-raise-pid~ / ~+macos-open-and-raise~，2026-12-06 新增）。外观跟随已随「固定主题」的决定删除（2026-11-27 起）：Linux 的 XDG Settings portal（~color-scheme~）整节移除，macOS 的 ~AppleInterfaceStyle~ 轮询定时器也移除，主题恒为 ~modus-dual~（GUI ~modus-operandi~ 亮色 + TUI ~modus-vivendi~ 暗色，~Dragonshock/modus-themes~ fork），见 ~init-emacs-theme~。
 
 *** The =init-emacs-platform.el= section for macOS
 
-macOS 分支只剩快捷键。~mac-command-modifier~ / ~mac-option-modifier~ 那两行是注释掉的，当前的
-选择是保留系统的 Command 语义，再用 ~s-~ 前缀把最常用的 macOS 习惯键接到编辑命令上（~s-a~ 全选、
-~s-x~ / ~s-c~ / ~s-v~ 剪贴板、~s-z~ / ~s-Z~ 撤销与重做、~s-s~ 保存、~s-f~ 搜索、~s-t~ / ~s-w~ 新建与
-关闭标签；~s-o~ 切窗口在代码里是注释掉的），并解绑 ~s-,~——它默认弹出 Emacs 的相关选项，容易与系统偏
-好设置混淆。
+macOS 分支负责两件事：
+1. 快捷键：~mac-command-modifier~ / ~mac-option-modifier~ 那两行是注释掉的，当前保留系统的 Command 语义，
+   再用 ~s-~ 前缀把最常用的 macOS 习惯键接到编辑命令上（~s-a~ 全选、~s-x~ / ~s-c~ / ~s-v~ 剪贴板、
+   ~s-z~ / ~s-Z~ 撤销与重做、~s-s~ 保存、~s-f~ 搜索、~s-t~ / ~s-w~ 新建与关闭标签；~s-o~ 切窗口在代码
+   里是注释掉的），并解绑 ~s-,~——它默认弹出 Emacs 的相关选项，容易与系统偏好设置混淆。
+2. **后台 Emacs.app 拉起外部窗口置顶工具（2026-12-06）**：当 GUI ~Emacs.app~ 跑 ~server-start~ 且用户
+   在前台 Ghostty 终端用 ~emacsclient -t~ 操作时，Emacs 进程本身处于后台，直接 ~open~ 网页/视频或起
+   ~qlmanage~ 会被 macOS 协作激活策略压在 Ghostty 后面。这里提供两个基于 AppKit
+   ~NSRunningApplication~ / ~NSWorkspace~（经 JXA ~osascript -l JavaScript~，无需辅助功能或
+   ~System Events~ 权限）的异步置顶助手：~+macos-raise-pid~（置顶指定 PID，供 ~qlmanage~ 等 CLI 预览
+   窗口使用）和 ~+macos-open-and-raise~（打开任意文件或 URL 后按系统注册的默认 App bundle ID 将
+   Chrome / IINA / Acrobat 等直接置顶；目标路径经环境变量传入，避免引号/特殊字符注入）。
 
 #+begin_src emacs-lisp :tangle core/init-emacs-platform.el :mkdirp yes
 ;;; -*- lexical-binding: t -*-
@@ -3008,7 +3109,71 @@ macOS 分支只剩快捷键。~mac-command-modifier~ / ~mac-option-modifier~ 那
              ("s-w" . tab-close)
              ("s-t" . tab-new)
              ;; ("s-o" . other-window)
-             ("s-SPC" . toggle-input-method)))
+             ("s-SPC" . toggle-input-method))
+
+  ;; [Foreground window raise for background Emacs.app / emacsclient -t]
+  (defun +macos-raise-pid (pid)
+    "Asynchronously bring macOS process PID to the front via AppKit."
+    (when (and pid (executable-find "osascript"))
+      (make-process
+       :name "macos-raise-pid"
+       :buffer nil
+       :connection-type 'pipe
+       :noquery t
+       :command
+       (list "osascript" "-l" "JavaScript" "-e"
+             (format "ObjC.import('AppKit');
+ObjC.import('Foundation');
+for (var i = 0; i < 30; i++) {
+  var app = $.NSRunningApplication.runningApplicationWithProcessIdentifier(%d);
+  if (app && !app.isNil() && app.finishedLaunching) {
+    app.activateWithOptions($.NSApplicationActivateIgnoringOtherApps | $.NSApplicationActivateAllWindows);
+    break;
+  }
+  $.NSThread.sleepForTimeInterval(0.05);
+}" pid)))))
+
+  (defun +macos-open-and-raise (target &optional url-p)
+    "Open file or URL TARGET with macOS `open' and raise its handler app to front.
+When URL-P is non-nil, treat TARGET as a URL string instead of a file path."
+    (let ((arg (if url-p target (expand-file-name target))))
+      (call-process "open" nil 0 nil arg)
+      (when (executable-find "osascript")
+        (let ((process-environment
+               (append (list (concat "EMACS_OPEN_TARGET=" arg)
+                             (concat "EMACS_OPEN_IS_URL=" (if url-p "1" "0")))
+                       process-environment)))
+          (make-process
+           :name "macos-open-raise"
+           :buffer nil
+           :connection-type 'pipe
+           :noquery t
+           :command
+           (list "osascript" "-l" "JavaScript" "-e"
+                 "ObjC.import('AppKit');
+ObjC.import('Foundation');
+var env = $.NSProcessInfo.processInfo.environment;
+var target = ObjC.unwrap(env.objectForKey('EMACS_OPEN_TARGET'));
+var isUrl = ObjC.unwrap(env.objectForKey('EMACS_OPEN_IS_URL')) === '1';
+var nsurl = isUrl ? $.NSURL.URLWithString(target) : $.NSURL.fileURLWithPath(target);
+var ws = $.NSWorkspace.sharedWorkspace;
+var appUrl = nsurl && !nsurl.isNil() ? ws.URLForApplicationToOpenURL(nsurl) : null;
+var bid = appUrl && !appUrl.isNil() ? ObjC.unwrap($.NSBundle.bundleWithURL(appUrl).bundleIdentifier) : null;
+if (bid) {
+  for (var i = 0; i < 40; i++) {
+    var apps = $.NSRunningApplication.runningApplicationsWithBundleIdentifier(bid);
+    var raised = false;
+    for (var j = 0; j < apps.count; j++) {
+      var a = apps.objectAtIndex(j);
+      if (a.finishedLaunching && a.activationPolicy === 0) {
+        a.activateWithOptions($.NSApplicationActivateIgnoringOtherApps | $.NSApplicationActivateAllWindows);
+        raised = true;
+      }
+    }
+    if (raised) break;
+    $.NSThread.sleepForTimeInterval(0.05);
+  }
+}")))))))
 #+end_src
 
 *** The =init-emacs-platform.el= section to provide the feature
@@ -3174,10 +3339,10 @@ setq 也可以走 customize；另有跳转、occur、插入关键字的命令，
 三层定制。~:custom-face~ 把关键字画成「小一号、窄体、加粗、反白」——反白是关键，它在任何主题下都能
 从正文里跳出来，不依赖某个颜色。~hl-todo-highlight-punctuation ":"~ 让紧跟在关键字后的冒号用同一个
 face，~hl-todo-require-punctuation t~ 则要求那个冒号必须存在，于是变量名里的 "todo" 不会误触。最后
-一层是绕开上游问题：~hl-todo~ 的 keyword face 换主题后不会自己更新，所以在 ~enable-theme-functions~
-上挂 ~+hl-update-keyword-faces~，每次换主题通过带继承参数的 ~face-foreground~ 取出 ~error~ /
-~warning~ 的当前前景色，再用 ~setopt~ 写回 ~hl-todo-keyword-faces~ 以触发 ~:set~ 刷新已打开的
-buffer（~BUG~ / ~DEFECT~ / ~ISSUE~ 跟 error，~WORKAROUND~ / ~HACK~ / ~TRICK~ 跟 warning）。
+一层用语义 face 符号取代静态色值：定义 4 个轻量 face（继承 ~error~ / ~warning~ / ~success~ /
+~font-lock-type-face~ 与 ~hl-todo~）并经 ~setopt~ 写入 ~hl-todo-keyword-faces~，使 ~hl-todo~ 与
+~magit-todos~ 在 ~modus-dual~ 下能同时按 GUI（亮色）与 TUI（暗色）各自帧实时解析前景色，无需再挂
+~enable-theme-functions~ 回调。
 
 + 包名（MELPA）：~hl-todo~
 + Git 仓库：
@@ -3191,21 +3356,50 @@ buffer（~BUG~ / ~DEFECT~ / ~ISSUE~ 跟 error，~WORKAROUND~ / ~HACK~ / ~TRICK~ 
   (hl-todo ((t (:inherit default :height 0.9 :width condensed :weight bold :inverse-video t))))
   :hook (((prog-mode conf-mode yaml-ts-mode) . hl-todo-mode))
   :config
+  (defface +hl-todo-error-face
+    '((t (:inherit (error hl-todo))))
+    "Frame-adaptive face for error-level `hl-todo' keywords."
+    :group 'hl-todo)
+  (defface +hl-todo-warning-face
+    '((t (:inherit (warning hl-todo))))
+    "Frame-adaptive face for warning-level `hl-todo' keywords."
+    :group 'hl-todo)
+  (defface +hl-todo-success-face
+    '((t (:inherit (success hl-todo))))
+    "Frame-adaptive face for progress/done `hl-todo' keywords."
+    :group 'hl-todo)
+  (defface +hl-todo-accent-face
+    '((t (:inherit (font-lock-type-face hl-todo))))
+    "Frame-adaptive face for accent `hl-todo' keywords."
+    :group 'hl-todo)
+
   (setq hl-todo-require-punctuation t
         hl-todo-highlight-punctuation ":")
-
-  (defun +hl-todo-add-keywords (keys color)
-    (when color
-      (let ((faces (copy-alist hl-todo-keyword-faces)))
-        (dolist (keyword keys)
-          (setf (alist-get keyword faces nil nil #'equal) color))
-        (setopt hl-todo-keyword-faces faces))))
-
-  ;; HACK: `hl-todo' won't update face when changing theme, so we must add a hook for it
-  (add-hook! enable-theme-functions :unless-daemonp-call-immediately
-    (defun +hl-update-keyword-faces (&rest _)
-      (+hl-todo-add-keywords '("BUG" "DEFECT" "ISSUE") (face-foreground 'error nil t))
-      (+hl-todo-add-keywords '("WORKAROUND" "HACK" "TRICK") (face-foreground 'warning nil t)))))
+  ;; Use face symbols rather than single-theme hex strings so `hl-todo' and
+  ;; `magit-todos' adapt per-frame across GUI (light) and TTY (dark).
+  (setopt hl-todo-keyword-faces
+          '(("TODO"       . +hl-todo-error-face)
+            ("FIXME"      . +hl-todo-error-face)
+            ("FAIL"       . +hl-todo-error-face)
+            ("BUG"        . +hl-todo-error-face)
+            ("DEFECT"     . +hl-todo-error-face)
+            ("ISSUE"      . +hl-todo-error-face)
+            ("XXX+"       . +hl-todo-error-face)
+            ("HOLD"       . +hl-todo-warning-face)
+            ("DONT"       . +hl-todo-warning-face)
+            ("NOTE"       . +hl-todo-warning-face)
+            ("KLUDGE"     . +hl-todo-warning-face)
+            ("HACK"       . +hl-todo-warning-face)
+            ("TEMP"       . +hl-todo-warning-face)
+            ("WORKAROUND" . +hl-todo-warning-face)
+            ("TRICK"      . +hl-todo-warning-face)
+            ("PROG"       . +hl-todo-success-face)
+            ("OKAY"       . +hl-todo-success-face)
+            ("DONE"       . +hl-todo-success-face)
+            ("REVIEW"     . +hl-todo-success-face)
+            ("DEPRECATED" . +hl-todo-success-face)
+            ("NEXT"       . +hl-todo-accent-face)
+            ("THEM"       . +hl-todo-accent-face))))
 #+end_src
 
 *** The =init-emacs-highlight.el= section for ~pulse~
@@ -9102,12 +9296,22 @@ nerd-icons 图标。
 TUI 下的图片路径是本段最要紧的一处。~image-mode~ 在 ~display-images-p~ 为 nil 时直接
 ~error "Display does not support images"~；telega 的 ~telega-photo--open~ 最终走
 ~telega-image-view-file~ → ~telega-image-mode~（派生自 ~image-mode~），于是错误被事件分发
-的 ~condition-case-unless-debug~ 吞成 ~Error while processing cmd~。所以这里做两件事：
-给 ~telega-image-view-file~ 加 ~:around~ advice，非图形显示时改走 ~telega-open-file~；
-把 ~telega-open-file-function~ 换成 ~+telega-open-file~，TTY 下用 =open= 交给系统
-查看器（=org-open-file= 对未匹配扩展名会回落 ~find-file~，再进 ~image-mode~）。不改
-~telega-open-message-as-file~：GUI 下 photo 仍应走 ~telega-image-mode~ 的翻页浏览，advice 已覆盖
-TTY 分支。相关上游：#300（TTY 无图像时的占位符）、#491（emacs-nox 打开 chat 的 image-inserter
+的 ~condition-case-unless-debug~ 吞成 ~Error while processing cmd~。另外在 GUI ~Emacs.app~ 跑
+~server-start~ 并由 Ghostty 等终端通过 ~emacsclient -t~ 连接时，未缓存图片的异步下载回调可能
+在 GUI 帧选中瞬间触发，若仅在回调时查 ~(display-images-p)~ 会误把图片开到后台 GUI 帧里。
+因此这里做三件事（2026-12-06 升级为 macOS Quick Look）：
+1. ~+telega-photo--open-record-tty-a~（~:before~ ~telega-photo--open~）：在发起打开时按当前帧
+   记录该文件 ID 是否来自 TTY（~+telega-tty-open-file-ids~）。
+2. ~+telega-image-view-file-tty-a~（~:around~ ~telega-image-view-file~）：当前为 TTY 或该文件由
+   TTY 发起打开时，直接调用 ~+telega-quicklook-file~（macOS 下异步运行 ~qlmanage -p~ 弹出
+   Quick Look 浮窗，按空格/ESC 关闭即回终端，连续看图自动替换前一个预览进程；非 macOS 或缺
+   ~qlmanage~ 时回退 ~open~），既不进 ~image-mode~，也避免 ~telega-open-file~ 误弹外链提示。
+3. ~+telega-open-file~ 与 ~telega-open-message-as-file~：把 ~'(video video-note animation)~ 加入
+   ~telega-open-message-as-file~，让 mp4/视频/动图不再走后台 ~ffplay~，统一经 ~+telega-open-file~
+   交给系统默认播放器（如 IINA）并用 ~+macos-open-and-raise~ 直接置顶到桌面最上层；TTY 下收到未压缩的
+   图片文档（png/jpg/webp/gif/heic/svg 等）同样走 ~+telega-quicklook-file~（并在
+   ~telega-msg-open-document~ 发起时同样记录是否来自 TTY）；GUI 下 photo 仍走
+   ~telega-image-mode~ 的翻页浏览。相关上游：#300（TTY 无图像时的占位符）、#491（emacs-nox 打开 chat 的 image-inserter
 报错）。2026-11-27 移除了布局覆盖：固定 root 70 / chat 90 的 ~setq~、关闭
 ~telega-root-auto-fill-mode~ / ~telega-chat-auto-fill-mode~ 的两处，以及在 chat 里关
 ~visual-fill-column-mode~ 的 ~+telega-disable-visual-fill-column-h~，恢复上游默认开启的
@@ -9362,16 +9566,76 @@ text properties are invalid."
     :override #'telega-chatbuf-footer-ins-sponsored-messages
     nil)
 
-  ;; HACK: TUI 无图像能力时不要进 `image-mode`
+  ;; HACK: TUI 无图像能力时用 macOS Quick Look (`qlmanage -p') 预览图片
   ;; `image-mode' 在 `display-images-p' 为 nil 时直接报
-  ;; "Display does not support images"；非图形显示改走外部查看器，
-  ;; 覆盖 `telega-photo--open'、`telega-image-view-msg' 等全部调用方。
+  ;; "Display does not support images"；同时混合 GUI server + `emacsclient -t'
+  ;; 下异步下载回调可能落在 GUI 帧，故在 `telega-photo--open' 发起时先记录
+  ;; 是否来自 TTY，回调时统一走 Quick Look 浮窗（非 macOS 回退 `open'）。
   ;; 上游：#300、#491（TTY 无图像支持时的占位符/报错）。
+  (defvar +telega-quicklook--process nil
+    "Currently running macOS Quick Look preview process for Telega.")
+
+  (defvar +telega-tty-open-file-ids (make-hash-table :test 'eql)
+    "File IDs whose photo open was initiated from a TTY frame.")
+
+  (defun +telega-quicklook-file (file)
+    "Preview FILE via macOS Quick Look (`qlmanage -p') raised to the front.
+Falls back to `+macos-open-and-raise' / `open' when `qlmanage' is unavailable."
+    (let ((path (expand-file-name file)))
+      (if (and (eq system-type 'darwin) (executable-find "qlmanage"))
+          (progn
+            (when (process-live-p +telega-quicklook--process)
+              (delete-process +telega-quicklook--process))
+            (let* ((proc (make-process :name "telega-quicklook"
+                                       :buffer nil
+                                       :connection-type 'pipe
+                                       :command (list "qlmanage" "-p" path)
+                                       :noquery t))
+                   (pid (process-id proc)))
+              (setq +telega-quicklook--process proc)
+              (when (fboundp '+macos-raise-pid)
+                (+macos-raise-pid pid))))
+        (if (fboundp '+macos-open-and-raise)
+            (+macos-open-and-raise path)
+          (call-process "open" nil 0 nil path)))))
+
+  (defadvice! +telega-photo--open-record-tty-a (photo &optional _for-msg)
+    :before #'telega-photo--open
+    (when-let* ((hr (telega-photo--highres photo))
+                (hr-file (telega-file--renew hr :photo))
+                (file-id (plist-get hr-file :id)))
+      (if (display-images-p)
+          (remhash file-id +telega-tty-open-file-ids)
+        (puthash file-id t +telega-tty-open-file-ids))))
+
+  (defadvice! +telega-doc--open-record-tty-a (msg &optional _document)
+    :before #'telega-msg-open-document
+    (when-let* ((msg-id (plist-get msg :id)))
+      (if (display-images-p)
+          (remhash msg-id +telega-tty-open-file-ids)
+        (puthash msg-id t +telega-tty-open-file-ids))))
+
+  (defvar +telega--open-from-tty nil
+    "Dynamically bound non-nil when `telega-open-file' was triggered from TTY.")
+
+  (defadvice! +telega-open-file-tty-a (orig filename &optional msg)
+    :around #'telega-open-file
+    (let* ((msg-id (and msg (plist-get msg :id)))
+           (from-tty (and msg-id (gethash msg-id +telega-tty-open-file-ids))))
+      (when from-tty
+        (remhash msg-id +telega-tty-open-file-ids))
+      (let ((+telega--open-from-tty (or from-tty (not (display-graphic-p)))))
+        (funcall orig filename msg))))
+
   (defadvice! +telega-image-view-file-tty-a (orig tl-file &optional for-msg)
     :around #'telega-image-view-file
-    (if (display-images-p)
-        (funcall orig tl-file for-msg)
-      (telega-open-file (telega-file--path tl-file) for-msg)))
+    (let* ((file-id (plist-get tl-file :id))
+           (from-tty (and file-id (gethash file-id +telega-tty-open-file-ids))))
+      (when from-tty
+        (remhash file-id +telega-tty-open-file-ids))
+      (if (and (display-images-p) (not from-tty))
+          (funcall orig tl-file for-msg)
+        (+telega-quicklook-file (telega-file--path tl-file)))))
 
   (add-hook! telega-ready-hook
     (defun +telega-disable-sponsored-messages-h ()
@@ -9390,17 +9654,29 @@ text properties are invalid."
   ;; filter, and nerd-icons symbols are not copied: the bridge data is
   ;; personal, and nerd-icons is not part of this telega install.
   ;; TUI 下 `org-open-file' 对普通图片会回落到 Emacs 内的 `find-file'，
-  ;; 再进 `image-mode' 同样报错；非图形显示直接交给系统查看器。
+  ;; 再进 `image-mode' 同样报错；图片文档走 Quick Look，视频与其余文件交由
+  ;; `+macos-open-and-raise' 打开并置顶（mp4 → IINA、pdf → Acrobat 等）。
   (defun +telega-open-file (file)
-    "Open FILE; on a TTY hand it to the OS viewer."
-    (if (display-graphic-p)
-        (org-open-file file)
-      (call-process "open" nil 0 nil file)))
+    "Open FILE; preview images via Quick Look on TTY and raise OS apps to front."
+    (let* ((image-p (string-match-p
+                     "\\.\\(?:png\\|jpe?g\\|gif\\|webp\\|heic\\|bmp\\|tiff?\\|svg\\)\\'"
+                     file))
+           (tty-p (or +telega--open-from-tty (not (display-graphic-p)))))
+      (cond
+       ((and tty-p image-p)
+        (+telega-quicklook-file file))
+       ((and (eq system-type 'darwin) (fboundp '+macos-open-and-raise))
+        (+macos-open-and-raise file))
+       ((display-graphic-p)
+        (org-open-file file))
+       (t
+        (call-process "open" nil 0 nil file)))))
   (keymap-global-set "C-c t" telega-prefix-map)
   ;; `telega-autoplay-mode'/`telega-notifications-mode' 是 global minor
   ;; mode：只 `setq' 变量不会安装 hook（上游 telega-modes.el /
   ;; telega-notifications.el），TUI 下也不需要，故不再设置。
   (setq telega-open-file-function #'+telega-open-file
+        telega-open-message-as-file '(video video-note animation)
         telega-sticker-size '(6 . 24)
         telega-symbol-mark (propertize " " 'face 'telega-button-highlight)
         telega-msg-save-dir "~/Downloads"
@@ -9449,9 +9725,10 @@ text properties are invalid."
         (telega-ins " "))))
   (setq telega-root-auto-fill-margin-columns 4)
 
-  ;; 主题已固定为 modus-operandi，不用 enable-theme-functions 自动重绘：该 hook
-  ;; 每次启用/预览主题都要重刷 Telega root 与全部 chat buffer，实测每次换主
-  ;; 题多花数秒。确需换主题时，换完手动执行 `M-x +telega-redraw-for-theme'。
+  ;; 默认使用 modus-dual（GUI 亮色 + TUI 暗色），不用 enable-theme-functions 自动重绘：
+  ;; 该 hook 每次启用/预览主题都要重刷 Telega root 与全部 chat buffer，耗时数秒。
+  ;; 在 GUI 与 TUI 帧之间切看已渲染好的 Telega buffer 或手动换主题后，可按需执行
+  ;; `M-x +telega-redraw-for-theme' 按当前帧明暗重绘内联调色板文本属性。
   (add-hook 'telega-msg-ignore-predicates
             (telega-match-gen-predicate 'msg '(sender is-blocked)))
   (require 'telega-mnz)
@@ -9539,7 +9816,10 @@ Emacs 的 X 后端完成，不再依赖外部的 ~twitter-cli~；Chirp 只做 bu
 
 两个键：~C-, o~ = ~browse-url-at-point~（把 point 处的 URL 交给系统浏览器）、~C-, e~ =
 ~browse-url-emacs~（用 Emacs 自己的 ~url-retrieve~ 抓下来）。本配置没有设
-~browse-url-browser-function~，「用哪个外部浏览器」完全交给系统默认。
+~browse-url-browser-function~，「用哪个外部浏览器」完全交给系统默认；macOS 下通过
+~+browse-url-macosx-raise-a~ 覆盖 ~browse-url-default-macosx-browser~，走
+~+macos-open-and-raise~ 打开链接并立刻把默认浏览器（Google Chrome）置顶，避免在
+~emacsclient -t~（Ghostty）里点开网页时浏览器留在终端背后。
 
 + 包名（Emacs 内置）：~browse-url~
 + Git 仓库：
@@ -9549,7 +9829,12 @@ Emacs 的 X 后端完成，不再依赖外部的 ~twitter-cli~；Chirp 只做 bu
 ;; [browse-url] Pass a URL to browser
 (use-package browse-url
   :bind (("C-, o" . browse-url-at-point)
-         ("C-, e" . browse-url-emacs)))
+         ("C-, e" . browse-url-emacs))
+  :config
+  (when (eq system-type 'darwin)
+    (defadvice! +browse-url-macosx-raise-a (url &optional _new-window)
+      :override #'browse-url-default-macosx-browser
+      (+macos-open-and-raise (browse-url-encode-url url) t))))
 #+end_src
 
 *** The =init-emacs-web.el= section for ~eww~

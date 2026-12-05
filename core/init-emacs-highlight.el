@@ -52,21 +52,50 @@
   (hl-todo ((t (:inherit default :height 0.9 :width condensed :weight bold :inverse-video t))))
   :hook (((prog-mode conf-mode yaml-ts-mode) . hl-todo-mode))
   :config
+  (defface +hl-todo-error-face
+    '((t (:inherit (error hl-todo))))
+    "Frame-adaptive face for error-level `hl-todo' keywords."
+    :group 'hl-todo)
+  (defface +hl-todo-warning-face
+    '((t (:inherit (warning hl-todo))))
+    "Frame-adaptive face for warning-level `hl-todo' keywords."
+    :group 'hl-todo)
+  (defface +hl-todo-success-face
+    '((t (:inherit (success hl-todo))))
+    "Frame-adaptive face for progress/done `hl-todo' keywords."
+    :group 'hl-todo)
+  (defface +hl-todo-accent-face
+    '((t (:inherit (font-lock-type-face hl-todo))))
+    "Frame-adaptive face for accent `hl-todo' keywords."
+    :group 'hl-todo)
+
   (setq hl-todo-require-punctuation t
         hl-todo-highlight-punctuation ":")
-
-  (defun +hl-todo-add-keywords (keys color)
-    (when color
-      (let ((faces (copy-alist hl-todo-keyword-faces)))
-        (dolist (keyword keys)
-          (setf (alist-get keyword faces nil nil #'equal) color))
-        (setopt hl-todo-keyword-faces faces))))
-
-  ;; HACK: `hl-todo' won't update face when changing theme, so we must add a hook for it
-  (add-hook! enable-theme-functions :unless-daemonp-call-immediately
-    (defun +hl-update-keyword-faces (&rest _)
-      (+hl-todo-add-keywords '("BUG" "DEFECT" "ISSUE") (face-foreground 'error nil t))
-      (+hl-todo-add-keywords '("WORKAROUND" "HACK" "TRICK") (face-foreground 'warning nil t)))))
+  ;; Use face symbols rather than single-theme hex strings so `hl-todo' and
+  ;; `magit-todos' adapt per-frame across GUI (light) and TTY (dark).
+  (setopt hl-todo-keyword-faces
+          '(("TODO"       . +hl-todo-error-face)
+            ("FIXME"      . +hl-todo-error-face)
+            ("FAIL"       . +hl-todo-error-face)
+            ("BUG"        . +hl-todo-error-face)
+            ("DEFECT"     . +hl-todo-error-face)
+            ("ISSUE"      . +hl-todo-error-face)
+            ("XXX+"       . +hl-todo-error-face)
+            ("HOLD"       . +hl-todo-warning-face)
+            ("DONT"       . +hl-todo-warning-face)
+            ("NOTE"       . +hl-todo-warning-face)
+            ("KLUDGE"     . +hl-todo-warning-face)
+            ("HACK"       . +hl-todo-warning-face)
+            ("TEMP"       . +hl-todo-warning-face)
+            ("WORKAROUND" . +hl-todo-warning-face)
+            ("TRICK"      . +hl-todo-warning-face)
+            ("PROG"       . +hl-todo-success-face)
+            ("OKAY"       . +hl-todo-success-face)
+            ("DONE"       . +hl-todo-success-face)
+            ("REVIEW"     . +hl-todo-success-face)
+            ("DEPRECATED" . +hl-todo-success-face)
+            ("NEXT"       . +hl-todo-accent-face)
+            ("THEM"       . +hl-todo-accent-face))))
 
 ;; [pulse] Highlight line at cursor after switching window
 (use-package pulse

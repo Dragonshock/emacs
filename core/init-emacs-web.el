@@ -520,16 +520,76 @@ text properties are invalid."
     :override #'telega-chatbuf-footer-ins-sponsored-messages
     nil)
 
-  ;; HACK: TUI 无图像能力时不要进 `image-mode`
+  ;; HACK: TUI 无图像能力时用 macOS Quick Look (`qlmanage -p') 预览图片
   ;; `image-mode' 在 `display-images-p' 为 nil 时直接报
-  ;; "Display does not support images"；非图形显示改走外部查看器，
-  ;; 覆盖 `telega-photo--open'、`telega-image-view-msg' 等全部调用方。
+  ;; "Display does not support images"；同时混合 GUI server + `emacsclient -t'
+  ;; 下异步下载回调可能落在 GUI 帧，故在 `telega-photo--open' 发起时先记录
+  ;; 是否来自 TTY，回调时统一走 Quick Look 浮窗（非 macOS 回退 `open'）。
   ;; 上游：#300、#491（TTY 无图像支持时的占位符/报错）。
+  (defvar +telega-quicklook--process nil
+    "Currently running macOS Quick Look preview process for Telega.")
+
+  (defvar +telega-tty-open-file-ids (make-hash-table :test 'eql)
+    "File IDs whose photo open was initiated from a TTY frame.")
+
+  (defun +telega-quicklook-file (file)
+    "Preview FILE via macOS Quick Look (`qlmanage -p') raised to the front.
+Falls back to `+macos-open-and-raise' / `open' when `qlmanage' is unavailable."
+    (let ((path (expand-file-name file)))
+      (if (and (eq system-type 'darwin) (executable-find "qlmanage"))
+          (progn
+            (when (process-live-p +telega-quicklook--process)
+              (delete-process +telega-quicklook--process))
+            (let* ((proc (make-process :name "telega-quicklook"
+                                       :buffer nil
+                                       :connection-type 'pipe
+                                       :command (list "qlmanage" "-p" path)
+                                       :noquery t))
+                   (pid (process-id proc)))
+              (setq +telega-quicklook--process proc)
+              (when (fboundp '+macos-raise-pid)
+                (+macos-raise-pid pid))))
+        (if (fboundp '+macos-open-and-raise)
+            (+macos-open-and-raise path)
+          (call-process "open" nil 0 nil path)))))
+
+  (defadvice! +telega-photo--open-record-tty-a (photo &optional _for-msg)
+    :before #'telega-photo--open
+    (when-let* ((hr (telega-photo--highres photo))
+                (hr-file (telega-file--renew hr :photo))
+                (file-id (plist-get hr-file :id)))
+      (if (display-images-p)
+          (remhash file-id +telega-tty-open-file-ids)
+        (puthash file-id t +telega-tty-open-file-ids))))
+
+  (defadvice! +telega-doc--open-record-tty-a (msg &optional _document)
+    :before #'telega-msg-open-document
+    (when-let* ((msg-id (plist-get msg :id)))
+      (if (display-images-p)
+          (remhash msg-id +telega-tty-open-file-ids)
+        (puthash msg-id t +telega-tty-open-file-ids))))
+
+  (defvar +telega--open-from-tty nil
+    "Dynamically bound non-nil when `telega-open-file' was triggered from TTY.")
+
+  (defadvice! +telega-open-file-tty-a (orig filename &optional msg)
+    :around #'telega-open-file
+    (let* ((msg-id (and msg (plist-get msg :id)))
+           (from-tty (and msg-id (gethash msg-id +telega-tty-open-file-ids))))
+      (when from-tty
+        (remhash msg-id +telega-tty-open-file-ids))
+      (let ((+telega--open-from-tty (or from-tty (not (display-graphic-p)))))
+        (funcall orig filename msg))))
+
   (defadvice! +telega-image-view-file-tty-a (orig tl-file &optional for-msg)
     :around #'telega-image-view-file
-    (if (display-images-p)
-        (funcall orig tl-file for-msg)
-      (telega-open-file (telega-file--path tl-file) for-msg)))
+    (let* ((file-id (plist-get tl-file :id))
+           (from-tty (and file-id (gethash file-id +telega-tty-open-file-ids))))
+      (when from-tty
+        (remhash file-id +telega-tty-open-file-ids))
+      (if (and (display-images-p) (not from-tty))
+          (funcall orig tl-file for-msg)
+        (+telega-quicklook-file (telega-file--path tl-file)))))
 
   (add-hook! telega-ready-hook
     (defun +telega-disable-sponsored-messages-h ()
@@ -548,17 +608,29 @@ text properties are invalid."
   ;; filter, and nerd-icons symbols are not copied: the bridge data is
   ;; personal, and nerd-icons is not part of this telega install.
   ;; TUI 下 `org-open-file' 对普通图片会回落到 Emacs 内的 `find-file'，
-  ;; 再进 `image-mode' 同样报错；非图形显示直接交给系统查看器。
+  ;; 再进 `image-mode' 同样报错；图片文档走 Quick Look，视频与其余文件交由
+  ;; `+macos-open-and-raise' 打开并置顶（mp4 → IINA、pdf → Acrobat 等）。
   (defun +telega-open-file (file)
-    "Open FILE; on a TTY hand it to the OS viewer."
-    (if (display-graphic-p)
-        (org-open-file file)
-      (call-process "open" nil 0 nil file)))
+    "Open FILE; preview images via Quick Look on TTY and raise OS apps to front."
+    (let* ((image-p (string-match-p
+                     "\\.\\(?:png\\|jpe?g\\|gif\\|webp\\|heic\\|bmp\\|tiff?\\|svg\\)\\'"
+                     file))
+           (tty-p (or +telega--open-from-tty (not (display-graphic-p)))))
+      (cond
+       ((and tty-p image-p)
+        (+telega-quicklook-file file))
+       ((and (eq system-type 'darwin) (fboundp '+macos-open-and-raise))
+        (+macos-open-and-raise file))
+       ((display-graphic-p)
+        (org-open-file file))
+       (t
+        (call-process "open" nil 0 nil file)))))
   (keymap-global-set "C-c t" telega-prefix-map)
   ;; `telega-autoplay-mode'/`telega-notifications-mode' 是 global minor
   ;; mode：只 `setq' 变量不会安装 hook（上游 telega-modes.el /
   ;; telega-notifications.el），TUI 下也不需要，故不再设置。
   (setq telega-open-file-function #'+telega-open-file
+        telega-open-message-as-file '(video video-note animation)
         telega-sticker-size '(6 . 24)
         telega-symbol-mark (propertize " " 'face 'telega-button-highlight)
         telega-msg-save-dir "~/Downloads"
@@ -607,9 +679,10 @@ text properties are invalid."
         (telega-ins " "))))
   (setq telega-root-auto-fill-margin-columns 4)
 
-  ;; 主题已固定为 modus-operandi，不用 enable-theme-functions 自动重绘：该 hook
-  ;; 每次启用/预览主题都要重刷 Telega root 与全部 chat buffer，实测每次换主
-  ;; 题多花数秒。确需换主题时，换完手动执行 `M-x +telega-redraw-for-theme'。
+  ;; 默认使用 modus-dual（GUI 亮色 + TUI 暗色），不用 enable-theme-functions 自动重绘：
+  ;; 该 hook 每次启用/预览主题都要重刷 Telega root 与全部 chat buffer，耗时数秒。
+  ;; 在 GUI 与 TUI 帧之间切看已渲染好的 Telega buffer 或手动换主题后，可按需执行
+  ;; `M-x +telega-redraw-for-theme' 按当前帧明暗重绘内联调色板文本属性。
   (add-hook 'telega-msg-ignore-predicates
             (telega-match-gen-predicate 'msg '(sender is-blocked)))
   (require 'telega-mnz)
@@ -657,7 +730,12 @@ text properties are invalid."
 ;; [browse-url] Pass a URL to browser
 (use-package browse-url
   :bind (("C-, o" . browse-url-at-point)
-         ("C-, e" . browse-url-emacs)))
+         ("C-, e" . browse-url-emacs))
+  :config
+  (when (eq system-type 'darwin)
+    (defadvice! +browse-url-macosx-raise-a (url &optional _new-window)
+      :override #'browse-url-default-macosx-browser
+      (+macos-open-and-raise (browse-url-encode-url url) t))))
 
 ;; [eww] Builtin browser
 (use-package eww
