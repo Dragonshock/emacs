@@ -19,11 +19,7 @@
   已知历史残留：`/Users/dragon` 曾写在 `scripts/test-init-*` 的注释里，已在 2a8e7f2 修复，
   但更早的 commit(`86a07da` 及之前)仍含它；该信息价值低(仅 macOS 用户名)，未改写历史。
 
-- **ETAF 全家桶升级未完成**(2026-11-28):上游已重组为 `packages/` 结构,但 recipe 没写 `:files`,
-  直接升级会让 `straight/build/etaf/` 变空。另外 `straight/versions/default.el` 里
-  `etaf`/`etaf-md` 记的是**本地 commit**(上游不存在),换机器 thaw 会失败。
-  细节与升级清单:`dev-docs/notes/051-etaf-upgrade-todo.md`。
-  **用户要求:涉及包更新/升级/straight 操作的对话里,主动提醒这件事。**
+- **ETAF 全家桶升级已完成**(2026-12-03 / 2026-12-05):7 个框架包(`ecss`/`ebox`/`etaf-ui`/`etaf`/`etaf-doc`/`etaf-media`/`etaf-install`)已统一指向 `emacs-taf/etaf` 的 `packages/` 子目录并补齐 `:files`,`etaf-md` 已更新至上游最新,原生 QuickJS 模块(`etaf-doc`)已安装并由 `etaf-md-doctor` 验证通过,`straight/versions/default.el` 已与上游真实 commit 对齐,旧归档仓 `straight/repos/{ecss,ebox,etaf-ui}` 已清理。历史记录见 `dev-docs/notes/051-etaf-upgrade-todo.md`。
 
 ## 本地密钥与凭据(排查备忘)
 
