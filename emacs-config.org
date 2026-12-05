@@ -2092,29 +2092,17 @@ herdr 场景的等待可忽略。herdr 保持官方默认配置，不做任何�
 
 *** The =init-emacs-core.el= section for ~which-key~
 
-~which-key-mode~ 在这里是内置库（本机 31.1 自带，不必从 MELPA 装）：敲完一个前缀后稍等，它把接下
-来能接的键位列成 popup，默认等 1 秒。
+Emacs 30 起 ~which-key~ 随 Emacs 分发（内置包，不必从 MELPA 装），但**默认不开**：31.1 里
+~which-key-mode~ 的默认值是 nil（实测）。本配置原先在 ~after-init~ 里把它打开，用 popup 提示前缀
+之后可接的键位；2026-12-04 按用户要求关闭——查键直接用内置的 ~C-h~：~C-h k~ 查某个键、~C-h b~
+看当前 buffer 的键位表、~C-h m~ 看当前 mode。删掉那个 ~after-init~ 开关即可，不加载、不显示，
+也没有运行时代价。
 
-这里只调观感与节奏：分隔符、列数上限 3、描述长度 40、一级延迟 1.5 秒、二级 0.25 秒。~after-init~
-打开，不占启动路径。
+如果将来某个 Emacs 版本默认打开它，在这里补一行 ~(which-key-mode -1)~ 即可。
 
 + 包名（Emacs 内置）：~which-key~
 + Git 仓库：
   - GitHub：<https://github.com/emacs-mirror/emacs>（源码随 Emacs 自带）
-
-#+begin_src emacs-lisp :tangle core/init-emacs-core.el :mkdirp yes
-;; [which-key] Discover key bindings as you type
-(use-package which-key
-  :hook (after-init . which-key-mode)
-  :config
-  (setq which-key-separator "  "
-        which-key-prefix-prefix "... "
-        which-key-max-display-columns 3
-        which-key-idle-delay 1.5
-        which-key-idle-secondary-delay 0.25
-        which-key-add-column-padding 1
-        which-key-max-description-length 40))
-#+end_src
 
 *** The =init-emacs-core.el= section for ~tmr~
 
@@ -7497,6 +7485,10 @@ mermaid 围栏与 ~$$~ 公式会保持为源码而不出图；这一条本机没
   - GitHub：<https://github.com/emacs-taf/etaf-md>（README 与 docs/ 文档）
   - GitHub：<https://github.com/emacs-taf/etaf>（六个框架包所在的只读投影仓库）
 
+预览配色用上游默认的 ~auto~：从当前帧的 face 取色、不画页面底色，自动跟随任何 Emacs 主题
+（modus-operandi 亮、modus-vivendi 暗都无需额外配置）。这是 README/manual 的推荐路径，也最省维护。
+具名 ~light~/~dark~/~sepia~ 仍可在预览里按 ~t~ 临时轮换，或 ~etaf-md-set-theme~ 钉住某一套固定页面。
+
 #+begin_src emacs-lisp :tangle core/init-emacs-writing.el :mkdirp yes
 ;; [etaf-md] Markdown reading view on ETAF/Ebox
 ;; Upstream's read-only projection (emacs-taf/etaf) keeps every framework
@@ -7537,10 +7529,7 @@ mermaid 围栏与 ~$$~ 公式会保持为源码而不出图；这一条本机没
   ;; now go through etaf-doc's QuickJS native module, so :defaults suffices.
   :straight (:host github :repo "emacs-taf/etaf-md" :files (:defaults))
   :commands (etaf-md-open etaf-md-preview)
-  :config
-  ;; 'auto: derive page colors from the active frame's faces, paint no page
-  ;; background (also: dark / light / sepia)
-  (setq etaf-md-theme 'auto))
+  :custom (etaf-md-theme 'auto))
 #+end_src
 
 *** The =init-emacs-writing.el= section for ~md-babel~

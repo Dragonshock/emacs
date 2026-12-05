@@ -76,10 +76,7 @@
   ;; now go through etaf-doc's QuickJS native module, so :defaults suffices.
   :straight (:host github :repo "emacs-taf/etaf-md" :files (:defaults))
   :commands (etaf-md-open etaf-md-preview)
-  :config
-  ;; 'auto: derive page colors from the active frame's faces, paint no page
-  ;; background (also: dark / light / sepia)
-  (setq etaf-md-theme 'auto))
+  :custom (etaf-md-theme 'auto))
 
 ;; [md-babel] Execute Markdown fenced blocks through Org Babel
 (use-package md-babel

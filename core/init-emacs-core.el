@@ -797,18 +797,6 @@ Like normal Emacs `C-k'.  Kill to end of line and put content in kill-ring."
         ;; 约 4 秒。0.2 秒足够接住正常终端的回包，也把无回包场景压到可忽略。
         xterm-query-timeout 0.2))
 
-;; [which-key] Discover key bindings as you type
-(use-package which-key
-  :hook (after-init . which-key-mode)
-  :config
-  (setq which-key-separator "  "
-        which-key-prefix-prefix "... "
-        which-key-max-display-columns 3
-        which-key-idle-delay 1.5
-        which-key-idle-secondary-delay 0.25
-        which-key-add-column-padding 1
-        which-key-max-description-length 40))
-
 ;; [tmr] Set timers
 (use-package tmr
   :straight t
