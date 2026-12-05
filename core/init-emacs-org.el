@@ -2,7 +2,6 @@
 
 ;; [org-persist]
 (use-package org-persist
-  :straight nil
   :init
   (setq org-persist-directory (no-littering-expand-var-file-name "org/persist/")))
 
@@ -22,15 +21,9 @@
          (org-mode . org-latex-preview-mode)
          (org-mode . (lambda () (setq-local dabbrev-abbrev-skip-leading-regexp "[=*]"))))
   :config
-  ;; Org 10.0 dropped the old alias kept in the comments below; preview
-  ;; caching is governed by `org-latex-preview-cache' instead.  Retired
-  ;; 2026-11-19.
+  ;; Keep generated LaTeX previews in org-persist's cache.
   (setopt org-latex-preview-cache 'persist)
   (setq
-   ;; Keep generated LaTeX previews out of note directories.
-   ;; (Dead since straight's Org 10.0-pre took over; previews now go through
-   ;; ;;  `org-latex-preview-cache' set above.  Kept for the record.)
-   ;; org-preview-latex-image-directory (no-littering-expand-var-file-name "org/latex/")
    ;; Recognize a), A), a., and A. as list markers.
    org-list-allow-alphabetical t
    ;; Always use shift to select; 'everywhere is the modern name for the
@@ -68,7 +61,6 @@
 
    ;; Source blocks
    org-src-preserve-indentation t
-   org-src-tab-acts-natively t
    org-src-window-setup 'other-window
 
    ;; Store ID-based attachments centrally and inherit them in subtrees.
@@ -83,7 +75,6 @@
    ;; better keybindings
    org-special-ctrl-a/e t
    org-special-ctrl-k t
-   org-special-ctrl-o t
    org-ctrl-k-protect-subtree 'error
    org-fold-catch-invisible-edits 'show-and-error
 
@@ -147,19 +138,10 @@
         t)))
 
   ;; Better Org Latex Preview
-  ;; The two old names kept in the comments below are obsolete aliases
-  ;; that org-compat.el marks for removal in Org 10.0.  Migrated to the
-  ;; new names 2026-11-19.
-  ;; (setq org-preview-latex-default-process 'dvisvgm
-  ;;       org-startup-with-latex-preview nil
-  ;;       org-highlight-latex-and-related '(latex))
   (setq org-latex-preview-process-default 'dvisvgm
-        org-startup-with-latex-preview nil
         org-highlight-latex-and-related '(latex))
-  ;; (plist-put org-format-latex-options :scale 1.2)
   (plist-put org-latex-preview-appearance-options :scale 1.2)
   ;; Let LaTeX and Typst previews show the surrounding face's background.
-  ;; (plist-put org-format-latex-options :background "Transparent")
   (plist-put org-latex-preview-appearance-options :background "Transparent")
 
   ;; Allow CJK characters and full-width punctuation next to
@@ -174,7 +156,6 @@
 
 ;; `org-element' and its `org-persist' dependency need Org loaded first.
 (use-package org-element
-  :straight nil
   :require-incrementally (org t))
 
 ;; [ob-mermaid] Generate Mermaid diagrams through Org Babel
@@ -188,8 +169,9 @@
      'org-babel-load-languages
      (append org-babel-load-languages '((mermaid . t)))))
   :config
-  (setq ob-mermaid-default-config-file
-        (no-littering-expand-etc-file-name "mermaid/config.json")))
+  (let ((config (no-littering-expand-etc-file-name "mermaid/config.json")))
+    (when (file-exists-p config)
+      (setq ob-mermaid-default-config-file config))))
 
 ;; [org-appear] Make invisible parts of Org elements appear visible.
 ;; `init-modal' is not loaded, so this does not depend on Meow.
@@ -222,8 +204,7 @@
   :config
   (setq org-export-with-smart-quotes t
         org-html-validation-link nil
-        org-latex-prefer-user-labels t
-        org-export-with-latex t))
+        org-latex-prefer-user-labels t))
 
 ;; [htmlize] Syntax highlighting for exported HTML source blocks
 (use-package htmlize

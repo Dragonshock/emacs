@@ -83,7 +83,7 @@
 (use-package apheleia
   :straight t
   :commands (apheleia-format-buffer)
-  :bind (("C-c r f" . apheleia-format-buffer))
+  :bind (("C-c c f" . apheleia-format-buffer))
   :hook (after-init . apheleia-global-mode)
   :config
   (setq apheleia-hide-log-buffers t))
@@ -114,14 +114,18 @@
       (add-to-list 'ispell-skip-region-alist pair)))
 
   (setopt ispell-program-name "aspell")
-  (setq ispell-extra-args nil
-        ispell-dictionary "en_US"
+  (setq ispell-dictionary "en_US"
         ispell-personal-dictionary (no-littering-expand-var-file-name "ispell/.pws")))
 
 ;; [flyspell] Spell-checking overlays for writing modes
 (use-package flyspell
+  :preface
+  (defun +flyspell-mode-maybe ()
+    "Enable `flyspell-mode' only when `aspell' is available."
+    (when (executable-find "aspell")
+      (flyspell-mode 1)))
   :hook ((org-mode markdown-mode markdown-ts-mode typst-ts-mode
-                   tex-mode TeX-mode) . flyspell-mode)
+                   tex-mode TeX-mode) . +flyspell-mode-maybe)
   :bind (:map flyspell-mode-map
               ("C-c s ]" . flyspell-goto-next-error)
               ("C-c s [" . +flyspell-goto-previous-error)
@@ -159,8 +163,7 @@
 
   (setq ediff-window-setup-function 'ediff-setup-windows-plain
         ediff-split-window-function 'split-window-horizontally
-        ediff-merge-split-window-function 'split-window-horizontally
-        ediff-highlight-all-diffs t)
+        ediff-merge-split-window-function 'split-window-horizontally)
   ;; turn off whitespace checking
   (setopt ediff-diff-options "-w"))
 
@@ -238,10 +241,6 @@
   :straight t
   :bind (("C-=" . expreg-expand)
          ("C--" . expreg-contract)))
-
-;; [ialign] Interactive align
-(use-package ialign
-  :straight t)
 
 ;; [hideshow] Code folding
 (use-package hideshow
@@ -323,15 +322,14 @@
   (setq separedit-default-mode 'markdown-ts-mode))
 
 ;; [substitute] Replace targets across the buffer
-;; :demand t is load-bearing: `substitute-prefix-map' is a keymap variable, and
-;; `C-c r' must therefore be a *prefix* binding before sub-keys are added
-;; ("C-c r r" quickrun in init-emacs-prog, "C-c r c" citre). While `substitute' is
-;; deferred the symbol has no keymap value yet, so binding it makes `C-c r' a
-;; non-prefix key and the later `define-key' of "C-c r r" aborts startup with
-;; "Key sequence C-c r r starts with non-prefix key C-c r".
+;; Upstream's generated autoload omits the `'keymap' type argument, so under
+;; `use-package-always-defer t' binding `C-c r' would make it a non-prefix key
+;; and break any later sub-key under `C-c r'.  Declaring the keymap autoload
+;; here keeps `substitute' deferred while ensuring `C-c r' is a valid prefix.
 (use-package substitute
   :straight t
-  :demand t
+  :init
+  (autoload 'substitute-prefix-map "substitute" nil t 'keymap)
   :bind ("C-c r" . substitute-prefix-map)
   ;; NOTE: Upstream code/doc mismatch: the defcustom and README document
   ;; `substitute-post-replace-functions', but substitute.el actually runs the

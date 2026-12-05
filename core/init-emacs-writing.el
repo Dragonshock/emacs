@@ -1,17 +1,7 @@
 ;;; -*- lexical-binding: t -*-
 
-;; [visual-fill-column] Center text in markdown and org
-(use-package visual-fill-column
-  :straight t
-  :config
-  (setq-default visual-fill-column-center-text t))
-
 ;; [visual-line-mode] Soft line-wrapping
 (add-hook! (org-mode-hook markdown-ts-mode-hook) #'visual-line-mode)
-
-;; [pangu] Add pangu spaces
-(use-package pangu-spacing
-  :straight t)
 
 (use-package markdown-ts-mode
   :straight (:type built-in)
@@ -110,14 +100,6 @@
         TeX-electric-sub-and-superscript t
         ;; Just save, don't ask before each compilation.
         TeX-save-query nil))
-
-;; [cdlatex]
-(use-package cdlatex
-  :straight t)
-
-;; [reftex]
-(use-package reftex
-  :straight (:type built-in))
 
 (use-package mermaid-mode
   :straight t

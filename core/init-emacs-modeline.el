@@ -36,34 +36,7 @@
   "The face for the popper mode-line indicator."
   :group 'faces)
 
-(defun +tab-bar-selected-underline-off (&rest _)
-  "Remove the underline under the selected tab-bar tab.
-Ashen uses that underline as the current-tab mark.  `tab-line' is
-left unchanged."
-  (set-face-attribute 'tab-bar-tab nil :underline nil))
-
-(add-hook 'enable-theme-functions #'+tab-bar-selected-underline-off)
-(add-hook 'after-init-hook #'+tab-bar-selected-underline-off)
-
 (setq-default header-line-format nil)
-
-;;; Header Line
-;; [breadcrumb] Add breadcrumb navigation in header-line
-(use-package breadcrumb
-  :straight (:host github :repo "joaotavora/breadcrumb" :files ("*.el"))
-  :custom-face
-  (breadcrumb-project-base-face ((t (:inherit breadcrumb-project-crumbs-face :bold t))))
-  (breadcrumb-project-leaf-face ((t (:inherit font-lock-function-name-face :bold t))))
-  (breadcrumb-imenu-leaf-face ((t (:inherit font-lock-function-name-face :foreground unspecified))))
-  :config
-  ;; The short prefix in breadcrumb.el expands to `breadcrumb-' when that
-  ;; file is read, so the names below are the ones that exist afterwards.
-  ;; Mechanism: file-local `read-symbol-shorthands' near the end of
-  ;; breadcrumb.el maps `bc-' to `breadcrumb-' at read time.
-  (setq breadcrumb-imenu-crumb-separator " ⋅ "
-        breadcrumb-project-max-length 0.5
-        breadcrumb-imenu-max-length 0.45
-        breadcrumb-idle-time 5))
 
 ;; [tab-bar] Tab bar
 (use-package tab-bar

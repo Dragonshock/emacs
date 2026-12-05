@@ -14,8 +14,7 @@
   :custom-face (show-paren-match ((t (:foreground "SpringGreen3" :underline t :weight bold))))
   :hook (after-init . show-paren-mode)
   :config
-  (setq show-paren-when-point-inside-paren nil
-        show-paren-when-point-in-periphery t
+  (setq show-paren-when-point-in-periphery t
         show-paren-context-when-offscreen t
         blink-matching-paren-highlight-offscreen t)
   (setopt show-paren-delay 0.2))
@@ -38,18 +37,6 @@
   :hook ((prog-mode conf-mode yaml-ts-mode) . rainbow-delimiters-mode)
   :config
   (setq rainbow-delimiters-max-face-count 5))
-
-;; [highlight-parentheses] Highlight surrounding parentheses
-;; Disabled: the underlined outer parens are too noisy next to
-;; `rainbow-delimiters', which already colors every depth.
-;; (use-package highlight-parentheses
-;;   :straight t
-;;   :hook ((minibuffer-setup . highlight-parentheses-minibuffer-setup)
-;;          (prog-mode . highlight-parentheses-mode))
-;;   :config
-;;   (setq highlight-parentheses-colors '("green3" "firebrick1" "orange1")
-;;         highlight-parentheses-attributes '((:underline t) (:underline t) (:underline t))
-;;         highlight-parentheses-delay 0.25))
 
 ;; [rainbow-mode] Colorize color names in buffers
 (use-package rainbow-mode
@@ -80,15 +67,6 @@
     (defun +hl-update-keyword-faces (&rest _)
       (+hl-todo-add-keywords '("BUG" "DEFECT" "ISSUE") (face-foreground 'error nil t))
       (+hl-todo-add-keywords '("WORKAROUND" "HACK" "TRICK") (face-foreground 'warning nil t)))))
-
-;; [goggles] Highlight modified region
-;; Disabled: it only pulses undo/yank/kill/delete/transpose, so plain
-;; typing never triggers it.
-;; (use-package goggles
-;;   :straight t
-;;   :hook ((prog-mode text-mode) . goggles-mode)
-;;   :config
-;;   (setq-default goggles-pulse nil))
 
 ;; [pulse] Highlight line at cursor after switching window
 (use-package pulse
@@ -150,20 +128,5 @@
   :hook (((prog-mode yaml-ts-mode) . symbol-overlay-mode))
   :config
   (setq symbol-overlay-temp-highlight-on-region t))
-
-;; [highlight]
-(use-package hilit-chg
-  :preface
-  (defun +highlight-changes-mode-turn-on ()
-    (highlight-changes-mode 1)
-    (highlight-changes-visible-mode -1))
-  (defun +highlight-changes-mode-turn-off ()
-    (and highlight-changes-mode (highlight-changes-mode -1)))
-  (defun +highlight-changes-auto ()
-    (when (buffer-file-name)
-      (+highlight-changes-mode-turn-on)
-      (add-hook! after-save-hook :local #'+highlight-changes-mode-turn-on)
-      (add-hook! before-save-hook :local #'+highlight-changes-mode-turn-off)))
-  :hook ((prog-mode conf-mode text-mode) . +highlight-changes-auto))
 
 (provide 'init-emacs-highlight)

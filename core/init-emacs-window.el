@@ -95,7 +95,6 @@
           "\\*[Wo]*Man.*\\*$"
           "\\*ert\\*$"
           "\\*gud-debug\\*$"
-          "\\*quickrun\\*$"
           "\\*vc-.*\\*$"
           "^\\*macro expansion\\**"
           reb-mode
@@ -153,17 +152,13 @@
     (defun +zoom-fix-window-size-h ()
       (setq-local window-size-fixed t)))
 
-  (add-hook! speedbar-mode-hook
-    (defun +zoom-fix-window-width-h ()
-      (setq-local window-size-fixed 'width)))
-
   (add-hook! ediff-mode-hook
     (defun +zoom-fix-window-height-h ()
       (setq-local window-size-fixed 'height)))
   :hook (window-setup . zoom-mode)
   :config
   (setq zoom-minibuffer-preserve-layout nil
-        zoom-ignored-major-modes '(ediff-mode vundo-mode minibuffer-mode speedbar-mode)))
+        zoom-ignored-major-modes '(ediff-mode vundo-mode minibuffer-mode)))
 
 (use-package ibuffer
   :straight (:type built-in)

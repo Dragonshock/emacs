@@ -6,7 +6,6 @@
  redisplay-skip-fontification-on-input t
 
  ;; [Selected-window]
- highlight-nonselected-windows nil
  cursor-in-non-selected-windows nil
 
  ;; Font compacting can be terribly expensive, but may increase memory use
@@ -35,9 +34,8 @@
                                   ghostel-mode-hook)
   #'+line-numbers-off-h)
 
-;; [Fringes] Reduce the clutter in the fringes, but indicate eob lines
-(setq indicate-buffer-boundaries nil
-      indicate-empty-lines t)
+;; [Fringes] Indicate eob lines (`indicate-buffer-boundaries' defaults to nil)
+(setq indicate-empty-lines t)
 
 ;; Better fringe symbol
 (let ((dots [#b00110000
@@ -120,23 +118,29 @@
 
 (add-hook! org-mode-hook
   (defun +org-set-buffer-font ()
-    "Set this Org buffer's face to `+org-font'."
-    (let ((face 'org-mode-font-face))
-      (unless (facep face)
-        (make-face face))
-      (set-face-attribute face nil :font +org-font)
-      (buffer-face-set face))))
+    "Set this Org buffer's face to `+org-font' when available."
+    (when (and (display-graphic-p)
+               (find-font (font-spec :family "PragmataPro Liga")))
+      (let ((face 'org-mode-font-face))
+        (unless (facep face)
+          (make-face face))
+        (set-face-attribute face nil :font +org-font)
+        (buffer-face-set face)))))
 
 (add-hook! server-after-make-frame-hook :unless-daemonp-call-immediately
   (defun +setup-fonts ()
-    "Setup fonts."
+    "Setup fonts, falling back cleanly when preferred fonts are not installed."
     (when (display-graphic-p)
-      (set-face-attribute 'default nil :font +default-font :weight 'normal)
+      (when-let* ((font (seq-find (lambda (name)
+                                    (find-font (font-spec :name name)))
+                                  (list +default-font "SF Mono 14" "Menlo 14"))))
+        (set-face-attribute 'default nil :font font :weight 'normal))
       (dolist (face '(fixed-pitch fixed-pitch-serif variable-pitch))
         (+set-face-family-like-default face))
 
-      (dolist (charset '(han kana hangul cjk-misc bopomofo))
-        (set-fontset-font t charset (font-spec :family "LXGW WenKai")))
+      (when (find-font (font-spec :family "LXGW WenKai"))
+        (dolist (charset '(han kana hangul cjk-misc bopomofo))
+          (set-fontset-font t charset (font-spec :family "LXGW WenKai"))))
 
       ;; Symbol and emoji entries are prepended. Repeating that on every
       ;; frame would stack the same fallbacks.
@@ -204,16 +208,6 @@
                             "?:" "?." "??" ";;" "||" "|||" "//" "///" "\\\\"
                             "+++" "++++" "---" "----" "___" "____" "###" "####"
                             "~~~" "~~~~")))
-
-;; [scrollview] Show scroll progress in the fringe
-(use-package scrollview
-  :straight (:type git :host github :repo "roife/scrollview.el" :branch "main")
-  ;; Disabled 2026-11-28: keep the declaration, re-enable by uncommenting.
-  ;; :hook ((after-init . global-scrollview-mode))
-  :config
-  ;; TTY: no margin scrollbar (margin redraws flicker on terminals and steal a
-  ;; column from two-column UIs like telega).  GUI fringe unaffected.
-  (setq scrollview-fallback-to-margin nil))
 
 (setq frame-title-format
       '((:eval (or buffer-file-truename "%b"))))

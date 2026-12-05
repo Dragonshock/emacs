@@ -321,14 +321,22 @@ SCHEDULED: %(let ((time (org-read-date t t nil \"First occurrence: \")))
 (use-package appt
   :require-incrementally (org-agenda t)
   :preface
+  (defvar org-agenda-files)
   (defvar +appt-refresh-timer nil
     "Timer for deferred appointment refreshes.")
+  (defun +appt-refresh-now ()
+    "Refresh appointments from existing `org-agenda-files' only."
+    (when (and (bound-and-true-p org-agenda-files)
+               (listp org-agenda-files))
+      (let ((org-agenda-files (seq-filter #'file-exists-p org-agenda-files)))
+        (when org-agenda-files
+          (org-agenda-to-appt t)))))
   (defun +appt-refresh ()
     "Schedule one appointment refresh after Emacs becomes idle."
     (when +appt-refresh-timer
       (cancel-timer +appt-refresh-timer))
     (setq +appt-refresh-timer
-          (run-with-idle-timer 0.75 nil #'org-agenda-to-appt t)))
+          (run-with-idle-timer 0.75 nil #'+appt-refresh-now)))
   :hook (((org-capture-after-finalize
            org-after-todo-state-change) . +appt-refresh))
   :config

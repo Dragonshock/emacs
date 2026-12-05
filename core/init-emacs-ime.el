@@ -1,5 +1,75 @@
 ;;; -*- lexical-binding: t; -*-
 
+(defun +liberime-prepend-env-path (name path)
+  (when (file-directory-p path)
+    (let ((value (getenv name)))
+      (unless (member path (and value (split-string value path-separator t)))
+        (setenv name
+                (if (and value (not (string= value "")))
+                    (concat path path-separator value)
+                  path))))))
+
+(defun +liberime-home-path ()
+  "Return the active Home Manager package directory, if any."
+  (let ((path (expand-file-name
+               "~/.local/state/home-manager/gcroots/current-home/home-path")))
+    (and (file-directory-p path) path)))
+
+(defun +liberime-candidate-prefixes ()
+  "Return candidate librime prefixes ordered from lowest to highest priority.
+Homebrew prefixes come first and Nix/Home Manager prefixes come last so
+prepending them gives Nix/Home Manager priority over Homebrew."
+  (delq nil
+        (list "/usr/local"
+              "/usr/local/opt/librime"
+              "/opt/homebrew"
+              "/opt/homebrew/opt/librime"
+              (expand-file-name "~/.nix-profile")
+              (+liberime-home-path))))
+
+(defun +liberime-prefix-has-librime-p (prefix)
+  "Return non-nil if PREFIX contains `rime_api.h' or `rime.pc'."
+  (or (file-exists-p (expand-file-name "include/rime_api.h" prefix))
+      (file-exists-p (expand-file-name "lib/pkgconfig/rime.pc" prefix))))
+
+(defun +liberime-setup-build-env ()
+  "Expose librime headers, libraries, and `rime.pc' to the liberime build.
+`liberime' is pure C (`rime_api.h') and locates librime via `pkg-config rime'.
+Checks both Homebrew and Nix/Home Manager prefixes, giving Nix priority."
+  (dolist (prefix (+liberime-candidate-prefixes))
+    (when (+liberime-prefix-has-librime-p prefix)
+      (+liberime-prepend-env-path "CPATH" (expand-file-name "include" prefix))
+      (+liberime-prepend-env-path "LIBRARY_PATH" (expand-file-name "lib" prefix))
+      (+liberime-prepend-env-path "PKG_CONFIG_PATH"
+                                  (expand-file-name "lib/pkgconfig" prefix)))))
+
+(defun +liberime-core-built-p ()
+  "Return non-nil if a compiled `liberime-core' dynamic module already exists."
+  (when module-file-suffix
+    (let ((root (or (bound-and-true-p straight-base-dir) user-emacs-directory))
+          (module (concat "liberime-core" module-file-suffix)))
+      (seq-some (lambda (rel)
+                  (file-exists-p (expand-file-name rel root)))
+                (list (concat "straight/build/liberime/src/" module)
+                      (concat "straight/build/liberime/" module)
+                      (concat "straight/repos/liberime/src/" module))))))
+
+(defun +liberime-available-p ()
+  "Return non-nil if `liberime' can be loaded or compiled on this machine."
+  (and module-file-suffix
+       (or (+liberime-core-built-p)
+           (seq-some (lambda (prefix)
+                       (file-exists-p (expand-file-name "include/rime_api.h" prefix)))
+                     (+liberime-candidate-prefixes))
+           (and (executable-find "pkg-config")
+                (eql 0 (call-process "pkg-config" nil nil nil "--exists" "rime"))))))
+
+(defvar +liberime-available nil
+  "Cached result of `(+liberime-available-p)' after setting up build env.")
+
+(+liberime-setup-build-env)
+(setq +liberime-available (+liberime-available-p))
+
 ;; [sis] automatically switch input source
 (use-package sis
   :straight t
@@ -10,9 +80,10 @@
          ;; Colored cursor
          (liberime-after-start . sis-global-cursor-color-mode))
   :init
-  ;; Use rimel as default
-  (sis-ism-lazyman-config nil "rimel" 'native)
-  (sis-get) ; HACK: set sis--ism
+  (when +liberime-available
+    ;; Use rimel as default
+    (sis-ism-lazyman-config nil "rimel" 'native)
+    (sis-get)) ; HACK: set sis--ism
   :config
   (defun +ime-hide-input-method-title ()
     "Do not show the Rime title at the left of the native mode line.
@@ -36,27 +107,6 @@ hook runs.  An empty title leaves input active and hides the mark."
 
   ;; Recover the terminal cursor color when leaving Emacs (TUI only).
   (add-hook! kill-emacs-hook #'sis--reset-tty-cursor-color)
-
-  ;; Context mode.  sis already refreshes on entering meow's insert
-  ;; state.  meow is not loaded, so nothing is added here.
-
-  ;; Ignore some mode with context mode
-  (defadvice! +sis-context-guess-ignore-modes (fn &rest args)
-    :around #'sis--context-guess
-    (if (derived-mode-p 'pdf-view-mode)
-        'english
-      (apply fn args)))
-
-  (defun +sis-context-switching-other (back-detect fore-detect)
-    "Keep the other input source at the start of a Telega compose line.
-Only while meow insert state is active.  `bound-and-true-p' stays nil
-when meow is not loaded, instead of signaling `void-variable'."
-    (and (bound-and-true-p meow-insert-mode)
-         (derived-mode-p 'telega-chat-mode)
-         (= (point) telega-chatbuf--input-marker) ; beginning of input
-         (eolp)
-         'other))
-  (add-to-list 'sis-context-detectors #'+sis-context-switching-other)
 
   ;; Inline-mode
   (defconst +sis-chinese-puncs "，。？！；：、（）【】「」『』“”‘’《》〈〉")
@@ -121,89 +171,65 @@ when meow is not loaded, instead of signaling `void-variable'."
     (save-current-buffer
       (apply fn args))))
 
-(defun +liberime-prepend-env-path (name path)
-  (when (file-directory-p path)
-    (let ((value (getenv name)))
-      (unless (member path (and value (split-string value path-separator t)))
-        (setenv name
-                (if (and value (not (string= value "")))
-                    (concat path path-separator value)
-                  path))))))
+(if +liberime-available
+    (use-package liberime
+      :straight (liberime :type git :host github :repo "emacs-rime/liberime"
+                          :pre-build ("make"))
+      :require-incrementally (t)
+      :init
+      (setq liberime-shared-data-dir (expand-file-name "~/Library/Rime/")
+            liberime-user-data-dir liberime-shared-data-dir))
+  (message "init-emacs-ime: librime not found; skipping liberime, liberime-regexp, and rimel"))
 
-(defun +liberime-home-path ()
-  "Return the active Home Manager package directory, if any."
-  (let ((path (expand-file-name
-               "~/.local/state/home-manager/gcroots/current-home/home-path")))
-    (and (file-directory-p path) path)))
+(when +liberime-available
+  (use-package liberime-regexp
+    :straight (:host github :repo "roife/liberime-regexp")
+    :require-incrementally (liberime t)
+    :hook ((liberime-after-start . liberime-regexp-enable)
+           (liberime-after-start . liberime-regexp-segment-mode))
+    :config
+    (setq liberime-regexp-candidate-limit 40)))
 
-(defun +liberime-setup-build-env ()
-  "Expose librime headers, libraries, and `rime.pc' to the liberime build.
-`liberime' is pure C (`rime_api.h') and locates librime via `pkg-config rime'.
-Home Manager puts librime on `home-path'; `~/.nix-profile' stays as a fallback."
-  (dolist (profile (delq nil (list (expand-file-name "~/.nix-profile")
-                                   (+liberime-home-path))))
-    (+liberime-prepend-env-path "CPATH" (expand-file-name "include" profile))
-    (+liberime-prepend-env-path "LIBRARY_PATH" (expand-file-name "lib" profile))
-    (+liberime-prepend-env-path "PKG_CONFIG_PATH"
-                                (expand-file-name "lib/pkgconfig" profile))))
+(when +liberime-available
+  (use-package rimel
+    :straight t
+    :require-incrementally (liberime liberime-regexp t)
+    :custom-face
+    (rimel-candidate-label-face ((t (:inherit font-lock-comment-face :height 0.85))))
+    (rimel-page-indicator-face ((t (:inherit font-lock-comment-face :height 0.85))))
+    (rimel-highlight-face ((t (:inherit hl-line))))
+    :init
+    (setq default-input-method "rimel"
+          rimel-show-candidate 'posframe
+          rimel-inline-preedit t
+          rimel-candidate-show-preedit nil
+          rimel-posframe-style 'horizontal
+          rimel-posframe-properties nil
+          rimel-candidate-label-format "%d "
+          rimel-page-indicator-format "%d%s"
+          rimel-disable-predicates '(rimel-predicate-prog-in-code-p
+                                     rimel-predicate-after-alphabet-char-p
+                                     rimel-predicate-current-uppercase-letter-p
+                                     rimel-predicate-org-in-src-block-p
+                                     rimel-predicate-org-latex-mode-p
+                                     rimel-predicate-tex-math-or-command-p))
+    :config
+    ;; TTY: candidates in the echo area; posframe would draw a tty child
+    ;; frame over buffer text and can flicker on redraw (TUI analysis P3-4).
+    ;; `rimel-show-candidate' is a global defcustom read at show time, so
+    ;; bind it per selected frame instead of fixing it once at init: a
+    ;; daemon would otherwise decide from its own startup frame.
+    (defun +rimel-show-candidate-for-frame (fn &rest args)
+      "Call FN with `rimel-show-candidate' fitted to the selected frame."
+      (let ((rimel-show-candidate
+             (if (display-graphic-p)
+                 rimel-show-candidate
+               'prompt)))
+        (apply fn args)))
+    (dolist (target '(rimel--show-candidates rimel--hide-candidates))
+      (unless (advice-member-p #'+rimel-show-candidate-for-frame target)
+        (advice-add target :around #'+rimel-show-candidate-for-frame))))
 
-(+liberime-setup-build-env)
-
-(use-package liberime
-  :straight (liberime :type git :host github :repo "emacs-rime/liberime"
-                      :pre-build ("make"))
-  :require-incrementally (t)
-  :init
-  (setq liberime-shared-data-dir (expand-file-name "~/Library/Rime/")
-        liberime-user-data-dir liberime-shared-data-dir))
-
-(use-package liberime-regexp
-  :straight (:host github :repo "roife/liberime-regexp")
-  :require-incrementally (liberime t)
-  :hook ((liberime-after-start . liberime-regexp-enable)
-         (liberime-after-start . liberime-regexp-segment-mode))
-  :config
-  (setq liberime-regexp-candidate-limit 40))
-
-(use-package rimel
-  :straight (rimel :type git :host github :repo "emacs-rime/rimel")
-  :require-incrementally (liberime liberime-regexp t)
-  :custom-face
-  (rimel-candidate-label-face ((t (:inherit font-lock-comment-face :height 0.85))))
-  (rimel-page-indicator-face ((t (:inherit font-lock-comment-face :height 0.85))))
-  (rimel-highlight-face ((t (:inherit hl-line))))
-  :init
-  (setq default-input-method "rimel"
-        rimel-show-candidate 'posframe
-        rimel-inline-preedit t
-        rimel-candidate-show-preedit nil
-        rimel-posframe-style 'horizontal
-        rimel-posframe-properties nil
-        rimel-candidate-label-format "%d "
-        rimel-page-indicator-format "%d%s"
-        rimel-disable-predicates '(rimel-predicate-prog-in-code-p
-                                   rimel-predicate-after-alphabet-char-p
-                                   rimel-predicate-current-uppercase-letter-p
-                                   rimel-predicate-org-in-src-block-p
-                                   rimel-predicate-org-latex-mode-p
-                                   rimel-predicate-tex-math-or-command-p))
-  :config
-  ;; TTY: candidates in the echo area; posframe would draw a tty child
-  ;; frame over buffer text and can flicker on redraw (TUI analysis P3-4).
-  ;; `rimel-show-candidate' is a global defcustom read at show time, so
-  ;; bind it per selected frame instead of fixing it once at init: a
-  ;; daemon would otherwise decide from its own startup frame.
-  (defun +rimel-show-candidate-for-frame (fn &rest args)
-    "Call FN with `rimel-show-candidate' fitted to the selected frame."
-    (let ((rimel-show-candidate
-           (if (display-graphic-p)
-               rimel-show-candidate
-             'prompt)))
-      (apply fn args)))
-  (dolist (target '(rimel--show-candidates rimel--hide-candidates))
-    (unless (advice-member-p #'+rimel-show-candidate-for-frame target)
-      (advice-add target :around #'+rimel-show-candidate-for-frame))))
-
-(register-input-method "rimel" "Chinese" #'rimel-activate "中" "Rimel")
+  (register-input-method "rimel" "Chinese" #'rimel-activate "中" "Rimel"))
 
 (provide 'init-emacs-ime)

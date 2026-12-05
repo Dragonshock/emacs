@@ -17,20 +17,8 @@
   :straight (:host github :repo "emacs-vs/rainbow-csv")
   :hook ((csv-mode tsv-mode) . rainbow-csv-mode))
 
-(use-package rmsbolt
-  :straight t)
-
-(use-package llvm-mode
-  :straight (:host github :repo "nverno/llvm-mode" :files ("*.el")))
-
 (use-package fish-mode
   :straight t)
-
-(use-package tuareg
-  :straight t
-  ;; Inheriting `default' would override the background of Org source blocks.
-  :custom-face
-  (tuareg-font-lock-constructor-face ((t (:inherit nil :background unspecified)))))
 
 (use-package js
   :config
@@ -40,40 +28,12 @@
   :config
   (setq css-indent-offset 2))
 
-(use-package rust-playground
-  :straight t
-  :init
-  (setq rust-playground-basedir
-        (no-littering-expand-var-file-name "rust-playground/"))
-  (make-directory rust-playground-basedir t))
-
 (use-package jupyter-notebook
   :straight (:type git :host github :repo "roife/jupyter.el")
   :mode ("\\.ipynb\\'" . jupyter-notebook-mode)
   :commands jupyter-notebook-new
   :custom
   (jupyter-notebook-formula-scale 2.0))
-
-(use-package verilog-mode
-  :straight (:type built-in)
-  :config
-  (setq verilog-align-ifelse t
-        verilog-auto-delete-trailing-whitespace t
-        verilog-auto-inst-param-value t
-        verilog-auto-inst-vector nil
-        verilog-auto-lineup 'all
-        verilog-auto-newline nil
-        verilog-auto-save-policy nil
-        verilog-auto-template-warn-unused t
-        verilog-case-indent 4
-        verilog-cexp-indent 4
-        verilog-highlight-grouping-keywords t
-        verilog-highlight-modules t
-        verilog-indent-level 4
-        verilog-indent-level-behavioral 4
-        verilog-indent-level-declaration 4
-        verilog-indent-level-module 4
-        verilog-tab-to-comment t))
 
 ;; [nix]
 (use-package nix-mode

@@ -1,7 +1,7 @@
 ;;; -*- lexical-binding: t -*-
 
 (use-package no-littering
-  :straight (:host github :repo "emacscollective/no-littering")
+  :straight t
   :demand t
   :config
   ;; The existing configuration enables backups and auto-save.  This moves
@@ -9,9 +9,6 @@
   (no-littering-theme-backups))
 
 (setq-default
- ;; no client startup messages
- server-client-instructions nil
-
  ;; Files
  ;; [lockfile]
  create-lockfiles nil
@@ -22,7 +19,6 @@
  delete-old-versions t
  kept-new-versions 6
  ;; [auto-save]
- auto-save-default t
  auto-save-include-big-deletions t ; Don't auto-disable auto-save after deleting big chunks.
 
  ;; Disable [bidirectional text] scanning for a modest performance
@@ -66,8 +62,6 @@
  tabify-regexp "^\t* [ \t]+"
  ;; Indent with 4 space by default
  indent-tabs-mode nil
- ;; Always indent with TAB.
- tab-always-indent t
  tab-width 4
 
  ;; Sentence end
@@ -249,16 +243,12 @@
                   auto-composition-mode
                   diff-hl-mode
                   display-fill-column-indicator-mode
-                  goggles-mode
-                  highlight-changes-mode
-                  highlight-parentheses-mode
                   hl-line-mode
                   indent-bars-mode
                   flyspell-mode
                   ligature-mode
                   prettify-symbols-mode
                   rainbow-delimiters-mode
-                  scrollview-mode
                   symbol-overlay-mode
                   whitespace-mode))
     (add-to-list 'so-long-minor-modes mode))
@@ -357,7 +347,6 @@
  auto-window-vscroll nil
 
  ;; [hscroll]
- auto-hscroll-mode t
  hscroll-step 0.3
  hscroll-margin 6)
 
@@ -448,12 +437,9 @@
   ;; wrapper in ~/.local/share/etaf-md points at the mermaid-cli entry script,
   ;; so that directory must come first on PATH.
   (let ((etaf-shim (expand-file-name "~/.local/share/etaf-md/bin")))
-    (add-to-list 'exec-path etaf-shim)
-    (setenv "PATH" (concat etaf-shim path-separator (getenv "PATH")))))
-
-;; [backup walker] A utility to view Emacs backup files.
-(use-package backup-walker
-  :straight t)
+    (when (file-directory-p etaf-shim)
+      (add-to-list 'exec-path etaf-shim)
+      (setenv "PATH" (concat etaf-shim path-separator (getenv "PATH"))))))
 
 ;; [posframe]
 (use-package posframe :straight t)
@@ -504,7 +490,7 @@
    eshell-prefer-lisp-functions t
 
    ;; Visual commands require a proper terminal. Eshell can't handle that
-   eshell-visual-commands '("top" "htop" "less" "more" "bat" "telnet")
+   eshell-visual-commands '("top" "htop" "telnet")
    eshell-visual-subcommands '(("git" "help" "lg" "log" "diff" "show"))
 
    ;; Completion like bash
@@ -693,36 +679,6 @@ If no project is found, create a temporary Eshell instance in the current direct
   :straight (:host github :repo "roife/esh-autosuggest-corfu")
   :hook (eshell-mode . esh-autosuggest-corfu-mode))
 
-(use-package esh-help
-  :straight t
-  :preface
-  (defun +eshell-esh-help-eldoc (&rest _)
-    "Return `esh-help' ElDoc string for `eldoc-documentation-functions'."
-    (esh-help-eldoc-command))
-  (defun +eshell-setup-esh-help-eldoc ()
-    "Use `esh-help' as an ElDoc backend in Eshell."
-    (require 'esh-help)
-    (add-hook 'eldoc-documentation-functions #'+eshell-esh-help-eldoc nil t))
-  :hook (eshell-mode . +eshell-setup-esh-help-eldoc)
-  :config
-  ;; HACK: upstream already caches (`esh-help-man-cache') the
-  ;;   "No manual entry for …" → `none' marking and the SYNOPSIS scraping, so
-  ;;   this advice no longer copies that logic: it only keeps the cache
-  ;;   pre-check in front (avoid respawning `man') and delegates the
-  ;;   formatting to upstream. As `:around', an upstream rename/signature
-  ;;   change errors out instead of silently dropping eldoc.
-  (defadvice! +eshell-esh-help-eldoc-man-minibuffer-string-a (fn cmd)
-    :around #'esh-help-eldoc-man-minibuffer-string
-    (if-let* ((cached (gethash cmd esh-help-man-cache)))
-        (unless (eql 'none cached) cached)
-      ;; Upstream calls `string-match' on the line after SYNOPSIS without
-      ;;   checking it exists, so a page with no SYNOPSIS section would signal;
-      ;;   the old local copy returned nil there. Keep that.
-      (let ((res (condition-case nil (funcall fn cmd)
-                   (wrong-type-argument nil))))
-        (puthash cmd (or res 'none) esh-help-man-cache)
-        res))))
-
 ;; [esh-tldr] Browse local tldr pages
 (use-package esh-tldr
   :straight (:host github :repo "roife/esh-tldr")
@@ -731,25 +687,6 @@ If no project is found, create a temporary Eshell instance in the current direct
   :bind ("C-h t" . esh-tldr-dwim)
   :config
   (setq esh-tldr-use-tempel t))
-
-(use-package eshell-did-you-mean
-  :straight t
-  :after esh-mode
-  :demand t
-  :config
-  ;; HACK: `pcomplete-completions' returns a function, but
-  ;;   `eshell-did-you-mean--get-all-commands' unconditionally expects it to
-  ;;   return a list of strings, causing wrong-type-arg errors in many cases.
-  ;;   `all-completions' handles all these cases. Kept as `:around': fill the
-  ;;   variable here, then let upstream run (its own `unless' makes that a
-  ;;   no-op once filled) so an upstream rename/signature change errors out.
-  (defadvice! +eshell--fix-eshell-did-you-mean-a (fn &rest args)
-    :around #'eshell-did-you-mean--get-all-commands
-    (unless eshell-did-you-mean--all-commands
-      (setq eshell-did-you-mean--all-commands
-            (all-completions "" (pcomplete-completions))))
-    (apply fn args))
-  (eshell-did-you-mean-setup))
 
 (use-package ghostel
   :straight t
@@ -828,16 +765,6 @@ Like normal Emacs `C-k'.  Kill to end of line and put content in kill-ring."
   :config
   (setopt tmr-notification-urgency 'normal)
   (setq tmr-description-list 'tmr-description-history))
-
-;; [pass] Password store interface
-(use-package password-store
-  :straight t
-  :bind ("C-c k" . password-store-copy)
-  :config
-  (setq password-store-time-before-clipboard-restore 30))
-
-(use-package pass
-  :straight t)
 
 ;; [server] The terminal is only a VIEW: `emacsclient -t' attaches to
 ;; this one long-lived instance instead of re-running init per terminal.

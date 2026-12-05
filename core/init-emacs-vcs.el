@@ -28,8 +28,7 @@
               ("C-c v r" . diff-hl-revert-hunk)
               ("C-c v [" . diff-hl-previous-hunk)
               ("C-c v ]" . diff-hl-next-hunk)
-              ("C-c v s" . diff-hl-stage-current-hunk)
-              ("C-c v u" . diff-hl-revert-hunk))
+              ("C-c v s" . diff-hl-stage-current-hunk))
   :config
   (setq
    ;; A slightly faster algorithm for diffing
@@ -178,7 +177,7 @@ checking afterwards would test the wrong buffer and never kill."
 
 ;; [remoto] Browse GitHub repositories without cloning
 (use-package remoto
-  :straight (:host github :repo "agzam/remoto.el")
+  :straight t
   :config
   ;; remoto 2.5 removed `remoto--find-github-token'.  GitHub tokens are now
   ;; read by `remoto--find-token'; keep taking them from `gh auth token'.
@@ -228,12 +227,6 @@ checking afterwards would test the wrong buffer and never kill."
       (smerge-mode 1)))
   :hook ((find-file . +smerge-try-smerge)
          (smerge-mode . +smerge-flymake-setup-h)))
-
-;; [browse-at-remote] Open github/gitlab/bitbucket page
-(use-package browse-at-remote
-  :straight t
-  :bind (:map vc-prefix-map
-              ("B" . browse-at-remote)))
 
 ;; [git-modes] Git configuration major modes
 (use-package git-modes

@@ -34,7 +34,7 @@
   (setq vertico-buffer-display-action '(display-buffer-in-direction
                                         (direction . below)
                                         (window-height . 0.5)))
-  (defadvice! +vertico-buffer-disbale-mode-line ()
+  (defadvice! +vertico-buffer-disable-mode-line ()
     :before #'vertico-buffer--setup
     (mode-line-invisible-mode)))
 
@@ -153,8 +153,8 @@
    :preview-key (list "C-M-p" :debounce 0.6 'any))
 
   ;; `consult-theme' 会为每个候选加载一次做预览；TUI/256 色帧下每次加载都
-  ;; 很贵，故只保留 ashen 两个变体，加上整个 modus 家族（正则串匹配）。
-  (setq consult-themes '(ashen-day ashen-night "\\`modus-"))
+  ;; 很贵，故只保留整个 modus 家族（正则串匹配）。
+  (setq consult-themes '("\\`modus-"))
 
   (defun +consult--fd-async (sink)
     "Build a `consult--process-collection' pipeline for the current directory."
@@ -180,14 +180,6 @@
           ;; the project root / `default-directory' is resolved dynamically.
           :async    #'+consult--fd-async))
   (add-to-list 'consult-buffer-sources '+consult-source-fd 'append))
-
-(use-package avy-embark-collect
-  :straight (:host github :repo "oantolin/embark"
-                   :files ("avy-embark-collect.el"))
-  :after (embark avy)
-  :bind (:map embark-collect-mode-map
-              ("j" . avy-embark-collect-choose)
-              ("J" . avy-embark-collect-act)))
 
 ;; [consult-dir] Insert path quickly in minibuffer
 (use-package consult-dir

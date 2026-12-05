@@ -163,7 +163,7 @@ Diagnostics for all files are published separately for project listings."
 (use-package xref
   :init
   (defadvice! +xref--push-marker-stack-a (&rest _)
-    :before '(find-function consult-imenu consult-ripgrep citre-jump)
+    :before '(find-function consult-imenu consult-ripgrep)
     (require 'xref)
     (xref-push-marker-stack (point-marker)))
   :config
@@ -262,8 +262,7 @@ Diagnostics for all files are published separately for project listings."
 (use-package eldoc
   :bind (("C-h h" . eldoc))
   :config
-  (setq eldoc-echo-area-display-truncation-message t
-        eldoc-echo-area-prefer-doc-buffer t
+  (setq eldoc-echo-area-prefer-doc-buffer t
         eldoc-echo-area-use-multiline-p nil)
   (setopt eldoc-help-at-pt t))
 
@@ -278,14 +277,6 @@ Diagnostics for all files are published separately for project listings."
   :bind (:map eglot-mode-map
               ([remap xref-find-apropos] . consult-eglot-symbols)))
 
-;; [webpaste] Web Pastebin
-(use-package webpaste
-  :straight t
-  :config
-  (setq webpaste-paste-confirmation t
-        webpaste-add-to-killring t
-        webpaste-provider-priority '("paste.rs")))
-
 ;; [dumb-jump] Jump to definition (integrated with xref, a fallback of lsp)
 (use-package dumb-jump
   :straight t
@@ -293,33 +284,6 @@ Diagnostics for all files are published separately for project listings."
   (add-hook! xref-backend-functions :depth 90 #'dumb-jump-xref-activate)
   :config
   (setq dumb-jump-prefer-searcher 'rg))
-
-;; [citre] Ctags-infra
-(use-package citre
-  :straight t
-  :init
-  (require 'citre-config)
-  :bind (:map prog-mode-map
-              ("C-c r c" . citre-update-this-tags-file))
-  :config
-  (citre-register-backend 'dumb-jump
-                          (citre-xref-backend-to-citre-backend
-                           'dumb-jump #'dumb-jump-xref-activate))
-
-  (setq citre-default-create-tags-file-location 'global-cache
-        citre-edit-ctags-options-manually t
-        citre-auto-enable-citre-mode-modes '(prog-mode)
-        citre-find-definition-backends '(eglot tags global dumb-jump)
-        citre-find-reference-backends '(eglot global dumb-jump))
-  (setq-default citre-enable-xref-integration nil
-                citre-enable-capf-integration t))
-
-;; [quickrun] Run commands quickly
-(use-package quickrun
-  :straight t
-  :bind (("C-c r r" . quickrun))
-  :config
-  (setq quickrun-focus-p nil))
 
 ;; [dape] Debug Adapter Protocol client
 (use-package dape
@@ -366,7 +330,7 @@ separate argument, although the command accepts only one."
 
 ;; [indent-bars] Show indent guides
 (use-package indent-bars
-  :straight (indent-bars :type git :host github :repo "jdtsmith/indent-bars")
+  :straight (:host github :repo "jdtsmith/indent-bars")
   :hook (prog-mode . indent-bars-mode)
   :config
   ;; Prevent terminal display properties from leaking into inserted text.
@@ -386,56 +350,5 @@ separate argument, although the command accepts only one."
 (use-package envrc
   :straight t
   :hook (emacs-startup . envrc-global-mode))
-
-;; [log-view-mode]
-(use-package logview
-  :straight t
-  :custom
-  (logview-additional-level-mappings
-   '(("Pipeline levels" . ((error       "ERROR")
-                           (warning     "WARN ")
-                           (information "INFO ")
-                           (debug       "DEBUG")
-                           (trace       "TRACE")))))
-  (logview-additional-submodes
-   '(("Pipeline" . ((format . "[TIMESTAMP] [LEVEL] [NAME] MESSAGE")
-                    (levels . "Pipeline levels"))))))
-
-(defun cargo-xtask-install-server ()
-  (interactive)
-  (let ((default-directory (locate-dominating-file default-directory "crates")))
-    (if (and default-directory
-             (string= (file-name-nondirectory (directory-file-name default-directory)) "rust-analyzer"))
-        (progn
-          (message "Running cargo xtask install --server")
-          (compile "cargo xtask install --server --mimalloc")
-          (message "Running cargo xtask install --server done"))
-      (message "Not in rust-analyzer project"))))
-(with-eval-after-load 'rust-ts-mode
-  (keymap-set rust-ts-mode-map "C-c C-x C-i" #'cargo-xtask-install-server))
-
-(defun restart-eglot-and-switch-logs ()
-  "Restart Eglot in the current buffer and switch to the Eglot log buffer."
-  (interactive)
-  (when-let* ((project-name (when (project-current)
-                              (file-name-nondirectory
-                               (directory-file-name
-                                (project-root (project-current))))))
-              (log-buffer-name (format "*EGLOT (%s/(rust-ts-mode rust-mode)) events*"
-                                       project-name)))
-    (let ((eglot-log-window (catch 'found
-                              (dolist (win (window-list))
-                                (when (string-equal (buffer-name (window-buffer win))
-                                                    log-buffer-name)
-                                  (throw 'found win))))))
-      (unless eglot-log-window
-        (setq eglot-log-window (split-window-right)))
-      (call-interactively #'eglot)
-      (let ((current-window (selected-window)))
-        (select-window eglot-log-window)
-        (when (get-buffer log-buffer-name)
-          (kill-buffer log-buffer-name))
-        (switch-to-buffer log-buffer-name)
-        (select-window current-window)))))
 
 (provide 'init-emacs-prog)

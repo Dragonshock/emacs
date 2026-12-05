@@ -7,8 +7,6 @@
   (setq
    ;; Record isearch in minibuffer history, so C-x ESC ESC can repeat it.
    isearch-resume-in-command-history t
-   ;; One space can represent a sequence of whitespaces
-   isearch-lax-whitespace t
    ;; direction change
    isearch-repeat-on-direction-change t
    ;; M-< and M-> move to the first/last occurrence of the current search string.
@@ -20,13 +18,7 @@
    lazy-highlight-buffer t
    ;; search-ring
    search-ring-max 200
-   isearch-wrap-pause t
    regexp-search-ring-max 200))
-
-;; [ezf] Use Emacs completion from terminal shells
-(use-package ezf
-  :straight (:type git :host github :repo "roife/ezf")
-  :commands ezf-client)
 
 ;; [goto-addr] Click to open URL
 (use-package goto-addr

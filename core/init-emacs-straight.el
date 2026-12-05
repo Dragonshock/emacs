@@ -45,7 +45,7 @@
 
 ;; [straight-overview]
 (use-package straight-overview
-  :straight (:host github :repo "alberti42/straight-overview")
+  :straight t
   :commands (straight-overview))
 
 (provide 'init-emacs-straight)

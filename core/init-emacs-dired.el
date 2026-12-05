@@ -24,8 +24,7 @@
    dired-free-space nil
    ;; Deleting goes to the system trash instead of `rm' (recoverable on macOS).
    delete-by-moving-to-trash t
-   ;; Emacs 29+: clickable directory names, and drag files out of Dired.
-   dired-make-directory-clickable t
+   ;; Emacs 29+: drag files out of Dired.
    dired-mouse-drag-files t
    ;; `dired-do-revert-buffer': skip auto-revert for remote (TRAMP) dirs, where a
    ;; round-trip per revisit is expensive and often times out.
@@ -72,11 +71,9 @@
         dired-omit-files "^\\..*\\'"
         ;; Disable the prompt about killing the Dired buffer for a deleted directory.
         dired-clean-confirm-killing-deleted-buffers nil
-        ;; prot's dired settings (built-in defcustoms): clean up the Dired
-        ;; buffers of a deleted directory too, and keep dired-x from rebinding
-        ;; keys behind our back.  `dired-bind-man' and `dired-bind-info' are
-        ;; not set: both are obsolete since Emacs 29.1 and no longer read.
-        dired-clean-up-buffers-too t
+        ;; prot's dired setting: keep dired-x from rebinding keys behind our back
+        ;; (`dired-clean-up-buffers-too' already defaults to t; `dired-bind-man' and
+        ;; `dired-bind-info' are obsolete since Emacs 29.1 and no longer read).
         dired-x-hands-off-my-keys t))
 
 ;; [wdired] Editable Dired buffer

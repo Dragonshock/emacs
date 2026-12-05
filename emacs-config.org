@@ -426,7 +426,6 @@ echo area 被裁的问题。
 - ~init-emacs-theme~ 保持排在 ~init-emacs-platform~ 之前：这是历史依赖边的遗留顺序（平台层曾在加
   载时调用 ~+system-appearance-changed~）。2026-11-27 固定主题后平台层已不再触发主题回调，这条边
   不再是硬约束，但顺序保留不动。
-- ~init-emacs-edit~ 必须早于 ~init-emacs-prog~：~C-c r~ 前缀键的归属在 edit 里确定，prog 往里补子键。
 - ~init-emacs-ime~ 紧随 ~init-emacs-core~：它拥有 ~default-input-method~（core 只留了一条 NOTE），
   并在任何一次 liberime 构建之前跑掉 ~+liberime-setup-build-env~。
 
@@ -446,10 +445,10 @@ echo area 被裁的问题。
 
 *** Appearance
 
-- ~init-emacs-theme~ —— 固定亮色主题 ~modus-operandi~（本机 fork；GUI 与 TUI 都是），不跟随系统明暗。
+- ~init-emacs-theme~ —— 固定亮色主题 ~modus-operandi~（~Dragonshock/modus-themes~ fork，经 straight 拉取；GUI 与 TUI 都是），不跟随系统明暗。
 - ~init-emacs-ui~ —— 窗口装饰、行号、边框等视觉细节。
 - ~init-emacs-platform~ —— macOS 特化：~s-~ 快捷键（外观跟随已随固定主题决定删除）。
-- ~init-emacs-highlight~ —— 高亮类小包的取舍（被注释掉的那些是否决，不是待办）。
+- ~init-emacs-highlight~ —— 高亮类小包的配置。
 - ~init-emacs-modeline~ —— 模式行。
 
 *** Interaction
@@ -462,7 +461,7 @@ echo area 被裁的问题。
 
 *** Languages and writing
 
-- ~init-emacs-prog~ —— 编程通用层：Eglot、语法检查、跳转、~C-c r r~ 等。
+- ~init-emacs-prog~ —— 编程通用层：编译、Eglot、语法检查（Flymake）、跳转、调试（~dape~）与项目环境（~envrc~）等。
 - ~init-emacs-langs~ —— 各语言的专属配置。
 - ~init-emacs-writing~ —— 纯文本与写作。
 - ~init-emacs-org~ —— Org 本体与导出/预览。
@@ -732,9 +731,10 @@ straight.el 自称「purely functional 的包管理器」：每个包的来源�
 ~use-package~ 自 Emacs 29 起随 Emacs 一起发布，把「声明一个包的配置」写成 ~:init~ / ~:config~ /
 ~:hook~ / ~:bind~ 一组关键字；本机是 Emacs 31.1，所以它是内置库，不需要 ~:straight~。
 
-~straight-use-package-by-default~ 在这里是 ~nil~，于是每个 ~use-package~ 都要自己写 ~:straight~。
+~straight-use-package-by-default~ 在这里是 ~nil~，于是每个外部 ~use-package~ 都要自己写 ~:straight~。
 多打的这些字换来的是「这个包从哪来」在读的时候不用猜：MELPA 的写 ~:straight t~，GitHub 直取的写
-~:host github :repo ...~，内置的写 ~:type built-in~。同理，~use-package-always-defer~ 与
+~:host github :repo ...~，内置包一般可省略 ~:straight~，但被外部 straight 包依赖（如 ~eglot~、
+~project~）或需向 straight 显式登记的写 ~:straight (:type built-in)~，避免 straight 重复克隆 ELPA 镜像。同理，~use-package-always-defer~ 与
 ~use-package-always-demand~ 按 ~daemonp~ 二选一——daemon 下全部立即加载（反正只启动一次），普通会
 话下全部延迟，启动更快。
 
@@ -790,14 +790,14 @@ straight.el 自称「purely functional 的包管理器」：每个包的来源�
 本配置只装不配：~:commands~ 一个入口，没有给它任何键位。它属于「偶尔 ~M-x~ 调用」的工具，所以延
 迟加载，不进启动路径。
 
-+ 包名（GitHub alberti42/straight-overview）：~straight-overview~
++ 包名（MELPA）：~straight-overview~
 + Git 仓库：
   - GitHub：<https://github.com/alberti42/straight-overview>
 
 #+begin_src emacs-lisp :tangle core/init-emacs-straight.el :mkdirp yes
 ;; [straight-overview]
 (use-package straight-overview
-  :straight (:host github :repo "alberti42/straight-overview")
+  :straight t
   :commands (straight-overview))
 #+end_src
 
@@ -826,7 +826,7 @@ auto-save、elpa、ispell 个人词典、tramp-rpc 与 ghostel 的缓存目录�
 这里是有语义的——在它之前调用 ~no-littering-expand-var-file-name~ 只会报未定义。最后那句
 ~no-littering-theme-backups~ 把备份与 auto-save 也接进这条路径。
 
-+ 包名（GitHub emacscollective/no-littering）：~no-littering~
++ 包名（MELPA）：~no-littering~
 + Git 仓库：
   - GitHub：<https://github.com/emacscollective/no-littering>
 
@@ -834,7 +834,7 @@ auto-save、elpa、ispell 个人词典、tramp-rpc 与 ghostel 的缓存目录�
 ;;; -*- lexical-binding: t -*-
 
 (use-package no-littering
-  :straight (:host github :repo "emacscollective/no-littering")
+  :straight t
   :demand t
   :config
   ;; The existing configuration enables backups and auto-save.  This moves
@@ -855,9 +855,6 @@ auto-save、elpa、ispell 个人词典、tramp-rpc 与 ghostel 的缓存目录�
 
 #+begin_src emacs-lisp :tangle core/init-emacs-core.el :mkdirp yes
 (setq-default
- ;; no client startup messages
- server-client-instructions nil
-
  ;; Files
  ;; [lockfile]
  create-lockfiles nil
@@ -868,7 +865,6 @@ auto-save、elpa、ispell 个人词典、tramp-rpc 与 ghostel 的缓存目录�
  delete-old-versions t
  kept-new-versions 6
  ;; [auto-save]
- auto-save-default t
  auto-save-include-big-deletions t ; Don't auto-disable auto-save after deleting big chunks.
 
  ;; Disable [bidirectional text] scanning for a modest performance
@@ -912,8 +908,6 @@ auto-save、elpa、ispell 个人词典、tramp-rpc 与 ghostel 的缓存目录�
  tabify-regexp "^\t* [ \t]+"
  ;; Indent with 4 space by default
  indent-tabs-mode nil
- ;; Always indent with TAB.
- tab-always-indent t
  tab-width 4
 
  ;; Sentence end
@@ -1189,16 +1183,12 @@ kill-ring 里带属性的字符串会显著撑大历史文件。
                   auto-composition-mode
                   diff-hl-mode
                   display-fill-column-indicator-mode
-                  goggles-mode
-                  highlight-changes-mode
-                  highlight-parentheses-mode
                   hl-line-mode
                   indent-bars-mode
                   flyspell-mode
                   ligature-mode
                   prettify-symbols-mode
                   rainbow-delimiters-mode
-                  scrollview-mode
                   symbol-overlay-mode
                   whitespace-mode))
     (add-to-list 'so-long-minor-modes mode))
@@ -1374,7 +1364,6 @@ buffer-local 的 ~hl-line-mode~，所以下面同时 advice ~global-hl-line-high
  auto-window-vscroll nil
 
  ;; [hscroll]
- auto-hscroll-mode t
  hscroll-step 0.3
  hscroll-margin 6)
 #+end_src
@@ -1543,26 +1532,9 @@ README 的问题陈述是「命令在 shell 里能用，在 Emacs 里不能」�
   ;; wrapper in ~/.local/share/etaf-md points at the mermaid-cli entry script,
   ;; so that directory must come first on PATH.
   (let ((etaf-shim (expand-file-name "~/.local/share/etaf-md/bin")))
-    (add-to-list 'exec-path etaf-shim)
-    (setenv "PATH" (concat etaf-shim path-separator (getenv "PATH")))))
-#+end_src
-
-*** The =init-emacs-core.el= section for ~backup-walker~
-
-~backup-walker~ 只解决一件事：Emacs 的版本化备份文件没有方便的方式前后遍历，它提供一个命令在某个
-文件的历史备份之间走动，并不修改 Emacs 的备份机制。
-
-本配置只装不配：一行 ~:straight t~，没有键位。它是 ~M-x~ 偶尔调用的工具，配合上面那批
-~version-control~ / ~kept-new-versions~ 设置才有素材可用。
-
-+ 包名（MELPA）：~backup-walker~
-+ Git 仓库：
-  - GitHub：<https://github.com/lewang/backup-walker>
-
-#+begin_src emacs-lisp :tangle core/init-emacs-core.el :mkdirp yes
-;; [backup walker] A utility to view Emacs backup files.
-(use-package backup-walker
-  :straight t)
+    (when (file-directory-p etaf-shim)
+      (add-to-list 'exec-path etaf-shim)
+      (setenv "PATH" (concat etaf-shim path-separator (getenv "PATH"))))))
 #+end_src
 
 *** The =init-emacs-core.el= section for ~posframe~
@@ -1570,9 +1542,9 @@ README 的问题陈述是「命令在 shell 里能用，在 Emacs 里不能」�
 ~posframe~ 在 point 处弹一个 child frame，README 强调两点：足够快、对 CJK 友好（macOS 上需要
 Emacs ≥ 26.0.91）。
 
-本配置只声明安装，不设任何变量：全文没有直接调用它的地方，~init-emacs-ai~ 只是提到 ~gptel-quick~ 的
-fork 用 posframe 弹窗。显式 ~:straight t~ 是为了让来源与版本固定下来，而不是「反正会被间接装
-上」。
+本配置只声明安装，不设任何变量：~init-emacs-ime~ 里的 ~rimel~ 在图形帧下用 posframe 弹窗展示候选
+词（TTY 下退回 minibuffer prompt）。显式 ~:straight t~ 是为了让来源与版本固定下来，而不是「反正
+会被间接装上」。
 
 + 包名（MELPA）：~posframe~
 + Git 仓库：
@@ -1591,7 +1563,6 @@ fork 用 posframe 弹窗。显式 ~:straight t~ 是为了让来源与版本固�
 
 本配置把 ~project-switch-commands~ 换成本配置常用的七个入口（文件、正则、buffer、dired、eshell、
 搜索、magit），并在 ~project-prefix-map~ 上加一条 ~m~ → ~magit-status~。
-~:straight (:type built-in)~ 是显式声明「这是内置包」，与那些从 MELPA 装的包区分开。
 
 + 包名（Emacs 内置）：~project~
 + Git 仓库：
@@ -1662,7 +1633,7 @@ Eshell 是内置的 Emacs 原生 shell：Commentary 说它用起来像 shell mod
    eshell-prefer-lisp-functions t
 
    ;; Visual commands require a proper terminal. Eshell can't handle that
-   eshell-visual-commands '("top" "htop" "less" "more" "bat" "telnet")
+   eshell-visual-commands '("top" "htop" "telnet")
    eshell-visual-subcommands '(("git" "help" "lg" "log" "diff" "show"))
 
    ;; Completion like bash
@@ -1894,57 +1865,6 @@ README 一句话讲完：用 Corfu 与 ~corfu-candidate-overlay~ 给 Eshell 做 
   :hook (eshell-mode . esh-autosuggest-corfu-mode))
 #+end_src
 
-*** The =init-emacs-core.el= section for ~esh-help~
-
-~esh-help~ 给 Eshell 补两件 zsh 式的东西：一个 ~run-help~ 式的命令帮助入口，以及 eldoc 支持——把
-当前指向的命令的帮助摘要显示在 minibuffer 里。README 的用法只有两步：~require~，再
-~setup-esh-help-eldoc~。
-
-本配置把这两步换成更细的接法：~+eshell-setup-esh-help-eldoc~ 在 ~eshell-mode-hook~ 里把包装函数
-~+eshell-esh-help-eldoc~ 以 buffer-local 方式加入 ~eldoc-documentation-functions~（~global-eldoc-mode~
-默认开启，会自动在 Eshell buffer 中启用 ~eldoc-mode~，无需再单独挂 ~eldoc-mode~）。~:config~ 里那
-条 advice 是 ~:around~ 的：命中 ~esh-help-man-cache~ 直接返回，未命中才调上游（上游自己就做
-「~No manual entry for~ → ~none~」标记与 ~SYNOPSIS~ 段抽取，并写回缓存），结果再回填缓存。上游那份
-带缓存的实现早已存在，本地不再复制一遍解析逻辑——上游若改名或改签名，这里会直接报错，而不是静默把
-eldoc 丢掉。本地只剩一条防护：没有 ~SYNOPSIS~ 段的手册页上游会直接 signal（对 ~nil~ 调
-~string-match~），旧的本地副本那时返回 ~nil~，所以这里把这种情形还原成 ~nil~。
-
-+ 包名（MELPA）：~esh-help~
-+ Git 仓库：
-  - GitHub：<https://github.com/tom-tan/esh-help>
-
-#+begin_src emacs-lisp :tangle core/init-emacs-core.el :mkdirp yes
-(use-package esh-help
-  :straight t
-  :preface
-  (defun +eshell-esh-help-eldoc (&rest _)
-    "Return `esh-help' ElDoc string for `eldoc-documentation-functions'."
-    (esh-help-eldoc-command))
-  (defun +eshell-setup-esh-help-eldoc ()
-    "Use `esh-help' as an ElDoc backend in Eshell."
-    (require 'esh-help)
-    (add-hook 'eldoc-documentation-functions #'+eshell-esh-help-eldoc nil t))
-  :hook (eshell-mode . +eshell-setup-esh-help-eldoc)
-  :config
-  ;; HACK: upstream already caches (`esh-help-man-cache') the
-  ;;   "No manual entry for …" → `none' marking and the SYNOPSIS scraping, so
-  ;;   this advice no longer copies that logic: it only keeps the cache
-  ;;   pre-check in front (avoid respawning `man') and delegates the
-  ;;   formatting to upstream. As `:around', an upstream rename/signature
-  ;;   change errors out instead of silently dropping eldoc.
-  (defadvice! +eshell-esh-help-eldoc-man-minibuffer-string-a (fn cmd)
-    :around #'esh-help-eldoc-man-minibuffer-string
-    (if-let* ((cached (gethash cmd esh-help-man-cache)))
-        (unless (eql 'none cached) cached)
-      ;; Upstream calls `string-match' on the line after SYNOPSIS without
-      ;;   checking it exists, so a page with no SYNOPSIS section would signal;
-      ;;   the old local copy returned nil there. Keep that.
-      (let ((res (condition-case nil (funcall fn cmd)
-                   (wrong-type-argument nil))))
-        (puthash cmd (or res 'none) esh-help-man-cache)
-        res))))
-#+end_src
-
 *** The =init-emacs-core.el= section for ~esh-tldr~
 
 README 说它是 Emacs 31 的包，用来浏览本地 tldr 页，并把示例插入成可编辑的命令模板；支持普通
@@ -1967,43 +1887,6 @@ buffer、~shell-mode~、~comint-mode~ 与 ~eshell-mode~，从不执行示例命�
   :bind ("C-h t" . esh-tldr-dwim)
   :config
   (setq esh-tldr-use-tempel t))
-#+end_src
-
-*** The =init-emacs-core.el= section for ~eshell-did-you-mean~
-
-~eshell-did-you-mean~ 在 Eshell 里补上「命令找不到时猜你本来想输什么」的提示，启用方式就是调一次
-~eshell-did-you-mean-setup~。
-
-用 ~:after esh-mode :demand t~ 把初始化放进 ~:config~：启动期不提前加载 ~eshell~ / ~pcomplete~，
-待 ~esh-mode~ 加载时立刻执行 setup（在 ~eshell-first-time-mode-hook~ 之前，daemon 与非 daemon 下都
-生效）。那条 ~:around~ advice 修的是上游的类型假设问题：注释里写明 ~pcomplete-completions~ 返回的
-是函数，而上游无条件当列表用，于是很多情况下直接 wrong-type-arg；改成 ~all-completions~ 两种情形都
-能处理。填充完再调上游：上游自己带 ~unless~ 短路，已填好时只是空转；上游若改名或改签名，这里会报错
-而不是静默失效。
-
-+ 包名（MELPA）：~eshell-did-you-mean~
-+ Git 仓库：
-  - GitHub：<https://github.com/xuchunyang/eshell-did-you-mean>
-
-#+begin_src emacs-lisp :tangle core/init-emacs-core.el :mkdirp yes
-(use-package eshell-did-you-mean
-  :straight t
-  :after esh-mode
-  :demand t
-  :config
-  ;; HACK: `pcomplete-completions' returns a function, but
-  ;;   `eshell-did-you-mean--get-all-commands' unconditionally expects it to
-  ;;   return a list of strings, causing wrong-type-arg errors in many cases.
-  ;;   `all-completions' handles all these cases. Kept as `:around': fill the
-  ;;   variable here, then let upstream run (its own `unless' makes that a
-  ;;   no-op once filled) so an upstream rename/signature change errors out.
-  (defadvice! +eshell--fix-eshell-did-you-mean-a (fn &rest args)
-    :around #'eshell-did-you-mean--get-all-commands
-    (unless eshell-did-you-mean--all-commands
-      (setq eshell-did-you-mean--all-commands
-            (all-completions "" (pcomplete-completions))))
-    (apply fn args))
-  (eshell-did-you-mean-setup))
 #+end_src
 
 *** The =init-emacs-core.el= section for ~ghostel~, ~ghostel-project~, and ~ghostel-eshell~
@@ -2192,33 +2075,6 @@ Timer Must Run"。
   (setq tmr-description-list 'tmr-description-history))
 #+end_src
 
-*** The =init-emacs-core.el= section for ~password-store~ and ~pass~
-
-~password-store~ 是命令行工具 ~pass~ 的 Emacs 接口（gpg 加密、一个条目一个文件放在目录里）；
-~pass~ 建在它之上，是一个用目录树展示 keychain 条目的 major mode。
-
-本配置给 ~password-store~ 只留一个动作：~C-c k~ 复制密码到剪贴板，30 秒后清掉
-（~password-store-time-before-clipboard-restore~）。~pass~ 只声明安装，用来在需要浏览整棵目录树
-时 ~M-x pass~ 打开。
-
-+ 包名（MELPA）：~password-store~
-+ 包名（MELPA）：~pass~
-+ Git 仓库：
-  - <https://git.zx2c4.com/password-store>（~password-store~ 官方 git 仓库）
-  - GitHub：<https://github.com/NicolasPetton/pass>
-
-#+begin_src emacs-lisp :tangle core/init-emacs-core.el :mkdirp yes
-;; [pass] Password store interface
-(use-package password-store
-  :straight t
-  :bind ("C-c k" . password-store-copy)
-  :config
-  (setq password-store-time-before-clipboard-restore 30))
-
-(use-package pass
-  :straight t)
-#+end_src
-
 *** The =init-emacs-core.el= section for the ~server~
 
 终端不是第二个 Emacs。这一节把使用形态钉死：ghostty 里跑的从来不是另一个完整 init 的 ~emacs -nw~，而是
@@ -2232,8 +2088,8 @@ Emacs 本体，关掉最后一个帧自然退出，出问题重启的也是一�
 开出的终端帧不再重复初始化、更不会和新帧抢锁。
 
 不选 ~noninteractive~ 守卫，保持 prot 原样：batch 模式下 ~server-start~ 同样能工作（socket 目录
-~$TMPDIR/emacs<uid>~ 按需创建，退出时清理）。~server-client-instructions nil~ 在 global defaults
-里已经设过一次，这里随 prot 原块整段照搬、再设一次无害。~server-running-p~ 保证已有 socket 不重入
+~$TMPDIR/emacs<uid>~ 按需创建，退出时清理）。~server-client-instructions nil~ 关掉 client 接入时的
+提示信息。~server-running-p~ 保证已有 socket 不重入
 （别的实例先起了就不重入）；~daemonp~ 时跳过——daemon 自己就是 server。
 
 再补一条高并发小修：~server-start~ 建 socket 时传的是 ~:server t~，而 ~make-network-process~ 对这种
@@ -2276,28 +2132,118 @@ Emacs 本体，关掉最后一个帧自然退出，出问题重启的也是一�
 
 ** The =init-emacs-ime.el= module
 
-这一节是 Rime 输入法栈，整节移植自旧配置的 =init-ime.el=（2026-11-21），代码逐行照搬：
+这一节是 Rime 输入法栈，整节移植自旧配置的 =init-ime.el=（2026-11-21）：
 liberime 把 librime 接进 Emacs，rimel 在其上提供 input-method 前端，sis 在中英文之间自动切换
 系统输入源。~default-input-method~ 的所有权在这一节，core 的编码小节只留了一条 NOTE。加载位置
-紧随 ~init-emacs-core~：liberime 是 native module，构建环境必须在任何一次构建之前就位。
+紧随 ~init-emacs-core~：liberime 是 native module，构建环境与可用性检测必须在任何一次构建以及
+~sis~ / ~rimel~ 声明之前就位；若新机器尚未安装 librime 且不存在已编译的 ~liberime-core~，
+本模块仅输出提示并跳过 Rime 栈注册，不阻断启动。
+
+*** The =init-emacs-ime.el= section for the liberime build environment and availability check
+
+liberime 是纯 C 模块（只依赖 ~rime_api.h~），编译时通过 ~pkg-config rime~ 找到 librime 的头文件与库
+路径。这一节的 ~+liberime-*~ helper 同时探查 Homebrew（~/usr/local~、~/usr/local/opt/librime~、
+~/opt/homebrew~、~/opt/homebrew/opt/librime~）与 Nix / Home Manager（~~/.nix-profile~、
+~home-path~）：按「先 Homebrew、后 Nix/Home Manager」的顺序把实际包含 ~rime_api.h~ 或 ~rime.pc~
+的 prefix 拼进 ~CPATH~、~LIBRARY_PATH~ 与 ~PKG_CONFIG_PATH~，保证 Nix 保持更高优先级，同时在纯
+Homebrew 的新 macOS 上也能开箱编译。
+
+~+liberime-available-p~ 检查 Emacs 是否支持动态模块，且满足以下任一条件：已有编译好的
+~liberime-core~ 动态库、上述任一 prefix 存在 ~include/rime_api.h~、或 ~pkg-config --exists rime~
+返回 0。模块顶层先执行 ~+liberime-setup-build-env~，再把检测结果缓存到 ~+liberime-available~，
+供后续 ~sis~、~liberime~、~liberime-regexp~ 与 ~rimel~ 共用。
+
+#+begin_src emacs-lisp :tangle core/init-emacs-ime.el :mkdirp yes
+;;; -*- lexical-binding: t; -*-
+
+(defun +liberime-prepend-env-path (name path)
+  (when (file-directory-p path)
+    (let ((value (getenv name)))
+      (unless (member path (and value (split-string value path-separator t)))
+        (setenv name
+                (if (and value (not (string= value "")))
+                    (concat path path-separator value)
+                  path))))))
+
+(defun +liberime-home-path ()
+  "Return the active Home Manager package directory, if any."
+  (let ((path (expand-file-name
+               "~/.local/state/home-manager/gcroots/current-home/home-path")))
+    (and (file-directory-p path) path)))
+
+(defun +liberime-candidate-prefixes ()
+  "Return candidate librime prefixes ordered from lowest to highest priority.
+Homebrew prefixes come first and Nix/Home Manager prefixes come last so
+prepending them gives Nix/Home Manager priority over Homebrew."
+  (delq nil
+        (list "/usr/local"
+              "/usr/local/opt/librime"
+              "/opt/homebrew"
+              "/opt/homebrew/opt/librime"
+              (expand-file-name "~/.nix-profile")
+              (+liberime-home-path))))
+
+(defun +liberime-prefix-has-librime-p (prefix)
+  "Return non-nil if PREFIX contains `rime_api.h' or `rime.pc'."
+  (or (file-exists-p (expand-file-name "include/rime_api.h" prefix))
+      (file-exists-p (expand-file-name "lib/pkgconfig/rime.pc" prefix))))
+
+(defun +liberime-setup-build-env ()
+  "Expose librime headers, libraries, and `rime.pc' to the liberime build.
+`liberime' is pure C (`rime_api.h') and locates librime via `pkg-config rime'.
+Checks both Homebrew and Nix/Home Manager prefixes, giving Nix priority."
+  (dolist (prefix (+liberime-candidate-prefixes))
+    (when (+liberime-prefix-has-librime-p prefix)
+      (+liberime-prepend-env-path "CPATH" (expand-file-name "include" prefix))
+      (+liberime-prepend-env-path "LIBRARY_PATH" (expand-file-name "lib" prefix))
+      (+liberime-prepend-env-path "PKG_CONFIG_PATH"
+                                  (expand-file-name "lib/pkgconfig" prefix)))))
+
+(defun +liberime-core-built-p ()
+  "Return non-nil if a compiled `liberime-core' dynamic module already exists."
+  (when module-file-suffix
+    (let ((root (or (bound-and-true-p straight-base-dir) user-emacs-directory))
+          (module (concat "liberime-core" module-file-suffix)))
+      (seq-some (lambda (rel)
+                  (file-exists-p (expand-file-name rel root)))
+                (list (concat "straight/build/liberime/src/" module)
+                      (concat "straight/build/liberime/" module)
+                      (concat "straight/repos/liberime/src/" module))))))
+
+(defun +liberime-available-p ()
+  "Return non-nil if `liberime' can be loaded or compiled on this machine."
+  (and module-file-suffix
+       (or (+liberime-core-built-p)
+           (seq-some (lambda (prefix)
+                       (file-exists-p (expand-file-name "include/rime_api.h" prefix)))
+                     (+liberime-candidate-prefixes))
+           (and (executable-find "pkg-config")
+                (eql 0 (call-process "pkg-config" nil nil nil "--exists" "rime"))))))
+
+(defvar +liberime-available nil
+  "Cached result of `(+liberime-available-p)' after setting up build env.")
+
+(+liberime-setup-build-env)
+(setq +liberime-available (+liberime-available-p))
+#+end_src
 
 *** The =init-emacs-ime.el= section for ~sis~
 
 sis 在「刚要打英文或中文」的时候自动切换系统输入源：inline / context / cursor-color 三个 global
 mode 都挂在 ~liberime-after-start~ 上，启动时机交给 liberime。~:straight t~ 走 MELPA recipe，
-上游是 laishulu/emacs-smart-input-source。
+上游是 laishulu/emacs-smart-input-source。~:init~ 中把 ~sis-ism-lazyman-config~ 与 ~sis-get~ 守在
+~+liberime-available~ 下，确保本机缺失 librime、跳过 ~rimel~ 时不会把 ~default-input-method~ 指向
+未注册的输入法。
 
 本节的其余部分是按这份配置定制的收尾：隐藏 native 输入法的 mode-line 标题、退出 Emacs 时重置 TTY
 光标颜色（日常 TUI 光标颜色恢复在 ~sis-cursor-color-restore-hook~ 为 nil 时已由 ~sis~ 自己发 OSC 12
-处理）、~pdf-view-mode~ 下的 context 判定、inline 模式里英文两侧空格的收紧规则。
+处理）、inline 模式里英文两侧空格的收紧规则。
 
 + 包名（MELPA，recipe → GitHub laishulu/emacs-smart-input-source）：~sis~
 + Git 仓库：
   - GitHub：<https://github.com/laishulu/emacs-smart-input-source>
 
 #+begin_src emacs-lisp :tangle core/init-emacs-ime.el :mkdirp yes
-;;; -*- lexical-binding: t; -*-
-
 ;; [sis] automatically switch input source
 (use-package sis
   :straight t
@@ -2308,9 +2254,10 @@ mode 都挂在 ~liberime-after-start~ 上，启动时机交给 liberime。~:stra
          ;; Colored cursor
          (liberime-after-start . sis-global-cursor-color-mode))
   :init
-  ;; Use rimel as default
-  (sis-ism-lazyman-config nil "rimel" 'native)
-  (sis-get) ; HACK: set sis--ism
+  (when +liberime-available
+    ;; Use rimel as default
+    (sis-ism-lazyman-config nil "rimel" 'native)
+    (sis-get)) ; HACK: set sis--ism
   :config
   (defun +ime-hide-input-method-title ()
     "Do not show the Rime title at the left of the native mode line.
@@ -2334,27 +2281,6 @@ hook runs.  An empty title leaves input active and hides the mark."
 
   ;; Recover the terminal cursor color when leaving Emacs (TUI only).
   (add-hook! kill-emacs-hook #'sis--reset-tty-cursor-color)
-
-  ;; Context mode.  sis already refreshes on entering meow's insert
-  ;; state.  meow is not loaded, so nothing is added here.
-
-  ;; Ignore some mode with context mode
-  (defadvice! +sis-context-guess-ignore-modes (fn &rest args)
-    :around #'sis--context-guess
-    (if (derived-mode-p 'pdf-view-mode)
-        'english
-      (apply fn args)))
-
-  (defun +sis-context-switching-other (back-detect fore-detect)
-    "Keep the other input source at the start of a Telega compose line.
-Only while meow insert state is active.  `bound-and-true-p' stays nil
-when meow is not loaded, instead of signaling `void-variable'."
-    (and (bound-and-true-p meow-insert-mode)
-         (derived-mode-p 'telega-chat-mode)
-         (= (point) telega-chatbuf--input-marker) ; beginning of input
-         (eolp)
-         'other))
-  (add-to-list 'sis-context-detectors #'+sis-context-switching-other)
 
   ;; Inline-mode
   (defconst +sis-chinese-puncs "，。？！；：、（）【】「」『』“”‘’《》〈〉")
@@ -2427,81 +2353,51 @@ buffer 的输入法状态，这个 advice 把 ~input-method-function~ 屏掉。
       (apply fn args))))
 #+end_src
 
-*** The =init-emacs-ime.el= section for the Nix build environment
-
-liberime 是纯 C 模块（只依赖 ~rime_api.h~），编译时通过 ~pkg-config rime~ 找到 librime 的头文件与库
-路径；Home Manager 把 librime 与 ~rime.pc~ 放进 ~home-path~。这一节的 ~+liberime-*~ helper 把
-Home Manager ~home-path~（以及回落的 ~~/.nix-profile~）下的 ~include~、~lib~、~lib/pkgconfig~ 拼进
-~CPATH~、~LIBRARY_PATH~ 与 ~PKG_CONFIG_PATH~，最后的 ~+liberime-setup-build-env~ 必须在
-~use-package liberime~ 声明之前跑掉——所以它在本模块内也排在 liberime 小节之前。
-
-#+begin_src emacs-lisp :tangle core/init-emacs-ime.el :mkdirp yes
-(defun +liberime-prepend-env-path (name path)
-  (when (file-directory-p path)
-    (let ((value (getenv name)))
-      (unless (member path (and value (split-string value path-separator t)))
-        (setenv name
-                (if (and value (not (string= value "")))
-                    (concat path path-separator value)
-                  path))))))
-
-(defun +liberime-home-path ()
-  "Return the active Home Manager package directory, if any."
-  (let ((path (expand-file-name
-               "~/.local/state/home-manager/gcroots/current-home/home-path")))
-    (and (file-directory-p path) path)))
-
-(defun +liberime-setup-build-env ()
-  "Expose librime headers, libraries, and `rime.pc' to the liberime build.
-`liberime' is pure C (`rime_api.h') and locates librime via `pkg-config rime'.
-Home Manager puts librime on `home-path'; `~/.nix-profile' stays as a fallback."
-  (dolist (profile (delq nil (list (expand-file-name "~/.nix-profile")
-                                   (+liberime-home-path))))
-    (+liberime-prepend-env-path "CPATH" (expand-file-name "include" profile))
-    (+liberime-prepend-env-path "LIBRARY_PATH" (expand-file-name "lib" profile))
-    (+liberime-prepend-env-path "PKG_CONFIG_PATH"
-                                (expand-file-name "lib/pkgconfig" profile))))
-
-(+liberime-setup-build-env)
-#+end_src
-
 *** The =init-emacs-ime.el= section for ~liberime~
 
-liberime 是 librime 的 Emacs 绑定，~:pre-build~ 直接 ~make~，编译环境由上一小节摆好。数据目录：
-共享目录与用户目录都指向 ~~/Library/Rime/~（只指向，不写内容）；2026-11-27 macOS-only 简化后
-不再有 Linux 的 XDG data 回落，~xdg~ 也随之不再 require。
+liberime 是 librime 的 Emacs 绑定，~:pre-build~ 直接 ~make~，编译环境由本模块开头摆好。因为
+straight.el 在 ~use-package-keywords~ 里把 ~:straight~ 排在 ~:if~ 之前，所以必须在外层用
+~(if +liberime-available ...)~ 包住整个 ~use-package~：缺少 librime 且无已编译模块时只发一条
+~message~ 跳过构建，避免打断 ~init.el~。数据目录：共享目录与用户目录都指向 ~~/Library/Rime/~
+（只指向，不写内容）；2026-11-27 macOS-only 简化后不再有 Linux 的 XDG data 回落，~xdg~ 也随之
+不再 require。
 
 + 包名（GitHub emacs-rime/liberime）：~liberime~
 + Git 仓库：
   - GitHub：<https://github.com/emacs-rime/liberime>
 
 #+begin_src emacs-lisp :tangle core/init-emacs-ime.el :mkdirp yes
-(use-package liberime
-  :straight (liberime :type git :host github :repo "emacs-rime/liberime"
-                      :pre-build ("make"))
-  :require-incrementally (t)
-  :init
-  (setq liberime-shared-data-dir (expand-file-name "~/Library/Rime/")
-        liberime-user-data-dir liberime-shared-data-dir))
+(if +liberime-available
+    (use-package liberime
+      :straight (liberime :type git :host github :repo "emacs-rime/liberime"
+                          :pre-build ("make"))
+      :require-incrementally (t)
+      :init
+      (setq liberime-shared-data-dir (expand-file-name "~/Library/Rime/")
+            liberime-user-data-dir liberime-shared-data-dir))
+  (message "init-emacs-ime: librime not found; skipping liberime, liberime-regexp, and rimel"))
 #+end_src
 
 *** The =init-emacs-ime.el= section for ~liberime-regexp~
 
 liberime-regexp 在 librime-lua 之上提供正则候选；2026-10 重构（c106a01）后是纯 Elisp，
-不再需要 librime 的私有头，两个 hook 同样挂在 ~liberime-after-start~ 上。
+不再需要 librime 的私有头，两个 hook 同样挂在 ~liberime-after-start~ 上。由于其
+~Package-Requires~ 声明了 ~liberime~，外层同样用 ~+liberime-available~ 守卫，避免缺失 librime
+时被 straight 传递拉起。
 
 + 包名（GitHub roife/liberime-regexp）：~liberime-regexp~
 + Git 仓库：
   - GitHub：<https://github.com/roife/liberime-regexp>
 
 #+begin_src emacs-lisp :tangle core/init-emacs-ime.el :mkdirp yes
-(use-package liberime-regexp
-  :straight (:host github :repo "roife/liberime-regexp")
-  :require-incrementally (liberime t)
-  :hook ((liberime-after-start . liberime-regexp-enable)
-         (liberime-after-start . liberime-regexp-segment-mode))
-  :config
-  (setq liberime-regexp-candidate-limit 40))
+(when +liberime-available
+  (use-package liberime-regexp
+    :straight (:host github :repo "roife/liberime-regexp")
+    :require-incrementally (liberime t)
+    :hook ((liberime-after-start . liberime-regexp-enable)
+           (liberime-after-start . liberime-regexp-segment-mode))
+    :config
+    (setq liberime-regexp-candidate-limit 40)))
 #+end_src
 
 *** The =init-emacs-ime.el= section for ~rimel~
@@ -2509,7 +2405,9 @@ liberime-regexp 在 librime-lua 之上提供正则候选；2026-10 重构（c106
 rimel 是 Rime 的 input-method 前端：图形帧用 posframe 横排候选，终端帧改用 minibuffer prompt；
 inline preedit 与一组 disable predicate 让它在代码与公式环境里自动退到英文。注意
 ~default-input-method~ 在这里设为 ~"rimel"~——所有权从 core 的编码小节移交到此。小节末尾的
-~register-input-method~ 把 rimel 登记成输入法，~toggle-input-method~ 从此有法可切。
+~register-input-method~ 把 rimel 登记成输入法，~toggle-input-method~ 从此有法可切。整段同样守在
+~+liberime-available~ 下，确保无 librime 时不会传递安装 ~liberime~，也不会在空闲加载时弹出
+~*liberime load*~ 窗口。
 
 TTY 为什么不用 posframe（2026-11-25 复核）：posframe 1.5.4 在 Emacs 31 的 ~tty-child-frames~
 上确实能画候选框，位置也对，但它是盖在缓冲区文字上的 child frame，重绘时的闪烁/叠字只能靠肉眼
@@ -2525,51 +2423,52 @@ Squirrel 输入法本体（PID 966）持有，而 GUI Emacs 即使单实例也�
 无关，因此不为此改配置。使用约束仍是：同一时刻只让一个 Emacs 实例初始化 Rime；在终端里用
 ~emacsclient -t~ 接入同一实例，而不是另起一个独立 TUI 进程。
 
-+ 包名（GitHub emacs-rime/rimel）：~rimel~
++ 包名（MELPA）：~rimel~
 + Git 仓库：
   - GitHub：<https://github.com/emacs-rime/rimel>
 
 #+begin_src emacs-lisp :tangle core/init-emacs-ime.el :mkdirp yes
-(use-package rimel
-  :straight (rimel :type git :host github :repo "emacs-rime/rimel")
-  :require-incrementally (liberime liberime-regexp t)
-  :custom-face
-  (rimel-candidate-label-face ((t (:inherit font-lock-comment-face :height 0.85))))
-  (rimel-page-indicator-face ((t (:inherit font-lock-comment-face :height 0.85))))
-  (rimel-highlight-face ((t (:inherit hl-line))))
-  :init
-  (setq default-input-method "rimel"
-        rimel-show-candidate 'posframe
-        rimel-inline-preedit t
-        rimel-candidate-show-preedit nil
-        rimel-posframe-style 'horizontal
-        rimel-posframe-properties nil
-        rimel-candidate-label-format "%d "
-        rimel-page-indicator-format "%d%s"
-        rimel-disable-predicates '(rimel-predicate-prog-in-code-p
-                                   rimel-predicate-after-alphabet-char-p
-                                   rimel-predicate-current-uppercase-letter-p
-                                   rimel-predicate-org-in-src-block-p
-                                   rimel-predicate-org-latex-mode-p
-                                   rimel-predicate-tex-math-or-command-p))
-  :config
-  ;; TTY: candidates in the echo area; posframe would draw a tty child
-  ;; frame over buffer text and can flicker on redraw (TUI analysis P3-4).
-  ;; `rimel-show-candidate' is a global defcustom read at show time, so
-  ;; bind it per selected frame instead of fixing it once at init: a
-  ;; daemon would otherwise decide from its own startup frame.
-  (defun +rimel-show-candidate-for-frame (fn &rest args)
-    "Call FN with `rimel-show-candidate' fitted to the selected frame."
-    (let ((rimel-show-candidate
-           (if (display-graphic-p)
-               rimel-show-candidate
-             'prompt)))
-      (apply fn args)))
-  (dolist (target '(rimel--show-candidates rimel--hide-candidates))
-    (unless (advice-member-p #'+rimel-show-candidate-for-frame target)
-      (advice-add target :around #'+rimel-show-candidate-for-frame))))
+(when +liberime-available
+  (use-package rimel
+    :straight t
+    :require-incrementally (liberime liberime-regexp t)
+    :custom-face
+    (rimel-candidate-label-face ((t (:inherit font-lock-comment-face :height 0.85))))
+    (rimel-page-indicator-face ((t (:inherit font-lock-comment-face :height 0.85))))
+    (rimel-highlight-face ((t (:inherit hl-line))))
+    :init
+    (setq default-input-method "rimel"
+          rimel-show-candidate 'posframe
+          rimel-inline-preedit t
+          rimel-candidate-show-preedit nil
+          rimel-posframe-style 'horizontal
+          rimel-posframe-properties nil
+          rimel-candidate-label-format "%d "
+          rimel-page-indicator-format "%d%s"
+          rimel-disable-predicates '(rimel-predicate-prog-in-code-p
+                                     rimel-predicate-after-alphabet-char-p
+                                     rimel-predicate-current-uppercase-letter-p
+                                     rimel-predicate-org-in-src-block-p
+                                     rimel-predicate-org-latex-mode-p
+                                     rimel-predicate-tex-math-or-command-p))
+    :config
+    ;; TTY: candidates in the echo area; posframe would draw a tty child
+    ;; frame over buffer text and can flicker on redraw (TUI analysis P3-4).
+    ;; `rimel-show-candidate' is a global defcustom read at show time, so
+    ;; bind it per selected frame instead of fixing it once at init: a
+    ;; daemon would otherwise decide from its own startup frame.
+    (defun +rimel-show-candidate-for-frame (fn &rest args)
+      "Call FN with `rimel-show-candidate' fitted to the selected frame."
+      (let ((rimel-show-candidate
+             (if (display-graphic-p)
+                 rimel-show-candidate
+               'prompt)))
+        (apply fn args)))
+    (dolist (target '(rimel--show-candidates rimel--hide-candidates))
+      (unless (advice-member-p #'+rimel-show-candidate-for-frame target)
+        (advice-add target :around #'+rimel-show-candidate-for-frame))))
 
-(register-input-method "rimel" "Chinese" #'rimel-activate "中" "Rimel")
+  (register-input-method "rimel" "Chinese" #'rimel-activate "中" "Rimel"))
 #+end_src
 
 *** The =init-emacs-ime.el= section to provide the feature
@@ -2582,26 +2481,26 @@ Squirrel 输入法本体（PID 966）持有，而 GUI Emacs 即使单实例也�
 
 ** The =init-emacs-theme.el= module
 
-这一节的职责只有一条：让 Emacs 恒用亮色主题 ~modus-operandi~（本机 fork 的 modus-themes，GUI 与 TUI
+这一节的职责只有一条：让 Emacs 恒用亮色主题 ~modus-operandi~（~Dragonshock/modus-themes~ fork，GUI 与 TUI
 都是，2026-11-27 决定固定亮色，不再跟随系统明暗）。它排在 ~init-emacs-ui~（会读主题状态）之前，因为下面那句 ~+load-theme~ 挂在
 ~tty-setup-hook~ 上、并且是立即调用的。
 
 *** The =init-emacs-theme.el= section for ~modus-themes~
 
-本机 fork 了上游 modus-themes：GitHub 为 =Dragonshock/modus-themes=，本地克隆在
-=~/repo/local/modus-themes=；=origin= 指向 fork，=upstream= 指回 =protesilaos/modus-themes=，便于定期
-同步。配置直接用本地克隆（~:load-path~），改源码重启即生效；modus 不再由 straight 管理。
+直接通过 straight 从 GitHub fork =Dragonshock/modus-themes= 拉取（上游为 =protesilaos/modus-themes=），
+避免硬编码本机 ~:load-path~ 路径，确保新 macOS 冷启动可直接加载；~modus-themes~ 的 autoload 会自动把
+=straight/build/modus-themes= 挂进 ~custom-theme-load-path~。
 
-+ 包名：~modus-themes~
++ 包名（GitHub Dragonshock/modus-themes）：~modus-themes~
 + Git 仓库：
   - Fork：<https://github.com/Dragonshock/modus-themes>
   - 上游：<https://github.com/protesilaos/modus-themes>
 
 #+begin_src emacs-lisp :tangle core/init-emacs-theme.el :mkdirp yes
 ;;; -*- lexical-binding: t -*-
-;; [modus-themes] Local fork of protesilaos/modus-themes with local tweaks.
+;; [modus-themes] Fork of protesilaos/modus-themes with personal tweaks.
 (use-package modus-themes
-  :load-path "/Users/dragon/repo/local/modus-themes"
+  :straight (:host github :repo "Dragonshock/modus-themes")
   :demand t)
 #+end_src
 
@@ -2628,48 +2527,6 @@ Squirrel 输入法本体（PID 966）持有，而 GUI Emacs 即使单实例也�
 (setq modus-themes-bold-constructs t)
 ;; (setq modus-themes-mixed-fonts t)
 ;; (setq modus-themes-variable-pitch-ui t)
-#+end_src
-
-*** The =init-emacs-theme.el= section for ~ashen~（保留供研究）
-
-~ashen~ 是 LuciusChen 的低饱和度个人主题（day/night 两个变体），保留在配置里供对照研究；默认主题
-仍是上面的 modus fork。声明让 =straight/build/ashen= 挂上 ~custom-theme-load-path~，所以
-~consult-theme~ 能列出 ~ashen-day~ 与 ~ashen-night~。
-
-夜间与日间调色板的中性 key 仍按 2026-11-27 的量化覆盖处理（避免 256 色终端把近白/深灰近似成错误色相）；
-研究原始配色时可临时删掉这两段 ~setq~ 再 tangle。
-
-+ 包名（GitHub LuciusChen/ashen）：~ashen~
-+ Git 仓库：
-  - GitHub：<https://github.com/LuciusChen/ashen>
-
-#+begin_src emacs-lisp :tangle core/init-emacs-theme.el :mkdirp yes
-;; [ashen] Kept for study; the default theme is the Modus fork above.
-(use-package ashen
-  :straight (:host github :repo "LuciusChen/ashen")
-  :demand t)
-
-;; Quantize the three neutral keys onto exact xterm palette entries
-;; (235/236/237).  In a 256-colour terminal #222328 and #2e323a are
-;; approximated to the blue/teal indexes 17/23, which is why blocks and
-;; the tab bar looked wrong; GUI and TUI now render the same values.
-;; REVERT: delete this form and tangle; the theme's own palette returns.
-(setq ashen-night-palette-overrides
-      '((current-line   . "#262626")
-        (alt-background . "#303030")
-        (selection      . "#3a3a3a")))
-
-;; Quantize the day neutral keys onto the 232-255 grayscale ramp.  Warm
-;; near-whites (#fffaf4 etc.) approximate to ANSI 15/7, which Ghostty's
-;; Gruvbox theme remaps to cream/tan -- the TUI showed yellow blocks.
-;; Grayscale entries render identically on GUI and TUI.
-;; REVERT: delete this form and tangle; the theme's own palette returns.
-(setq ashen-day-palette-overrides
-      '((background     . "#eeeeee")   ; 255
-        (current-line   . "#e4e4e4")   ; 254
-        (alt-background . "#dadada")   ; 253
-        (selection      . "#d0d0d0")   ; 252
-        (region         . "#c6c6c6"))) ; 251
 #+end_src
 
 *** The =init-emacs-theme.el= section for ~+theme~
@@ -2738,21 +2595,20 @@ Squirrel 输入法本体（PID 966）持有，而 GUI Emacs 即使单实例也�
 ** The =init-emacs-ui.el= module
 
 帧与显示层的开关都在这里：重绘与光标、行号、fringe 位图、像素级尺寸、minibuffer 的显示细节、字体与
-fallback、鼠标滚动、window-divider、连字、滚动进度条。终端图形（~kitty-graphics~）随 2026-11-25
+fallback、鼠标滚动、window-divider、连字。终端图形（~kitty-graphics~）随 2026-11-25
 的 stock-TUI 收窄整节删除，理由见 ~init-emacs-core~ 的「Removed: kkp」移除记录。它们彼此独立，所以下面按原代码里
 ~;; [feature]~ 注释的顺序一节一件；唯一有内部先后的是字体那一节——它要在第一个帧建好之后才成
 立。颜色不归这里管：主题在 ~init-emacs-theme~，本节只管骨架。
 
 *** The =init-emacs-ui.el= section for startup and the cursor
 
-四条都是「少做点活」的开关，互相独立。~redisplay-skip-fontification-on-input~ 在有输入待处理时跳过
+三条都是「少做点活」的开关，互相独立。~redisplay-skip-fontification-on-input~ 在有输入待处理时跳过
 fontification（docstring 说它类似 ~fast-but-imprecise-scrolling~，但只在 Emacs 跟不上输入节奏时才
-起作用）；~highlight-nonselected-windows~ 关掉非选中窗口里的 region 高亮，
-~cursor-in-non-selected-windows~ 让非选中窗口不画光标，回显的工作量随窗口数下降；
+起作用）；~cursor-in-non-selected-windows~ 让非选中窗口不画光标，回显的工作量随窗口数下降；
 ~inhibit-compacting-font-caches~ 不让 GC 压缩字体缓存——压缩之后特殊字符的字体要重新打开，重绘会
 卡，代价是内存占用变大。
 
-~blink-cursor-mode~ 关掉光标闪烁。这一条纯属偏好，与上面四条无关，只是恰好落在同一片区域里（它在
+~blink-cursor-mode~ 关掉光标闪烁。这一条纯属偏好，与上面三条无关，只是恰好落在同一片区域里（它在
 下一个分组 ~[Cursor]~ 下）。
 
 #+begin_src emacs-lisp :tangle core/init-emacs-ui.el :mkdirp yes
@@ -2764,7 +2620,6 @@ fontification（docstring 说它类似 ~fast-but-imprecise-scrolling~，但只�
  redisplay-skip-fontification-on-input t
 
  ;; [Selected-window]
- highlight-nonselected-windows nil
  cursor-in-non-selected-windows nil
 
  ;; Font compacting can be terribly expensive, but may increase memory use
@@ -2809,9 +2664,8 @@ elfeed、mu4e 与 ghostel 的十几个 mode：都是流式内容，行号没有�
 
 *** The =init-emacs-ui.el= section for fringe and continuation indicators
 
-~indicate-buffer-boundaries~ 决定 fringe 里画不画「上面还有内容 / 已经到最后一行」的箭头，
-~indicate-empty-lines~ 决定 eob 之后的空行有没有标记。这里把前者关掉、后者打开：箭头在每个窗口边
-缘都会出现，噪声大于信息；eob 空行标记只在真的到最后一行时出现。
+~indicate-empty-lines~ 决定 eob 之后的空行有没有标记，这里显式打开：eob 空行标记只在真的到最后一行
+时出现；~indicate-buffer-boundaries~ 保持默认 ~nil~，不在窗口边缘画多余箭头。
 
 四张 fringe 位图被重定义。按 ~fringe-indicator-alist~ 的分工，~left-arrow~/~right-arrow~ 是「超长
 行被截断」的直箭头，~left-curly-arrow~/~right-curly-arrow~ 是「长行折行」的弯箭头；这里把弯箭头换
@@ -2819,9 +2673,8 @@ elfeed、mu4e 与 ghostel 的十几个 mode：都是流式内容，行号没有�
 改动时注意每行正好 8 位。
 
 #+begin_src emacs-lisp :tangle core/init-emacs-ui.el :mkdirp yes
-;; [Fringes] Reduce the clutter in the fringes, but indicate eob lines
-(setq indicate-buffer-boundaries nil
-      indicate-empty-lines t)
+;; [Fringes] Indicate eob lines (`indicate-buffer-boundaries' defaults to nil)
+(setq indicate-empty-lines t)
 
 ;; Better fringe symbol
 (let ((dots [#b00110000
@@ -2922,9 +2775,10 @@ docstring 明说只有在 ~enable-recursive-minibuffers~ 非 nil 时才有用，
 *** The =init-emacs-ui.el= section for fonts and CJK fallback
 
 两个 ~defconst~ 是字体名的唯一出处：正文 PragmataPro，Org 用带连字的 PragmataPro Liga。但 Emacs 的
-字体不是一个字体名而是一个 fontset，所以真正的工作在 ~+setup-fonts~ 里：Latin 设给 ~default~，
-CJK 的落霞文楷（LXGW WenKai）按 charset 挂成 fallback，符号与 emoji 用 ~prepend~ 加在最前面，否则
-默认 fallback 会先命中它们。
+字体不是一个字体名而是一个 fontset，所以真正的工作在 ~+setup-fonts~ 里：Latin 按
+~PragmataPro 14~ → ~SF Mono 14~ → ~Menlo 14~ 顺序用 ~find-font~ 找到首个已安装字体再设给 ~default~，
+CJK 的落霞文楷（LXGW WenKai）先经 ~find-font~ 确认存在再按 charset 挂成 fallback，符号与 emoji 用
+~prepend~ 加在最前面，否则默认 fallback 会先命中它们。
 
 两个约束写在代码结构里。其一，~+setup-fonts~ 挂在 ~server-after-make-frame-hook~ 上、每建一个帧都
 跑，而 ~prepend~ 是叠加的，重复跑会让同一批 fallback 层层堆叠，所以符号与 emoji 那一段被
@@ -2934,8 +2788,8 @@ charset 会把 Latin 字体一起顶掉，所以没有那样做。
 
 另外两个小件服务于混排：~+set-face-family-like-default~ 把 ~fixed-pitch~、~fixed-pitch-serif~、
 ~variable-pitch~ 的 family 对齐到 ~default~ 但不动字号与字重，于是等宽与比例字体在同一 buffer 里混
-排时不会出现字号跳变；~+org-set-buffer-font~ 用 ~buffer-face-set~ 只给当前 Org buffer 换字体，不改
-全局。
+排时不会出现字号跳变；~+org-set-buffer-font~ 先确认图形帧且系统装有 ~PragmataPro Liga~，再用
+~buffer-face-set~ 只给当前 Org buffer 换字体，不改全局，也不会在未装该字体的新机器或 TUI 下报错。
 
 #+begin_src emacs-lisp :tangle core/init-emacs-ui.el :mkdirp yes
 ;; CJK uses LXGW WenKai. It is proportional, so it is not the same width as PragmataPro.
@@ -2955,23 +2809,29 @@ charset 会把 Latin 字体一起顶掉，所以没有那样做。
 
 (add-hook! org-mode-hook
   (defun +org-set-buffer-font ()
-    "Set this Org buffer's face to `+org-font'."
-    (let ((face 'org-mode-font-face))
-      (unless (facep face)
-        (make-face face))
-      (set-face-attribute face nil :font +org-font)
-      (buffer-face-set face))))
+    "Set this Org buffer's face to `+org-font' when available."
+    (when (and (display-graphic-p)
+               (find-font (font-spec :family "PragmataPro Liga")))
+      (let ((face 'org-mode-font-face))
+        (unless (facep face)
+          (make-face face))
+        (set-face-attribute face nil :font +org-font)
+        (buffer-face-set face)))))
 
 (add-hook! server-after-make-frame-hook :unless-daemonp-call-immediately
   (defun +setup-fonts ()
-    "Setup fonts."
+    "Setup fonts, falling back cleanly when preferred fonts are not installed."
     (when (display-graphic-p)
-      (set-face-attribute 'default nil :font +default-font :weight 'normal)
+      (when-let* ((font (seq-find (lambda (name)
+                                    (find-font (font-spec :name name)))
+                                  (list +default-font "SF Mono 14" "Menlo 14"))))
+        (set-face-attribute 'default nil :font font :weight 'normal))
       (dolist (face '(fixed-pitch fixed-pitch-serif variable-pitch))
         (+set-face-family-like-default face))
 
-      (dolist (charset '(han kana hangul cjk-misc bopomofo))
-        (set-fontset-font t charset (font-spec :family "LXGW WenKai")))
+      (when (find-font (font-spec :family "LXGW WenKai"))
+        (dolist (charset '(han kana hangul cjk-misc bopomofo))
+          (set-fontset-font t charset (font-spec :family "LXGW WenKai"))))
 
       ;; Symbol and emoji entries are prepended. Repeating that on every
       ;; frame would stack the same fallbacks.
@@ -3096,38 +2956,6 @@ MonoLisaCode，实际字体是 PragmataPro Liga，表没动）。Org 必须排�
                             "~~~" "~~~~")))
 #+end_src
 
-*** The =init-emacs-ui.el= section for ~scrollview~
-
-~scrollview~ 在 fringe 或 window margin 里画竖向滚动条与「文档标志」——搜索命中、诊断、冲突、书签、
-拼写错误都能标出位置。文件头说它用 overlay 与 display spec 实现、不用 child frame，所以终端里也能
-用：graphic 帧走 fringe 位图，非 graphic 帧退回 margin 的字符标记。
-
-默认不启用（2026-11-28）：右侧整列 signs 太杂，拇指与标记都关掉，但声明与调参原样保留，
-日后想用时把下面 :hook 那行取消注释再 tangle 即可。刷新延迟/更新间隔保持上游默认（0.03 秒 / 0，
-区域 ~fringe~，启动时打开全部标志组）。曾试过 0.1/0.01 的「等一等、合并一下」节流，但 pty 抓包证明
-慢滚输出逐字节相同、快滚反而多 1.2% 输出、默认路径快约 6%，故删除调参（2026-11-26，见 dev-docs/notes/045）。
-
-唯一例外是 ~scrollview-fallback-to-margin~ 设为 ~nil~（2026-11-27）：上游默认会让非图形帧退回
-window margin 画字符滚动条，但 TTY 无 GUI 双缓冲，margin indicator 每次 scroll/idle 重画都触发整窗
-重绘，是 TUI 持续闪烁的最大头，且 margin 占一列挤占 telega 等双栏布局。设 nil 后 TTY 不画任何
-scrollview indicator（fringe 在终端不可用），GUI 的 fringe 滚动条不受影响。
-
-+ 包名（GitHub roife/scrollview.el）：~scrollview~
-+ Git 仓库：
-  - GitHub：<https://github.com/roife/scrollview.el>
-
-#+begin_src emacs-lisp :tangle core/init-emacs-ui.el :mkdirp yes
-;; [scrollview] Show scroll progress in the fringe
-(use-package scrollview
-  :straight (:type git :host github :repo "roife/scrollview.el" :branch "main")
-  ;; Disabled 2026-11-28: keep the declaration, re-enable by uncommenting.
-  ;; :hook ((after-init . global-scrollview-mode))
-  :config
-  ;; TTY: no margin scrollbar (margin redraws flicker on terminals and steal a
-  ;; column from two-column UIs like telega).  GUI fringe unaffected.
-  (setq scrollview-fallback-to-margin nil))
-#+end_src
-
 *** The =init-emacs-ui.el= section for ~frame-title-format~
 
 ~frame-title-format~ 决定窗口管理器标题栏显示什么，值是一个 mode-line 风格的模板。这里用
@@ -3151,7 +2979,7 @@ scrollview indicator（fringe 在终端不可用），GUI 的 fringe 滚动条�
 
 平台层现在只管 macOS 快捷键（2026-11-27 起）。外观跟随已随「固定主题」的决定删除：Linux 的 XDG
 Settings portal（~color-scheme~）整节移除，macOS 的 ~AppleInterfaceStyle~ 轮询定时器也移除，主题
-恒为 ~modus-operandi~（本机 fork），见 ~init-emacs-theme~。~s-~ 快捷键跟着平台走，因为它只对 macOS 有意义。
+恒为 ~modus-operandi~（~Dragonshock/modus-themes~ fork），见 ~init-emacs-theme~。~s-~ 快捷键跟着平台走，因为它只对 macOS 有意义。
 
 *** The =init-emacs-platform.el= section for macOS
 
@@ -3196,16 +3024,15 @@ macOS 分支只剩快捷键。~mac-command-modifier~ / ~mac-option-modifier~ 那
 
 高亮类 minor mode 的问题不是装哪一个，而是同时开几个：~rainbow-delimiters~ 按深度给括号上色，
 ~hl-line~ 给当前行底色，~hl-todo~ 给注释里的关键字上色，~symbol-overlay~ 给同一符号上色，再加就开
-始互相遮盖。所以这一节里「不装什么」和「装什么」一样重要，两个被注释掉的包各自成节，理由留在代码注
-释里。另有一条跨模块约定：这里新增的全局高亮 mode 要同步进 ~init-emacs-core~ 的 ~so-long-minor-modes~ 名
-单，否则碰到压缩成一行的 JS 文件会被高亮拖死。
+始互相遮盖，因此只保留这几个互不重叠的高亮。另有一条跨模块约定：这里新增的全局高亮 mode 要同步进
+~init-emacs-core~ 的 ~so-long-minor-modes~ 名单，否则碰到压缩成一行的 JS 文件会被高亮拖死。
 
 *** The =init-emacs-highlight.el= section for ~hl-line~
 
 ~hl-line~ 是内置的「高亮当前行」：~hl-line-mode~ 是 buffer-local，~global-hl-line-mode~ 把所有
 buffer 都打开。它默认高亮整行，~hl-line-sticky-flag~ 决定是否在所有窗口里都亮。
 
-这里把 ~hl-line-range-function~ 改成「从行尾到下一行行首」——只盖住那个换行符。配合 ashen 给
+这里把 ~hl-line-range-function~ 改成「从行尾到下一行行首」——只盖住那个换行符。配合主题给
 ~hl-line~ 的 ~:extend t~，底色只出现在行尾之后的空白区，正文自己的 face（whitespace、flymake、
 symbol-overlay 之类）不会被盖掉。同一处的 ~hl-line-sticky-flag nil~ 其实是照抄来的：docstring 明说
 它在 global 模式下无效，global 模式看的是 ~global-hl-line-sticky-flag~。
@@ -3232,8 +3059,8 @@ symbol-overlay 之类）不会被盖掉。同一处的 ~hl-line-sticky-flag nil~
 ~show-paren-mode~ 是内置的括号配对高亮：空闲 ~show-paren-delay~ 秒后把配对的括号（或整个表达式，
 取决于 ~show-paren-style~）高亮成 ~show-paren-match~。
 
-本配置在 ~after-init~ 全局打开，三个开关各有分工。~show-paren-when-point-inside-paren~ 关掉，避免
-光标停在括号内侧时莫名高亮外层；~show-paren-when-point-in-periphery~ 打开，光标在行首、行尾或那附近
+本配置在 ~after-init~ 全局打开，两组开关各有分工（~show-paren-when-point-inside-paren~ 保持默认
+~nil~）。~show-paren-when-point-in-periphery~ 打开，光标在行首、行尾或那附近
 的空白处也算数（写 Lisp 时最常出现的位置）；~show-paren-context-when-offscreen~ 与
 ~blink-matching-paren-highlight-offscreen~ 一起，让配对括号滚出屏幕时在 echo area 里显示它所在的那一
 行——长函数里这是唯一能看到配对处上下文的方式。~show-paren-match~ 被改成 SpringGreen3 加下划线与粗
@@ -3249,8 +3076,7 @@ symbol-overlay 之类）不会被盖掉。同一处的 ~hl-line-sticky-flag nil~
   :custom-face (show-paren-match ((t (:foreground "SpringGreen3" :underline t :weight bold))))
   :hook (after-init . show-paren-mode)
   :config
-  (setq show-paren-when-point-inside-paren nil
-        show-paren-when-point-in-periphery t
+  (setq show-paren-when-point-in-periphery t
         show-paren-context-when-offscreen t
         blink-matching-paren-highlight-offscreen t)
   (setopt show-paren-delay 0.2))
@@ -3303,7 +3129,7 @@ README 说它按嵌套深度给括号、方括号、花括号上色，每一层�
 一层；作者强调性能做过专门优化，在 Clojure、Emacs Lisp 这类括号密集的语言里开着也不掉速。
 
 本配置挂 ~prog-mode~ / ~conf-mode~ / ~yaml-ts-mode~，并把 ~rainbow-delimiters-max-face-count~ 压到 5：
-ashen 定义了 1 到 9 层颜色，压到 5 意味着第 6 层之后回到第 1 层循环。代码里没写理由，效果是同一屏里
+主题通常定义了 1 到 9 层颜色，压到 5 意味着第 6 层之后回到第 1 层循环。代码里没写理由，效果是同一屏里
 出现的颜色种类更少。
 
 + 包名（MELPA）：~rainbow-delimiters~
@@ -3317,33 +3143,6 @@ ashen 定义了 1 到 9 层颜色，压到 5 意味着第 6 层之后回到第 1
   :hook ((prog-mode conf-mode yaml-ts-mode) . rainbow-delimiters-mode)
   :config
   (setq rainbow-delimiters-max-face-count 5))
-#+end_src
-
-*** The =init-emacs-highlight.el= section for ~highlight-parentheses~ (rejected)
-
-~highlight-parentheses~ 突出光标所在的那层外围括号，思路与 ~rainbow-delimiters~ 重叠：一个按深度上
-色，一个给当前层加下划线。两者同时开时最外层括号会同时被上色又被加下划线，噪声大于信息，所以这段整
-段被注释掉，理由写在紧邻的两行注释里。
-
-保留而不是删掉，是因为否决的理由本身是这条配置决定的一部分：想恢复的人先读到代价。块里的代码逐字未
-动，取消注释即可生效（其中 ~minibuffer-setup~ 那一条是它的附带用法，这里同样没开）。
-
-+ 包名（Sourcehut）：~highlight-parentheses~
-+ Git 仓库：
-  - Sourcehut：<https://git.sr.ht/~tsdh/highlight-parentheses.el>
-
-#+begin_src emacs-lisp :tangle core/init-emacs-highlight.el :mkdirp yes
-;; [highlight-parentheses] Highlight surrounding parentheses
-;; Disabled: the underlined outer parens are too noisy next to
-;; `rainbow-delimiters', which already colors every depth.
-;; (use-package highlight-parentheses
-;;   :straight t
-;;   :hook ((minibuffer-setup . highlight-parentheses-minibuffer-setup)
-;;          (prog-mode . highlight-parentheses-mode))
-;;   :config
-;;   (setq highlight-parentheses-colors '("green3" "firebrick1" "orange1")
-;;         highlight-parentheses-attributes '((:underline t) (:underline t) (:underline t))
-;;         highlight-parentheses-delay 0.25))
 #+end_src
 
 *** The =init-emacs-highlight.el= section for ~rainbow-mode~
@@ -3407,29 +3206,6 @@ buffer（~BUG~ / ~DEFECT~ / ~ISSUE~ 跟 error，~WORKAROUND~ / ~HACK~ / ~TRICK~ 
     (defun +hl-update-keyword-faces (&rest _)
       (+hl-todo-add-keywords '("BUG" "DEFECT" "ISSUE") (face-foreground 'error nil t))
       (+hl-todo-add-keywords '("WORKAROUND" "HACK" "TRICK") (face-foreground 'warning nil t)))))
-#+end_src
-
-*** The =init-emacs-highlight.el= section for ~goggles~ (rejected)
-
-~goggles~ 在 undo、yank、kill、delete、transpose 这类「文本突然变了」的操作之后，给改动区一个短暂的
-脉动高亮，让人眼能追上变化。
-
-本配置没装它：普通打字不触发，只有那几类命令才闪一下，日常几乎看不到效果——注释里写的就是这个理由。
-代码逐字保留，恢复只需取消注释。
-
-+ 包名（MELPA）：~goggles~
-+ Git 仓库：
-  - GitHub：<https://github.com/minad/goggles>
-
-#+begin_src emacs-lisp :tangle core/init-emacs-highlight.el :mkdirp yes
-;; [goggles] Highlight modified region
-;; Disabled: it only pulses undo/yank/kill/delete/transpose, so plain
-;; typing never triggers it.
-;; (use-package goggles
-;;   :straight t
-;;   :hook ((prog-mode text-mode) . goggles-mode)
-;;   :config
-;;   (setq-default goggles-pulse nil))
 #+end_src
 
 *** The =init-emacs-highlight.el= section for ~pulse~
@@ -3535,41 +3311,6 @@ README 说它用 overlay 高亮同一符号的所有出现（而不是 ~highligh
   (setq symbol-overlay-temp-highlight-on-region t))
 #+end_src
 
-*** The =init-emacs-highlight.el= section for ~hilit-chg~
-
-~hilit-chg~ 是内置的 Highlight Changes：~highlight-changes-mode~ 把「本 buffer 里的改动」用 text
-property 记下来，~highlight-changes-visible-mode~ 决定要不要把它们显示成 face。两个变量是分开的，所
-以可以「记录但不显示」。
-
-本配置要的正是这个状态：~+highlight-changes-auto~ 只在文件 buffer 上生效，进入 ~prog-mode~ /
-~conf-mode~ / ~text-mode~ 时打开记录、关掉显示，再挂两个 buffer-local 保存钩子——保存前关掉模式
-（把这一轮的记录清掉），保存后重新打开。合起来的效果是「每次保存都重新开始记」，屏上永远看不到颜
-色。想看的时候手动 ~M-x highlight-changes-visible-mode~。顺带一提，~scrollview~ 的
-~highlight-changes~ 标志组要求 mode 与 visible mode 同时开着（源码里
-~scrollview--highlight-changes-active-p~ 两个都检查），所以在当前设置下那组标志不会亮；
-且 scrollview 自 2026-11-28 起默认不启用，整列 signs 都不画。
-
-+ 包名（Emacs 内置）：~hilit-chg~
-+ Git 仓库：
-  - GitHub：<https://github.com/emacs-mirror/emacs>（源码随 Emacs 自带）
-
-#+begin_src emacs-lisp :tangle core/init-emacs-highlight.el :mkdirp yes
-;; [highlight]
-(use-package hilit-chg
-  :preface
-  (defun +highlight-changes-mode-turn-on ()
-    (highlight-changes-mode 1)
-    (highlight-changes-visible-mode -1))
-  (defun +highlight-changes-mode-turn-off ()
-    (and highlight-changes-mode (highlight-changes-mode -1)))
-  (defun +highlight-changes-auto ()
-    (when (buffer-file-name)
-      (+highlight-changes-mode-turn-on)
-      (add-hook! after-save-hook :local #'+highlight-changes-mode-turn-on)
-      (add-hook! before-save-hook :local #'+highlight-changes-mode-turn-off)))
-  :hook ((prog-mode conf-mode text-mode) . +highlight-changes-auto))
-#+end_src
-
 *** The =init-emacs-highlight.el= section to provide the feature
 
 ~provide~ 把 ~init-emacs-highlight~ 登记成 feature，这个模块的加载到此结束。
@@ -3593,7 +3334,7 @@ property 记下来，~highlight-changes-visible-mode~ 决定要不要把它们�
 TRAMP 指示（~mode-line-remote~ 的 ~-~，不用远程文件时就是一条横线）；帧标识
 （~mode-line-frame-identification~，单帧下永远为空）；滚动状态（~All~/~Top~/~Bot~，与百分比重复表达
 位置）；项目名（~project-mode-line~，多数时候能从 buffer 名推断）；所有 minor mode 的 lighter
-（~zoom~ 的 ~Z~、~envrc~、~which-key~ 的 ~WK~、~scrollview~ 的 ~sv~、~beginend~ 的 ~be~——全是常开常量的字
+（~zoom~ 的 ~Z~、~envrc~、~which-key~ 的 ~WK~、~beginend~ 的 ~be~——全是常开常量的字
 符，占了括号里大半空间）；以及电池显示（整块删除，见下文）。
 
 代价要说清楚：不再使用 ~mode-line-modes~ 意味着也丢掉了 ~mode-line-process~（~eglot~／编译进度一类
@@ -3637,13 +3378,11 @@ TRAMP 指示（~mode-line-remote~ 的 ~-~，不用远程文件时就是一条横
 
 *** The =init-emacs-modeline.el= section for a face fix
 
-这一块没有包，只有一个自定义 face 和一个修正函数。~+mode-line-meta-face~ 给 ~init-emacs-window~ 里的
+这一块没有包，只保留一个自定义 face：~+mode-line-meta-face~ 给 ~init-emacs-window~ 里的
 popper 指示器用，继承 ~font-lock-function-name-face~ 加粗体，所以换主题时跟着换色。
 
-原先还有 ~+mode-line-box-match-background~（把 ashen 的前景色 box 改成背景色）。fork 的 modus-theme 已把
-mode-line 定义成无 box、无下划线（`modus-themes.el:6228` 的 face 规格），这个修正不再需要，已删除。
-剩下 ~+tab-bar-selected-underline-off~：去掉 ~tab-bar-tab~ 的下划线（~tab-line~ 不动），挂在
-~enable-theme-functions~ 与 ~after-init-hook~，换主题与首次启动都能生效。
+原先针对旧主题的 ~+mode-line-box-match-background~ 与 ~+tab-bar-selected-underline-off~ 均已删除：
+~Dragonshock/modus-themes~ 的 ~mode-line~ 无 box/下划线、~tab-bar-tab~ 也无下划线，这两个修正已不再需要。
 
 #+begin_src emacs-lisp :tangle core/init-emacs-modeline.el :mkdirp yes
 ;;; face
@@ -3652,65 +3391,15 @@ mode-line 定义成无 box、无下划线（`modus-themes.el:6228` 的 face 规�
   '((t (:inherit (font-lock-function-name-face bold))))
   "The face for the popper mode-line indicator."
   :group 'faces)
-
-(defun +tab-bar-selected-underline-off (&rest _)
-  "Remove the underline under the selected tab-bar tab.
-Ashen uses that underline as the current-tab mark.  `tab-line' is
-left unchanged."
-  (set-face-attribute 'tab-bar-tab nil :underline nil))
-
-(add-hook 'enable-theme-functions #'+tab-bar-selected-underline-off)
-(add-hook 'after-init-hook #'+tab-bar-selected-underline-off)
 #+end_src
 
 *** The =init-emacs-modeline.el= section for ~header-line-format~
 
-把全局默认值钉成 ~nil~。这不是多余的一行：crumb 只是 buffer-local 的 ~header-line-format~
-（~breadcrumb-local-mode~ 用 ~add-to-list~ 往里塞一个 ~(:eval ...)~），而这一行保证任何包或
-Customize 都不会把全局 header line 打开，于是 header line 只出现在真正想要它的 buffer 里。
-
-顺带说明现状：本文件只安装并预置了 ~breadcrumb~，没有开 ~breadcrumb-mode~ 或
-~breadcrumb-local-mode~，所以眼下没有任何 buffer 会显示 crumb。
+把全局默认值钉成 ~nil~，保证任何包或 Customize 都不会把全局 header line 打开，于是 header line 只
+出现在真正需要它的 buffer（通过 buffer-local ~header-line-format~ 设置）里。
 
 #+begin_src emacs-lisp :tangle core/init-emacs-modeline.el :mkdirp yes
 (setq-default header-line-format nil)
-#+end_src
-
-*** The =init-emacs-modeline.el= section for ~breadcrumb~
-
-README 说 breadcrumb 是「一串短字符串，告诉你在这棵大树的哪里」，它向 =imenu.el= 与 =project.el= 要
-信息；~breadcrumb-mode~ 是全局模式，会保守地只在有 project 的地方打开；~breadcrumb-local-mode~ 是逐
-buffer 的版本。
-
-本配置只做安装与外观：三个 face 调成与主题一致的粗细和颜色（project 的 base 与 leaf、imenu 的
-leaf），四个变量定分隔符（~⋅~）、两条长度上限（占窗口的比例，不是字符数）与 5 秒的空闲延迟。写变量
-时必须用全名 ~breadcrumb-*~：=breadcrumb.el= 末尾有一段 file-local 的 ~read-symbol-shorthands~ 把
-~bc-~ 映射成 ~breadcrumb-~，那是读取那份源码时的展开；配置在另一个文件里读，写短前缀只会得到一个不
-存在的变量。
-
-+ 包名（GitHub joaotavora/breadcrumb）：~breadcrumb~
-+ Git 仓库：
-  - GitHub：<https://github.com/joaotavora/breadcrumb>
-+ 官方手册：<https://elpa.gnu.org/packages/breadcrumb.html>
-
-#+begin_src emacs-lisp :tangle core/init-emacs-modeline.el :mkdirp yes
-;;; Header Line
-;; [breadcrumb] Add breadcrumb navigation in header-line
-(use-package breadcrumb
-  :straight (:host github :repo "joaotavora/breadcrumb" :files ("*.el"))
-  :custom-face
-  (breadcrumb-project-base-face ((t (:inherit breadcrumb-project-crumbs-face :bold t))))
-  (breadcrumb-project-leaf-face ((t (:inherit font-lock-function-name-face :bold t))))
-  (breadcrumb-imenu-leaf-face ((t (:inherit font-lock-function-name-face :foreground unspecified))))
-  :config
-  ;; The short prefix in breadcrumb.el expands to `breadcrumb-' when that
-  ;; file is read, so the names below are the ones that exist afterwards.
-  ;; Mechanism: file-local `read-symbol-shorthands' near the end of
-  ;; breadcrumb.el maps `bc-' to `breadcrumb-' at read time.
-  (setq breadcrumb-imenu-crumb-separator " ⋅ "
-        breadcrumb-project-max-length 0.5
-        breadcrumb-imenu-max-length 0.45
-        breadcrumb-idle-time 5))
 #+end_src
 
 *** The =init-emacs-modeline.el= section for ~tab-bar~
@@ -3865,7 +3554,7 @@ VC 分支），却占据尾部的固定宽度，而且大部分时间插着电�
 ~corfu~ 那条：~corfu~ 是弹出 UI，~cape~ 供 backend，~tempel~ 供模板。两条栈不共享 UI 也不共享命
 令集，所以任何一层都能单独替换：换掉 ~vertico~ 不影响 ~corfu~，换掉 ~orderless~ 只改匹配风格。
 
-下面 20 个块，一节一个包，顺序与代码顺序一致。~vertico~ 与 ~corfu~ 的扩展各自独立成节而不是并进
+下面 19 个块，一节一个包，顺序与代码顺序一致。~vertico~ 与 ~corfu~ 的扩展各自独立成节而不是并进
 父包，因为它们本来就是被 ~:after~ 挂上去的独立包，可以单独卸掉。
 
 *** The =init-emacs-completion.el= section for ~vertico~
@@ -3949,8 +3638,7 @@ prompt。~C-RET~ 绑 ~vertico-exit-input~，用来「输入到此为止」，既
 
 配置三处：hook 挂在 ~vertico-mode~ 上，随主模式一起开关；~vertico-buffer-display-action~ 指定
 「在下方按半屏高度分窗」，候选再多也不会把当前窗口挤成一行；一条 ~:before~ advice 在
-~vertico-buffer--setup~ 之前调 ~mode-line-invisible-mode~，让候选 buffer 不带模式行。advice 名字
-里的 ~disbale~ 是原代码的拼写错误，保留原样以免动代码。
+~vertico-buffer--setup~ 之前调 ~mode-line-invisible-mode~，让候选 buffer 不带模式行。
 
 + 包名（MELPA）：~vertico-buffer~
 + Git 仓库：
@@ -3964,7 +3652,7 @@ prompt。~C-RET~ 绑 ~vertico-exit-input~，用来「输入到此为止」，既
   (setq vertico-buffer-display-action '(display-buffer-in-direction
                                         (direction . below)
                                         (window-height . 0.5)))
-  (defadvice! +vertico-buffer-disbale-mode-line ()
+  (defadvice! +vertico-buffer-disable-mode-line ()
     :before #'vertico-buffer--setup
     (mode-line-invisible-mode)))
 #+end_src
@@ -4196,8 +3884,8 @@ TUI 里终端不送 Super，Ghostty 默认也把 ~super+…~ 留给自己的快�
    :preview-key (list "C-M-p" :debounce 0.6 'any))
 
   ;; `consult-theme' 会为每个候选加载一次做预览；TUI/256 色帧下每次加载都
-  ;; 很贵，故只保留 ashen 两个变体，加上整个 modus 家族（正则串匹配）。
-  (setq consult-themes '(ashen-day ashen-night "\\`modus-"))
+  ;; 很贵，故只保留整个 modus 家族（正则串匹配）。
+  (setq consult-themes '("\\`modus-"))
 
   (defun +consult--fd-async (sink)
     "Build a `consult--process-collection' pipeline for the current directory."
@@ -4223,28 +3911,6 @@ TUI 里终端不送 Super，Ghostty 默认也把 ~super+…~ 留给自己的快�
           ;; the project root / `default-directory' is resolved dynamically.
           :async    #'+consult--fd-async))
   (add-to-list 'consult-buffer-sources '+consult-source-fd 'append))
-#+end_src
-
-*** The =init-emacs-completion.el= section for ~avy-embark-collect~
-
-这个包没有独立仓库，它是 embark 仓库附带的一个文件，所以 recipe 用 ~:files~ 只取
-=avy-embark-collect.el=。作用是把 avy 的字母跳转装进 Embark Collect buffer：~j~ 选中、~J~ 对选中
-项执行动作。
-
-本配置 ~:after (embark avy)~，两个依赖都在别处装好；只绑这两个键，没有改任何状态。
-
-+ 包名（MELPA）：~avy-embark-collect~
-+ Git 仓库：
-  - GitHub：<https://github.com/oantolin/embark>
-
-#+begin_src emacs-lisp :tangle core/init-emacs-completion.el :mkdirp yes
-(use-package avy-embark-collect
-  :straight (:host github :repo "oantolin/embark"
-                   :files ("avy-embark-collect.el"))
-  :after (embark avy)
-  :bind (:map embark-collect-mode-map
-              ("j" . avy-embark-collect-choose)
-              ("J" . avy-embark-collect-act)))
 #+end_src
 
 *** The =init-emacs-completion.el= section for ~consult-dir~
@@ -4536,14 +4202,13 @@ buffer。二进制内容里没有可用的词，扫一遍只是浪费。
 ~isearch~ 是 Emacs 自带的增量搜索，也是 ~query-replace~、~occur~、~consult-line~ 共同的地基。这
 一块不换引擎，只把它的行为调成「搜索时能看清全局」。
 
-逐个变量说。~isearch-lax-whitespace~ 让一个空格匹配任意长度的空白；~isearch-allow-motion~ 打开后
+逐个变量说。~isearch-allow-motion~ 打开后
 ~M-<~ / ~M->~（连同 ~C-v~ / ~M-v~）在搜索中直接跳到首个／末个匹配，
 ~isearch-motion-changes-direction~ 让方向跟着这次跳跃改变；~isearch-lazy-count~ 在 prompt 里显示
 「第几个 / 共几个」，但要配合 ~lazy-highlight-buffer t~ 才会计入整个 buffer 的匹配；
 ~lazy-highlight-cleanup nil~ 让搜索结束后高亮留着，方便回头看；
 ~isearch-repeat-on-direction-change~ 让换方向时直接跳到另一个匹配而不是停在当前匹配的另一端；
-~isearch-resume-in-command-history~ 让 ~C-x ESC ESC~ 能重放上一次搜索；~isearch-wrap-pause t~ 保
-持默认语义——到末尾先报错响一声，再按一次才回绕，误触时不会突然跳回开头。两个 ring 的容量放大到
+~isearch-resume-in-command-history~ 让 ~C-x ESC ESC~ 能重放上一次搜索。两个 ring 的容量放大到
 200，因为 ~savehist~ 会把它们持久化，历史上限就等于磁盘上的上限。
 
 键位上把 ~isearch-delete-char~ 换成 ~isearch-del-char~：退格改的是搜索串本身，而不是退回上一个匹
@@ -4563,8 +4228,6 @@ buffer。二进制内容里没有可用的词，扫一遍只是浪费。
   (setq
    ;; Record isearch in minibuffer history, so C-x ESC ESC can repeat it.
    isearch-resume-in-command-history t
-   ;; One space can represent a sequence of whitespaces
-   isearch-lax-whitespace t
    ;; direction change
    isearch-repeat-on-direction-change t
    ;; M-< and M-> move to the first/last occurrence of the current search string.
@@ -4576,30 +4239,7 @@ buffer。二进制内容里没有可用的词，扫一遍只是浪费。
    lazy-highlight-buffer t
    ;; search-ring
    search-ring-max 200
-   isearch-wrap-pause t
    regexp-search-ring-max 200))
-#+end_src
-
-*** The =init-emacs-search.el= section for ~ezf~
-
-~ezf~ 是反方向的入口。README 说它把正在运行的 Emacs server 的补全 UI 当成终端里的模糊查找器，可
-以从 fish、bash、zsh 里选管道输入、文件、目录或 shell 历史。
-
-它的依赖写得比一般包严格：Emacs 31 以上、Consult 2.0、Vertico 2.0（且 ~vertico-mode~ 开着）、外
-加 ~fd~。这套配置跑在 31.1 上，所以这一节能成立；换到更老的 Emacs，这一节是第一个会失败的。
-
-配置里没有键位，因为它是从 shell 那侧调用的：~:commands ezf-client~ 只 autoload 客户端命令，
-~:straight~ 写成 GitHub 源，因为 MELPA 上没有它。
-
-+ 包名（GitHub）：~ezf~
-+ Git 仓库：
-  - GitHub：<https://github.com/roife/ezf>
-
-#+begin_src emacs-lisp :tangle core/init-emacs-search.el :mkdirp yes
-;; [ezf] Use Emacs completion from terminal shells
-(use-package ezf
-  :straight (:type git :host github :repo "roife/ezf")
-  :commands ezf-client)
 #+end_src
 
 *** The =init-emacs-search.el= section for ~goto-addr~
@@ -4682,11 +4322,11 @@ mu4e 附件、mailto 地址。除打开之外它还提供复制与批量打开�
 ** The =init-emacs-edit.el= module
 
 这一节是「在 buffer 里做编辑动作」的一层：文本卫生（行尾空白、缩进、成对插入）、移动与选择（行首
-行尾、子词、region 扩张）、结构（折叠、~separedit~、对齐）、撤销（树状撤销、跨会话撤销、撤销高亮），
+行尾、子词、region 扩张）、结构（折叠、~separedit~）、撤销（树状撤销、跨会话撤销、撤销高亮），
 加上一批单动作包（换正则、跳上一次改动、以 root 保存）。
 
-它们之间唯一的硬耦合是一个键位：~C-c r~ 是 ~substitute~ 的前缀表，而 ~init-emacs-prog~ 会往它下面加子
-键，所以这一节里那个 ~:demand t~ 是承重的。其余各节彼此独立。
+它们之间唯一的硬耦合是一个键位：~C-c r~ 是 ~substitute~ 的前缀表，通过 ~:init~ 里的 ~'keymap~
+autoload 声明成前缀键，避免 ~:demand t~ 拖慢启动，同时也让后续模块往里加子键时不报错。其余各节彼此独立。
 
 *** The =init-emacs-edit.el= section for the ~kill-ring~ constraints
 
@@ -4854,7 +4494,8 @@ buffer-local 变量，把「这个项目怎么排」从个人偏好里分离出�
 开头列出的两个问题：跑格式化要时间，会让人觉得编辑器变钝；而且跑完通常会把 point 挪到别处。
 ~apheleia~ 的做法是异步执行、且不移动 point。
 
-本配置 ~after-init~ 开 ~apheleia-global-mode~，并绑 ~C-c r f~ 手动格式化一次。~:commands~ 里只
+本配置 ~after-init~ 开 ~apheleia-global-mode~，并绑 ~C-c c f~ 手动格式化一次（原 ~C-c r f~ 会被后
+文 ~substitute~ 的 ~C-c r~ 前缀表覆盖，移到空闲的 ~C-c c~ 下）。~:commands~ 里只
 autoload ~apheleia-format-buffer~，全局模式由 autoload 自己负责，不把整个包拉进启动。
 ~apheleia-hide-log-buffers t~ 给格式化器的日志 buffer 名字前面加一个空格——README 说明这不会删掉
 它们，只是让它们默认不出现在 ~switch-to-buffer~ 列表里，要看得先敲一个空格。
@@ -4868,7 +4509,7 @@ autoload ~apheleia-format-buffer~，全局模式由 autoload 自己负责，不�
 (use-package apheleia
   :straight t
   :commands (apheleia-format-buffer)
-  :bind (("C-c r f" . apheleia-format-buffer))
+  :bind (("C-c c f" . apheleia-format-buffer))
   :hook (after-init . apheleia-global-mode)
   :config
   (setq apheleia-hide-log-buffers t))
@@ -4916,8 +4557,7 @@ Markdown 是反引号代码、代码块、模板插值（~{{…}}~）与数学�
       (add-to-list 'ispell-skip-region-alist pair)))
 
   (setopt ispell-program-name "aspell")
-  (setq ispell-extra-args nil
-        ispell-dictionary "en_US"
+  (setq ispell-dictionary "en_US"
         ispell-personal-dictionary (no-littering-expand-var-file-name "ispell/.pws")))
 #+end_src
 
@@ -4926,7 +4566,9 @@ Markdown 是反引号代码、代码块、模板插值（~{{…}}~）与数学�
 ~flyspell~ 是内置的即时拼写检查：它复用 ~ispell~ 的检查器，把错词就地标成 overlay，而不是等一次
 显式的检查命令。
 
-本配置只在写作型 mode 里开（Org、Markdown、typst、LaTeX），代码里开只会一路报错。
+本配置只在写作型 mode 里开（Org、Markdown、typst、LaTeX），代码里开只会一路报错；hook 通过
+~+flyspell-mode-maybe~ 先检查 ~(executable-find "aspell")~，避免在未安装 ~aspell~ 的新机器上打开
+写作文件时刷出 Flyspell 错误。
 ~flyspell-mode-map~ 里的 ~C-;~、~C-,~、~C-.~ 被显式设成 nil：这三个键属于 embark 与 avy/vertico
 那一族，留着 flyspell 的默认绑定会互相遮盖。真正用到的三个键挪到 ~C-c s~ 下：~]~ 下一个错、~[~
 上一个错、~s~ 自动纠正当前词。「上一个」是本地包装：内置 ~flyspell-goto-next-error~ 本来就接一个
@@ -4943,8 +4585,13 @@ buffer 少两行提示，~flyspell-use-meta-tab nil~ 把 ~M-TAB~ 让给别处，
 #+begin_src emacs-lisp :tangle core/init-emacs-edit.el :mkdirp yes
 ;; [flyspell] Spell-checking overlays for writing modes
 (use-package flyspell
+  :preface
+  (defun +flyspell-mode-maybe ()
+    "Enable `flyspell-mode' only when `aspell' is available."
+    (when (executable-find "aspell")
+      (flyspell-mode 1)))
   :hook ((org-mode markdown-mode markdown-ts-mode typst-ts-mode
-                   tex-mode TeX-mode) . flyspell-mode)
+                   tex-mode TeX-mode) . +flyspell-mode-maybe)
   :bind (:map flyspell-mode-map
               ("C-c s ]" . flyspell-goto-next-error)
               ("C-c s [" . +flyspell-goto-previous-error)
@@ -4971,7 +4618,7 @@ buffer 少两行提示，~flyspell-use-meta-tab nil~ 把 ~M-TAB~ 让给别处，
 窗口行为：~ediff-window-setup-function 'ediff-setup-windows-plain~ 让 ediff 在自己的 frame 里用
 普通窗口布局，不再开专用的控制小窗；两个 split 函数都设成水平分割，于是 A/B（以及 merge 的三方）
 左右并排。比较口径：~ediff-diff-options "-w"~ 忽略空白差异——配合 ~ws-butler~ 与 apheleia，只比真
-实改动；~ediff-highlight-all-diffs t~ 高亮所有差异段，而不只当前段。
+实改动。
 
 窗口配置的保存与恢复是本地两个函数加两个 hook：进 ediff 前把 ~current-window-configuration~ 存进
 ~+ediff-saved-window-config~，退出或挂起时若仍是合法配置就装回去，来回看几个文件不会一层层改乱布
@@ -5002,8 +4649,7 @@ buffer 少两行提示，~flyspell-use-meta-tab nil~ 把 ~M-TAB~ 让给别处，
 
   (setq ediff-window-setup-function 'ediff-setup-windows-plain
         ediff-split-window-function 'split-window-horizontally
-        ediff-merge-split-window-function 'split-window-horizontally
-        ediff-highlight-all-diffs t)
+        ediff-merge-split-window-function 'split-window-horizontally)
   ;; turn off whitespace checking
   (setopt ediff-diff-options "-w"))
 #+end_src
@@ -5228,24 +4874,6 @@ buffer 少两行提示，~flyspell-use-meta-tab nil~ 把 ~M-TAB~ 让给别处，
          ("C--" . expreg-contract)))
 #+end_src
 
-*** The =init-emacs-edit.el= section for ~ialign~
-
-~ialign~ 是 ~align-regexp~ 的交互版：README 说选中区域后调 ~ialign~，在 minibuffer 里边输正则边
-看区域实时对齐，正则之外的参数也照旧能传给 ~align-regexp~。
-
-本配置只有 ~:straight t~，不绑键。对齐是一次性的编辑动作，占一个全局键不划算，用的时候
-~M-x ialign~。
-
-+ 包名（MELPA）：~ialign~
-+ Git 仓库：
-  - GitHub：<https://github.com/mkcms/ialign>
-
-#+begin_src emacs-lisp :tangle core/init-emacs-edit.el :mkdirp yes
-;; [ialign] Interactive align
-(use-package ialign
-  :straight t)
-#+end_src
-
 *** The =init-emacs-edit.el= section for ~hideshow~
 
 ~hideshow~ 是内置的代码折叠：用正则找出块的开头与结尾，把中间折成省略号。这一块改的是「什么算一
@@ -5436,11 +5064,11 @@ README 写的都是 ~substitute-post-replace-functions~，但代码实际 run �
 ~substitute-post-replace-hook~。本配置的 ~:hook~ 用的正是后者——目前依赖这个 bug 才能生效，改成
 ~-functions~ 会立刻失效；上游修复后需要跟进。
 
-这一块的关键是 ~:demand t~ 与那段注释。~substitute-prefix-map~ 是键位表变量，~C-c r~ 必须先被绑
-成**前缀**键，后面的子键才挂得上去（~C-c r r~ 是 quickrun，在 ~init-emacs-prog~；~C-c r c~ 是 citre）。
-~use-package~ 默认延迟加载，那时符号还没有键位表值，~C-c r~ 会被绑成一个普通键，随后加 ~C-c r r~
-就会在启动时报 "Key sequence C-c r r starts with non-prefix key C-c r"。所以这个 ~:demand t~ 是
-承重的，不是随手加的；没装 ~substitute~ 的机器上那块会直接报错，也不会拖到别处才暴露。
+这一块的关键是 ~:init~ 里的 ~'keymap~ autoload。上游生成的 autoload 漏掉了第五个参数 ~'keymap~，
+在 ~use-package-always-defer t~ 下直接 ~:bind ("C-c r" . substitute-prefix-map)~ 会把 ~C-c r~ 绑成
+普通命令而非前缀键，后续若再往 ~C-c r~ 下挂子键就会在启动时报 "Key sequence starts with non-prefix
+key"。这里显式补上 ~(autoload 'substitute-prefix-map "substitute" nil t 'keymap)~，既保持
+~substitute~ 延迟加载（不再需要 ~:demand t~），又能作为合法的键位表前缀被后续绑定识别。
 
 两个参数：~substitute-highlight t~ 打开改动高亮，方便核对。~substitute-fixed-letter-case nil~ 是
 默认值的显式复述，而它的语义与字面相反——docstring 说 nil 才允许按命中文本调整替换结果的大小写
@@ -5454,15 +5082,14 @@ README 写的都是 ~substitute-post-replace-functions~，但代码实际 run �
 
 #+begin_src emacs-lisp :tangle core/init-emacs-edit.el :mkdirp yes
 ;; [substitute] Replace targets across the buffer
-;; :demand t is load-bearing: `substitute-prefix-map' is a keymap variable, and
-;; `C-c r' must therefore be a *prefix* binding before sub-keys are added
-;; ("C-c r r" quickrun in init-emacs-prog, "C-c r c" citre). While `substitute' is
-;; deferred the symbol has no keymap value yet, so binding it makes `C-c r' a
-;; non-prefix key and the later `define-key' of "C-c r r" aborts startup with
-;; "Key sequence C-c r r starts with non-prefix key C-c r".
+;; Upstream's generated autoload omits the `'keymap' type argument, so under
+;; `use-package-always-defer t' binding `C-c r' would make it a non-prefix key
+;; and break any later sub-key under `C-c r'.  Declaring the keymap autoload
+;; here keeps `substitute' deferred while ensuring `C-c r' is a valid prefix.
 (use-package substitute
   :straight t
-  :demand t
+  :init
+  (autoload 'substitute-prefix-map "substitute" nil t 'keymap)
   :bind ("C-c r" . substitute-prefix-map)
   ;; NOTE: Upstream code/doc mismatch: the defcustom and README document
   ;; `substitute-post-replace-functions', but substitute.el actually runs the
@@ -5656,7 +5283,6 @@ README 的说法是「a minor-mode to tame the flood of ephemeral windows Emacs 
           "\\*[Wo]*Man.*\\*$"
           "\\*ert\\*$"
           "\\*gud-debug\\*$"
-          "\\*quickrun\\*$"
           "\\*vc-.*\\*$"
           "^\\*macro expansion\\**"
           reb-mode
@@ -5713,7 +5339,7 @@ README 的原话是「enforcing a fixed and automatic balanced layout where the 
 
 ~zoom-minibuffer-preserve-layout nil~ 是改默认值（默认 t）：docstring 说 minibuffer 自己没法被 zoom，所以进入 minibuffer 时如果不保留布局，其余窗口就会被简单均分；nil 适用于第三方 mode 借 minibuffer 显示好几行的场合。这里的效果就是「进出 minibuffer 会重排一次」。
 
-~zoom-ignored-major-modes~（默认空）列出的 mode，其窗口只参与均分、不参与放大。配套的三条 hook 才是真正的例外机制：~vundo~ 固定尺寸、~speedbar~ 只固定宽度、~ediff~ 只固定高度，各自设 buffer-local 的 ~window-size-fixed~。不在 zoom 里加例外配置，是因为尺寸约束该由那个 buffer 自己声明——~init-emacs-tools~ 里 speedbar 那一节说的就是同一件事。
+~zoom-ignored-major-modes~（默认空）列出的 mode，其窗口只参与均分、不参与放大。配套的两条 hook 才是真正的例外机制：~vundo~ 固定尺寸、~ediff~ 只固定高度，各自设 buffer-local 的 ~window-size-fixed~。不在 zoom 里加例外配置，是因为尺寸约束该由那个 buffer 自己声明。
 
 + 包名（MELPA）：~zoom~
 + Git 仓库：
@@ -5728,17 +5354,13 @@ README 的原话是「enforcing a fixed and automatic balanced layout where the 
     (defun +zoom-fix-window-size-h ()
       (setq-local window-size-fixed t)))
 
-  (add-hook! speedbar-mode-hook
-    (defun +zoom-fix-window-width-h ()
-      (setq-local window-size-fixed 'width)))
-
   (add-hook! ediff-mode-hook
     (defun +zoom-fix-window-height-h ()
       (setq-local window-size-fixed 'height)))
   :hook (window-setup . zoom-mode)
   :config
   (setq zoom-minibuffer-preserve-layout nil
-        zoom-ignored-major-modes '(ediff-mode vundo-mode minibuffer-mode speedbar-mode)))
+        zoom-ignored-major-modes '(ediff-mode vundo-mode minibuffer-mode)))
 #+end_src
 
 *** The =init-emacs-window.el= section for ~ibuffer~
@@ -5916,8 +5538,7 @@ gls 逻辑只做一件事（2026-11-27 macOS-only 简化，去掉平台判断）
    dired-free-space nil
    ;; Deleting goes to the system trash instead of `rm' (recoverable on macOS).
    delete-by-moving-to-trash t
-   ;; Emacs 29+: clickable directory names, and drag files out of Dired.
-   dired-make-directory-clickable t
+   ;; Emacs 29+: drag files out of Dired.
    dired-mouse-drag-files t
    ;; `dired-do-revert-buffer': skip auto-revert for remote (TRAMP) dirs, where a
    ;; round-trip per revisit is expensive and often times out.
@@ -5984,7 +5605,7 @@ dired 的「另一半命令」都住在这里：复制、改名、压缩、调�
 
 设置里三条是改动：~dired-omit-files "^\\..*\\'"~（默认只藏 ~#autosave#~ 与 ~.~ / ~..~，这里改成藏所有点开头的文件）、~dired-omit-verbose nil~（默认 t，隐藏时不刷 message）、~dired-clean-confirm-killing-deleted-buffers nil~（默认 t，目录被删掉之后杀它的 dired buffer 不再追问）。
 
-另两条与 ~I~ 键来自 prot 的 dired 设置（2026-11-28）：~dired-clean-up-buffers-too t~（删目录时连 buffer 一起清理）、~dired-x-hands-off-my-keys t~（不让 dired-x 重绑按键，键位表保持可读），~I~ 直接绑到内置的 ~dired-do-info~。
+另一条与 ~I~ 键来自 prot 的 dired 设置（2026-11-28）：~dired-x-hands-off-my-keys t~（不让 dired-x 重绑按键，键位表保持可读；~dired-clean-up-buffers-too~ 默认已是 ~t~），~I~ 直接绑到内置的 ~dired-do-info~。
 prot 的原设置里还有 ~dired-bind-man nil~ 与 ~dired-bind-info nil~（不把 ~M~ / ~I~ 默认抢给 man/info），这两个变量自 Emacs 29.1 起已标记为不再使用，Emacs 自己也不再读取它们，所以这里不设；~I~ 原先绑的 ~dired-info~ 同样自 29.1 起成为 ~dired-do-info~ 的废弃别名，改用本名。
 
 + 包名（Emacs 内置）：~dired-x~
@@ -6004,11 +5625,9 @@ prot 的原设置里还有 ~dired-bind-man nil~ 与 ~dired-bind-info nil~（不�
         dired-omit-files "^\\..*\\'"
         ;; Disable the prompt about killing the Dired buffer for a deleted directory.
         dired-clean-confirm-killing-deleted-buffers nil
-        ;; prot's dired settings (built-in defcustoms): clean up the Dired
-        ;; buffers of a deleted directory too, and keep dired-x from rebinding
-        ;; keys behind our back.  `dired-bind-man' and `dired-bind-info' are
-        ;; not set: both are obsolete since Emacs 29.1 and no longer read.
-        dired-clean-up-buffers-too t
+        ;; prot's dired setting: keep dired-x from rebinding keys behind our back
+        ;; (`dired-clean-up-buffers-too' already defaults to t; `dired-bind-man' and
+        ;; `dired-bind-info' are obsolete since Emacs 29.1 and no longer read).
         dired-x-hands-off-my-keys t))
 #+end_src
 
@@ -6186,7 +5805,7 @@ README：「automatically preview in a side window the file at point in Dired bu
 
 写代码的主干。顺序本身有信息：先 ~compile~（怎么把代码跑起来），再 ~xref~（怎么在代码里跳），然后 ~eglot~ 与 ~flymake~（谁来提供诊断），最后是 ~indent-bars~、~envrc~ 这类装饰与环境。每个包都能单独读，真正的机制都在它们的交界处。
 
-下面 19 个块：前 17 个一块一个包，第 18 块是文件末尾两个手写命令，第 19 块是 ~provide~。
+下面 14 个块：前 13 个配置各包与编辑行为（其中 ~comment-empty-lines~ 是一行全局设置），最后一块是 ~provide~。
 
 *** The =init-emacs-prog.el= section for ~compile~
 
@@ -6377,7 +5996,7 @@ Diagnostics for all files are published separately for project listings."
 
 两条设置都是改动：~xref-search-program 'ripgrep~（默认 ~grep~，文本搜索走 rg）、~xref-history-storage 'xref-window-local-history~（默认 ~xref-global-history~，每个窗口一份标记栈而不是全局一份）。后者代码里留着一条 ~TODO~ 注释指向 embark 的 issue，作者自己写着 ~Maybe a bug?~——读的时候按「可能是绕过某个 bug 的写法」理解，不要当成设计意图。
 
-另有一条 advice：~find-function~、~consult-imenu~、~consult-ripgrep~、~citre-jump~ 这四个命令调用前先把 point 压进标记栈。它们都会跳走却不记栈，补上这一步 ~xref-go-back~ 才回得来。
+另有一条 advice：~find-function~、~consult-imenu~、~consult-ripgrep~ 这三个命令调用前先把 point 压进标记栈。它们都会跳走却不记栈，补上这一步 ~xref-go-back~ 才回得来。
 
 + 包名（Emacs 内置）：~xref~
 + Git 仓库：
@@ -6388,7 +6007,7 @@ Diagnostics for all files are published separately for project listings."
 (use-package xref
   :init
   (defadvice! +xref--push-marker-stack-a (&rest _)
-    :before '(find-function consult-imenu consult-ripgrep citre-jump)
+    :before '(find-function consult-imenu consult-ripgrep)
     (require 'xref)
     (xref-push-marker-stack (point-marker)))
   :config
@@ -6518,7 +6137,7 @@ README：「Simple shim adapter to use the tempel templating library with eglot,
 
 内置的 echo area 文档显示：point 在函数调用上时显示参数表，在变量上时显示 docstring 第一行。~C-h h~ 被绑到 ~eldoc~ 命令（默认是 ~view-hello-file~），于是有一个「手动要一次当前符号文档」的键——echo area 刚好被别的东西占着时有用。
 
-四条设置里一条是默认值：~eldoc-echo-area-display-truncation-message t~（默认 t，被截断时说明截断了）。三条是改动：~eldoc-echo-area-prefer-doc-buffer t~（默认 nil，有文档 buffer 时优先弹 buffer 而不是挤在 echo area）、~eldoc-echo-area-use-multiline-p nil~（默认 ~truncate-sym-name-if-fit~，这里完全不要多行 echo area）、~eldoc-help-at-pt t~（默认 nil，docstring 说它是 ~help-at-pt-display-when-idle~ 的替代品，把 ~help-at-pt-kbd-string~ 交给 eldoc 显示；它必须用 ~setopt~ 设置，因为其 defcustom 的 ~:set~ 函数负责把 ~eldoc-show-help-at-pt~ 注册进 ~eldoc-documentation-functions~）。
+三条设置都是改动：~eldoc-echo-area-prefer-doc-buffer t~（默认 nil，有文档 buffer 时优先弹 buffer 而不是挤在 echo area）、~eldoc-echo-area-use-multiline-p nil~（默认 ~truncate-sym-name-if-fit~，这里完全不要多行 echo area）、~eldoc-help-at-pt t~（默认 nil，docstring 说它是 ~help-at-pt-display-when-idle~ 的替代品，把 ~help-at-pt-kbd-string~ 交给 eldoc 显示；它必须用 ~setopt~ 设置，因为其 defcustom 的 ~:set~ 函数负责把 ~eldoc-show-help-at-pt~ 注册进 ~eldoc-documentation-functions~）。
 
 + 包名（Emacs 内置）：~eldoc~
 + Git 仓库：
@@ -6529,8 +6148,7 @@ README：「Simple shim adapter to use the tempel templating library with eglot,
 (use-package eldoc
   :bind (("C-h h" . eldoc))
   :config
-  (setq eldoc-echo-area-display-truncation-message t
-        eldoc-echo-area-prefer-doc-buffer t
+  (setq eldoc-echo-area-prefer-doc-buffer t
         eldoc-echo-area-use-multiline-p nil)
   (setopt eldoc-help-at-pt t))
 #+end_src
@@ -6568,31 +6186,11 @@ README：「A consulting-read interface for eglot… provides a front-end interf
               ([remap xref-find-apropos] . consult-eglot-symbols)))
 #+end_src
 
-*** The =init-emacs-prog.el= section for ~webpaste~
-
-README：「This mode allows to paste whole buffers or parts of buffers to pastebin-like services. It supports more than one service and will failover if one service fails.」
-
-两条改动、一条默认值：~webpaste-paste-confirmation t~（默认 nil，贴之前先确认——内容要离开本机，这一步不该省）、~webpaste-provider-priority '("paste.rs")~（默认空表表示按内置顺序试所有 provider，这里只留一个，于是没有 failover 了，这是有意的取舍：宁可不贴，也不悄悄换到别的站点）、~webpaste-add-to-killring t~ 是默认值（贴完把 URL 放进 kill-ring）。
-
-+ 包名（MELPA）：~webpaste~
-+ Git 仓库：
-  - GitHub：<https://github.com/etu/webpaste.el>
-
-#+begin_src emacs-lisp :tangle core/init-emacs-prog.el :mkdirp yes
-;; [webpaste] Web Pastebin
-(use-package webpaste
-  :straight t
-  :config
-  (setq webpaste-paste-confirmation t
-        webpaste-add-to-killring t
-        webpaste-provider-priority '("paste.rs")))
-#+end_src
-
 *** The =init-emacs-prog.el= section for ~dumb-jump~
 
 README 的定位：「jump to definition and find references… that favors "just working"」，直接用 ~rg~ / ~ag~ / ~grep~ 现搜，再拿一组启发式挑候选，「absolutely no stored indexes (TAGS) or persistent background processes」。
 
-本配置以 ~:depth 90~ 把 ~dumb-jump-xref-activate~ 追加到 ~xref-backend-functions~ 末尾，让它在 Eglot、elisp、etags 等后端之后作为真正的兜底，同时它也是 ~citre~ 后端队列里的最后一环（下一节）。设置只改一项：~dumb-jump-prefer-searcher 'rg~（默认 nil 即自动选，这里写死 rg）；~dumb-jump-default-project~ 保持上游默认值 ~"~"~（原先设成 nil 会让 ~dumb-jump-get-project-root~ 在项目外调用 ~expand-file-name~ 时直接报 ~wrong-type-argument stringp nil~）。原先还设过 ~dumb-jump-selector 'completing-read~ 与 ~dumb-jump-aggressive t~，已移除：这两个变量只影响 dumb-jump 自带的旧式跳转命令，纯 xref 用法下是死配置。
+本配置以 ~:depth 90~ 把 ~dumb-jump-xref-activate~ 追加到 ~xref-backend-functions~ 末尾，让它在 Eglot、elisp、etags 等后端之后作为真正的兜底。设置只改一项：~dumb-jump-prefer-searcher 'rg~（默认 nil 即自动选，这里写死 rg）；~dumb-jump-default-project~ 保持上游默认值 ~"~"~（原先设成 nil 会让 ~dumb-jump-get-project-root~ 在项目外调用 ~expand-file-name~ 时直接报 ~wrong-type-argument stringp nil~）。原先还设过 ~dumb-jump-selector 'completing-read~ 与 ~dumb-jump-aggressive t~，已移除：这两个变量只影响 dumb-jump 自带的旧式跳转命令，纯 xref 用法下是死配置。
 
 + 包名（MELPA）：~dumb-jump~
 + Git 仓库：
@@ -6606,59 +6204,6 @@ README 的定位：「jump to definition and find references… that favors "jus
   (add-hook! xref-backend-functions :depth 90 #'dumb-jump-xref-activate)
   :config
   (setq dumb-jump-prefer-searcher 'rg))
-#+end_src
-
-*** The =init-emacs-prog.el= section for ~citre~
-
-README 的开头：作者自述它「started out as a tool utilizing tags files (in the ctags format). Now it is a superior code reading and auto-completion tool with pluggable backend design」，内置后端包括 tags 文件、GNU global、一个把任意 xref 后端转成 citre 后端的适配器、以及基于该适配器的 eglot 后端。
-
-本配置把这张「后端插槽」用满了：先用 ~citre-xref-backend-to-citre-backend~ 把 ~dumb-jump~ 注册成 citre 后端，再用 ~citre-find-definition-backends '(eglot tags global dumb-jump)~（默认是 ~(eglot tags global)~）与同形的 ~citre-find-reference-backends~ 排出「从强到弱」的询问顺序。于是跳定义是一条能力队列而不是并列选项：有 Eglot 就用它，没有就查 tags，再退到 global，最后让 dumb-jump 现搜。
-
-其余设置：~:init~ 里 ~(require 'citre-config)~（不急切加载 ~citre~ 本身），统一接管 ~find-file-hook~ 自动启用（配合 ~citre-auto-enable-citre-mode-modes '(prog-mode)~，默认 ~all~，只在编程 mode 里开）、惰性加载所需的 ~citre~ 命令 autoload，以及 ~cc-mode~、~dired~、~verilog-mode~ 三个延迟语言集成；~citre-default-create-tags-file-location 'global-cache~（默认 nil，tags 文件生成到全局缓存而不是项目根）、~citre-edit-ctags-options-manually t~ 是默认值（生成前手工确认 ctags 选项）；~citre-enable-capf-integration t~ 是默认值的复述，而 ~citre-enable-xref-integration nil~（默认 t，用 ~setq-default~ 改）是有意的——让 citre 走自己的 CAPF，不去全局替换 xref。
-
-+ 包名（MELPA）：~citre~
-+ Git 仓库：
-  - GitHub：<https://github.com/universal-ctags/citre>
-
-#+begin_src emacs-lisp :tangle core/init-emacs-prog.el :mkdirp yes
-;; [citre] Ctags-infra
-(use-package citre
-  :straight t
-  :init
-  (require 'citre-config)
-  :bind (:map prog-mode-map
-              ("C-c r c" . citre-update-this-tags-file))
-  :config
-  (citre-register-backend 'dumb-jump
-                          (citre-xref-backend-to-citre-backend
-                           'dumb-jump #'dumb-jump-xref-activate))
-
-  (setq citre-default-create-tags-file-location 'global-cache
-        citre-edit-ctags-options-manually t
-        citre-auto-enable-citre-mode-modes '(prog-mode)
-        citre-find-definition-backends '(eglot tags global dumb-jump)
-        citre-find-reference-backends '(eglot global dumb-jump))
-  (setq-default citre-enable-xref-integration nil
-                citre-enable-capf-integration t))
-#+end_src
-
-*** The =init-emacs-prog.el= section for ~quickrun~
-
-README：「quickrun.el is Emacs port of quickrun.vim… a extension to execute editing buffer… not only script languages but also compiling languages and markup language.」按当前 buffer 的语言选一套命令，把 buffer 跑起来并收进一个输出 buffer。
-
-绑 ~C-c r r~ 到 ~quickrun~，~quickrun-focus-p nil~（默认 t）是不把焦点挪到输出 buffer——跑一次通常只是想看有没有报错，不想离开正在编辑的位置。这个 ~C-c r~ 前缀本身属于 ~init-emacs-edit~ 的 ~substitute~（理由写在那里），本节只是它的消费者之一，另一个是上一节 ~citre~ 的 ~C-c r c~。
-
-+ 包名（MELPA）：~quickrun~
-+ Git 仓库：
-  - GitHub：<https://github.com/emacsorphanage/quickrun>
-
-#+begin_src emacs-lisp :tangle core/init-emacs-prog.el :mkdirp yes
-;; [quickrun] Run commands quickly
-(use-package quickrun
-  :straight t
-  :bind (("C-c r r" . quickrun))
-  :config
-  (setq quickrun-focus-p nil))
 #+end_src
 
 *** The =init-emacs-prog.el= section for ~dape~
@@ -6746,7 +6291,7 @@ README：「This package provides fast, flexible indentation guide bars in Emacs
 #+begin_src emacs-lisp :tangle core/init-emacs-prog.el :mkdirp yes
 ;; [indent-bars] Show indent guides
 (use-package indent-bars
-  :straight (indent-bars :type git :host github :repo "jdtsmith/indent-bars")
+  :straight (:host github :repo "jdtsmith/indent-bars")
   :hook (prog-mode . indent-bars-mode)
   :config
   ;; Prevent terminal display properties from leaking into inserted text.
@@ -6780,77 +6325,6 @@ README：「A GNU Emacs library which uses the direnv tool to determine per-dire
   :hook (emacs-startup . envrc-global-mode))
 #+end_src
 
-*** The =init-emacs-prog.el= section for ~logview~
-
-README：「Logview major mode for Emacs provides syntax highlighting, filtering and other features for various log files.」它的形状是「一个 submode 描述日志行格式，一个 level mapping 描述哪些字符串算哪一级」。
-
-这里的用法正是照着这个形状写的一套 CI 日志规则：~logview-additional-level-mappings~ 定义五级（~ERROR~、~WARN~、~INFO~、~DEBUG~、~TRACE~；其中 ~WARN~、~INFO~、~DEBUG~ 后面跟着补位空格，因为原日志里它们是五字符定宽字段），~logview-additional-submodes~ 给一条 ~[TIMESTAMP] [LEVEL] [NAME] MESSAGE~ 的格式并引用上面那组 level。两个变量的默认值都是 nil，所以这是纯新增；docstring 说自定义的 level mapping 与 submode 优先于内置的 ~logview-std-level-mappings~ / ~logview-std-submodes~。
-
-+ 包名（MELPA）：~logview~
-+ Git 仓库：
-  - GitHub：<https://github.com/doublep/logview>
-
-#+begin_src emacs-lisp :tangle core/init-emacs-prog.el :mkdirp yes
-;; [log-view-mode]
-(use-package logview
-  :straight t
-  :custom
-  (logview-additional-level-mappings
-   '(("Pipeline levels" . ((error       "ERROR")
-                           (warning     "WARN ")
-                           (information "INFO ")
-                           (debug       "DEBUG")
-                           (trace       "TRACE")))))
-  (logview-additional-submodes
-   '(("Pipeline" . ((format . "[TIMESTAMP] [LEVEL] [NAME] MESSAGE")
-                    (levels . "Pipeline levels"))))))
-#+end_src
-
-*** The =init-emacs-prog.el= section for the Rust helpers
-
-两个命令都只服务 rust-analyzer，也都不是包。~cargo-xtask-install-server~ 从当前目录往上找 ~crates~ 目录，确认正处在 rust-analyzer 仓库里才跑 ~cargo xtask install --server --mimalloc~；它走 ~compile~，所以输出回到 compilation buffer，也就经过本模块第一节那条 flymake 桥。它用 ~keymap-set~ 绑在 ~rust-ts-mode-map~ 的 ~C-c C-x C-i~ 上，且只在内置 ~rust-ts-mode~ 加载后执行。
-
-~restart-eglot-and-switch-logs~ 按项目名拼出 eglot 的事件 buffer 名字（=*EGLOT (<项目>/(rust-ts-mode rust-mode)) events*=）：那个 buffer 已经显示在某个窗口就复用，否则右侧新开一个；然后 ~call-interactively~ 走一遍 ~eglot~ 重启，切到日志窗口、杀掉旧日志、再切回来。这两条都是「在没有 UI 的地方补一个入口」。
-
-#+begin_src emacs-lisp :tangle core/init-emacs-prog.el :mkdirp yes
-(defun cargo-xtask-install-server ()
-  (interactive)
-  (let ((default-directory (locate-dominating-file default-directory "crates")))
-    (if (and default-directory
-             (string= (file-name-nondirectory (directory-file-name default-directory)) "rust-analyzer"))
-        (progn
-          (message "Running cargo xtask install --server")
-          (compile "cargo xtask install --server --mimalloc")
-          (message "Running cargo xtask install --server done"))
-      (message "Not in rust-analyzer project"))))
-(with-eval-after-load 'rust-ts-mode
-  (keymap-set rust-ts-mode-map "C-c C-x C-i" #'cargo-xtask-install-server))
-
-(defun restart-eglot-and-switch-logs ()
-  "Restart Eglot in the current buffer and switch to the Eglot log buffer."
-  (interactive)
-  (when-let* ((project-name (when (project-current)
-                              (file-name-nondirectory
-                               (directory-file-name
-                                (project-root (project-current))))))
-              (log-buffer-name (format "*EGLOT (%s/(rust-ts-mode rust-mode)) events*"
-                                       project-name)))
-    (let ((eglot-log-window (catch 'found
-                              (dolist (win (window-list))
-                                (when (string-equal (buffer-name (window-buffer win))
-                                                    log-buffer-name)
-                                  (throw 'found win))))))
-      (unless eglot-log-window
-        (setq eglot-log-window (split-window-right)))
-      (call-interactively #'eglot)
-      (let ((current-window (selected-window)))
-        (select-window eglot-log-window)
-        (when (get-buffer log-buffer-name)
-          (kill-buffer log-buffer-name))
-        (switch-to-buffer log-buffer-name)
-        (select-window current-window)))))
-#+end_src
-
 *** The =init-emacs-prog.el= section to provide the feature
 
 把 ~init-emacs-prog~ 记进 ~features~，模块到此结束。
@@ -6866,9 +6340,9 @@ README：「Logview major mode for Emacs provides syntax highlighting, filtering
 每一节都很短——一个 mode、几个缩进变量、少量语法约定；加一门语言只加一段 ~use-package~，
 不碰任何 LSP 配置。
 
-一共 17 个块：15 个 mode 节（其中 ~cc-mode~ 节同时配了内置 ~c-ts-mode~，~rainbow-csv~、~rmsbolt~、~rust-playground~ 是 minor mode）、
-~treesit~ 这层接口，最后一块是 ~provide~。内置的有 ~cc-mode~ / ~c-ts-mode~、~js~、~css-mode~、~verilog-mode~ 与
-~treesit~：~cc-mode~、~js~、~css-mode~ 没写 ~:straight~，~c-ts-mode~ 与 ~verilog-mode~ 显式写了 ~:straight (:type built-in)~。
+一共 12 个块：10 个 mode 节（其中 ~cc-mode~ 节同时配了内置 ~c-ts-mode~，~rainbow-csv~ 是 minor mode）、
+~treesit~ 这层接口，最后一块是 ~provide~。内置的有 ~cc-mode~ / ~c-ts-mode~、~js~、~css-mode~ 与
+~treesit~，均直接复用 Emacs 自带实现。
 
 *** The =init-emacs-langs.el= section for ~cc-mode~
 
@@ -6938,40 +6412,6 @@ README 给的用法是手动 ~M-x rainbow-csv-mode~，或者挂到 ~csv-mode-hoo
   :hook ((csv-mode tsv-mode) . rainbow-csv-mode))
 #+end_src
 
-*** The =init-emacs-langs.el= section for ~rmsbolt~
-
-README.org 自称是 Emacs 里的 compiler-explorer（godbolt）：把当前 buffer 编成汇编，并做源码
-与汇编的双向高亮；支持的语言比同类工具多，包含 Emacs Lisp、Common Lisp、PHP 这类不常见的。
-
-这里只有 ~:straight t~：用它的内置 starter 与默认命令 ~rmsbolt-compile~，没有指定编译器路径，
-所以实际调哪个编译器由 starter 决定。
-
-+ 包名（GitLab）：~rmsbolt~
-+ Git 仓库：
-  - GitLab：<https://gitlab.com/jgkamat/rmsbolt>
-
-#+begin_src emacs-lisp :tangle core/init-emacs-langs.el :mkdirp yes
-(use-package rmsbolt
-  :straight t)
-#+end_src
-
-*** The =init-emacs-langs.el= section for ~llvm-mode~
-
-README：编辑 LLVM IR 的 major mode，改自 llvm-mirror 那一份，补了 globals 的 font-lock、
-imenu、两个缩进变量与基本补全。
-
-recipe 用 ~:files ("*.el")~ 只取 elisp（上游仓库里还有 Makefile、README 与 test/）；此外无设置——
-LLVM IR 在本机是偶尔读，高亮加 imenu 就够。
-
-+ 包名（GitHub nverno/llvm-mode）：~llvm-mode~
-+ Git 仓库：
-  - GitHub：<https://github.com/nverno/llvm-mode>
-
-#+begin_src emacs-lisp :tangle core/init-emacs-langs.el :mkdirp yes
-(use-package llvm-mode
-  :straight (:host github :repo "nverno/llvm-mode" :files ("*.el")))
-#+end_src
-
 *** The =init-emacs-langs.el= section for ~fish-mode~
 
 README 只有一句「fish 脚本的 major mode，详情见 =fish-mode.el=」；源文件里是语法高亮、
@@ -6988,26 +6428,6 @@ README 只有一句「fish 脚本的 major mode，详情见 =fish-mode.el=」；
 #+begin_src emacs-lisp :tangle core/init-emacs-langs.el :mkdirp yes
 (use-package fish-mode
   :straight t)
-#+end_src
-
-*** The =init-emacs-langs.el= section for ~tuareg~
-
-README：OCaml 的 major mode，负责高亮、缩进、在 Emacs 里跑 toplevel 以及调 ocamldebug。
-
-只改一个 face：~tuareg-font-lock-constructor-face~ 显式写成 ~:inherit nil :background
-unspecified~。原因在代码注释里——默认继承 ~default~ 会把 Org 源码块的背景色盖掉，于是 Org 文件里
-贴 OCaml 代码时块背景与正文不一致。这是本模块唯一与缩进无关、纯显示的一处。
-
-+ 包名（MELPA）：~tuareg~
-+ Git 仓库：
-  - GitHub：<https://github.com/ocaml/tuareg>
-
-#+begin_src emacs-lisp :tangle core/init-emacs-langs.el :mkdirp yes
-(use-package tuareg
-  :straight t
-  ;; Inheriting `default' would override the background of Org source blocks.
-  :custom-face
-  (tuareg-font-lock-constructor-face ((t (:inherit nil :background unspecified)))))
 #+end_src
 
 *** The =init-emacs-langs.el= section for ~js~
@@ -7040,27 +6460,6 @@ Emacs 自带的 JavaScript mode（=js.el=，同时也提供 ~js-ts-mode~）。�
   (setq css-indent-offset 2))
 #+end_src
 
-*** The =init-emacs-langs.el= section for ~rust-playground~
-
-README：给一段 Rust 代码开本地 playground（go-playground 的 Rust 移植），在本地建一个 cargo
-项目来跑片段。
-
-~rust-playground-basedir~ 指到 no-littering 的 var 目录，并在加载时先 ~make-directory~ 建好
-（幂等，保证第一次用时目录已经存在），而不是让它落在上游默认的位置。
-
-+ 包名（MELPA）：~rust-playground~
-+ Git 仓库：
-  - GitHub：<https://github.com/grafov/rust-playground>
-
-#+begin_src emacs-lisp :tangle core/init-emacs-langs.el :mkdirp yes
-(use-package rust-playground
-  :straight t
-  :init
-  (setq rust-playground-basedir
-        (no-littering-expand-var-file-name "rust-playground/"))
-  (make-directory rust-playground-basedir t))
-#+end_src
-
 *** The =init-emacs-langs.el= section for ~jupyter-notebook~
 
 README 是中文的：在 Emacs 里直接编辑、渲染、运行 ~.ipynb~，界面由普通 buffer、图片、SHR 与
@@ -7081,43 +6480,6 @@ recipe 指向 =roife/jupyter.el=；~:mode~ 接管 ~.ipynb~，~:commands~ 让 ~ju
   :commands jupyter-notebook-new
   :custom
   (jupyter-notebook-formula-scale 2.0))
-#+end_src
-
-*** The =init-emacs-langs.el= section for ~verilog-mode~
-
-内置的 Verilog mode，最特别的是那套 AUTO 注释生成器（~AUTOINST~、~AUTOARG~ 之类）。
-
-这 18 个变量的主题只有一个：让 AUTO 生成的代码稳定可 diff。缩进一律 4（~verilog-indent-level*~、
-~verilog-case-indent~、~verilog-cexp-indent~），~verilog-auto-lineup 'all~ 统一对齐，
-~verilog-auto-newline nil~ 不在端口后擅自换行，~verilog-auto-inst-vector nil~ 不写向量范围。
-两点如实写明：~verilog-auto-save-policy~ 的默认值本来就是 nil，这里只是把「保存时不自动更新
-AUTO」写在明处；~:straight (:type built-in)~ 表示不安装，用 Emacs 自带那份。
-
-+ 包名（Emacs 内置）：~verilog-mode~
-+ Git 仓库：
-  - GitHub：<https://github.com/emacs-mirror/emacs>（源码随 Emacs 自带）
-
-#+begin_src emacs-lisp :tangle core/init-emacs-langs.el :mkdirp yes
-(use-package verilog-mode
-  :straight (:type built-in)
-  :config
-  (setq verilog-align-ifelse t
-        verilog-auto-delete-trailing-whitespace t
-        verilog-auto-inst-param-value t
-        verilog-auto-inst-vector nil
-        verilog-auto-lineup 'all
-        verilog-auto-newline nil
-        verilog-auto-save-policy nil
-        verilog-auto-template-warn-unused t
-        verilog-case-indent 4
-        verilog-cexp-indent 4
-        verilog-highlight-grouping-keywords t
-        verilog-highlight-modules t
-        verilog-indent-level 4
-        verilog-indent-level-behavioral 4
-        verilog-indent-level-declaration 4
-        verilog-indent-level-module 4
-        verilog-tab-to-comment t))
 #+end_src
 
 *** The =init-emacs-langs.el= section for ~nix-mode~
@@ -7221,8 +6583,7 @@ defcustom ~:set~ 函数，导致 ~major-mode-remap-alist~ 为空；换用 ~setop
 - 外部 ~rust-mode~：Emacs 31 内置 ~auto-mode-alist~ 已将 ~\.rs\'~ 映射到 ~rust-ts-mode-maybe~，
   且 ~major-mode-remap-alist~ 会把 ~rust-mode~ 重映射到 ~rust-ts-mode~（绕过外部 ~rust-mode~）；
   格式化（~apheleia~ 内置 ~rustfmt~ 映射）、缩进探测（~dtrt-indent~ 内置 ~rust-ts-mode-indent-offset~）
-  与 Eglot 均原生支持 ~rust-ts-mode~，故退役外部 ~rust-mode~ 并将 ~cargo-xtask-install-server~ 绑定迁至
-  ~init-emacs-prog.el~ 的 ~rust-ts-mode-map~，同时保持 ~major-mode-remap-alist~ 完整以通过回归测试。
+  与 Eglot 均原生支持 ~rust-ts-mode~，故退役外部 ~rust-mode~，同时保持 ~major-mode-remap-alist~ 完整以通过回归测试。
 - 长期未维护的 ~yaml-mode~ 与 ~toml-mode~：Emacs 31.1 内置 ~auto-mode-alist~ 已把 ~\.ya?ml\'~
   映射到 ~yaml-ts-mode-maybe~（在 ~treesit-enabled-modes t~ 下直接启用 ~yaml-ts-mode~），并把
   ~\.toml\'~ 映射到 ~conf-toml-mode~（再由 ~major-mode-remap-alist~ 重映射到 ~toml-ts-mode~），
@@ -7260,76 +6621,31 @@ defcustom ~:set~ 函数，导致 ~major-mode-remap-alist~ 为空；换用 ~setop
 ** The =init-emacs-writing.el= module
 
 管的是非 Org 的长文本：Markdown、Typst、LaTeX。与 ~init-emacs-org~ 的分界是——这里决定「一篇文章在
-buffer 里怎么显示、怎么折叠、怎么编译」，Org 文件自己的设置在 ~init-emacs-org~。两者共用同一批写作习惯
-（软换行、居中、中英混排），但各写一遍比抽公共层更省事。
+buffer 里怎么显示、怎么折叠、怎么编译」，Org 文件自己的设置在 ~init-emacs-org~。两者共用软换行等写作习惯，
+但各写一遍比抽公共层更省事。
 
-一共 11 个块：9 个包、一处不是包的 ~add-hook!~（软换行），最后一块是 ~provide~。
-
-*** The =init-emacs-writing.el= section for ~visual-fill-column~
-
-README：让 ~visual-line-mode~ 的软换行折在 ~fill-column~（或 ~visual-fill-column-width~）而不是
-窗口边缘的 minor mode，也能单独用来居中文本区。README 特意提醒别把它直接挂到
-~visual-line-mode-hook~，要用 ~visual-fill-column-for-vline~，否则关掉软换行时它不会跟着关。
-
-这里只设一个默认值：~visual-fill-column-center-text~ 用 ~setq-default~ 设成 ~t~（默认 nil，是改动；
-它本身是 buffer-local，所以必须 ~setq-default~ 才对所有 buffer 生效）。要注意本配置没有任何地方
-打开 ~visual-fill-column-mode~，所以这条设置的现状是「给别处打开时用的默认值」。2026-11-27
-~init-emacs-web~ 里在 telega chat 强制关闭它的 ~+telega-disable-visual-fill-column-h~ 已随布局
-覆盖一并移除，telega 的排版交还上游自适应。
-
-+ 包名（MELPA）：~visual-fill-column~
-+ Git 仓库：
-  - Codeberg：<https://codeberg.org/joostkremers/visual-fill-column>
-
-#+begin_src emacs-lisp :tangle core/init-emacs-writing.el :mkdirp yes
-;;; -*- lexical-binding: t -*-
-
-;; [visual-fill-column] Center text in markdown and org
-(use-package visual-fill-column
-  :straight t
-  :config
-  (setq-default visual-fill-column-center-text t))
-#+end_src
+一共 8 个块：6 个包节、一处不是包的 ~add-hook!~（软换行），最后一块是 ~provide~。
 
 *** The =init-emacs-writing.el= section for ~visual-line-mode~
 
 不是包，是一个内置 minor mode 的启用点：只挂 ~org-mode-hook~ 与 ~markdown-ts-mode-hook~，不全局
 开——代码 buffer 里的软换行会把行号、缩进与 ~fill-column~ 的关系搞乱。
 
-顺序上这一行在 ~visual-fill-column~ 之后，而上一节的居中设置是 ~setq-default~，所以无论哪个 hook
-先跑，居中值都已经就位。
-
 + 包名（Emacs 内置）：~visual-line-mode~
 + Git 仓库：
   - GitHub：<https://github.com/emacs-mirror/emacs>（源码随 Emacs 自带）
 
 #+begin_src emacs-lisp :tangle core/init-emacs-writing.el :mkdirp yes
+;;; -*- lexical-binding: t -*-
+
 ;; [visual-line-mode] Soft line-wrapping
 (add-hook! (org-mode-hook markdown-ts-mode-hook) #'visual-line-mode)
-#+end_src
-
-*** The =init-emacs-writing.el= section for ~pangu-spacing~
-
-README：在中英文之间自动补一个视觉空格（名字来自 pangu.js）。它只改显示，不往文件里插字符。
-
-本配置只 ~:straight t~：没有 ~:config~、也没有 hook。而 ~pangu-spacing-mode~ 是 buffer-local
-minor mode，上游另有一个 ~global-pangu-spacing-mode~；全文没有第二处提到它，所以现状是包被装上、
-mode 从没打开，显示上不会有任何变化。要用得自己开一次 ~M-x global-pangu-spacing-mode~。
-
-+ 包名（MELPA）：~pangu-spacing~
-+ Git 仓库：
-  - GitHub：<https://github.com/coldnew/pangu-spacing>
-
-#+begin_src emacs-lisp :tangle core/init-emacs-writing.el :mkdirp yes
-;; [pangu] Add pangu spaces
-(use-package pangu-spacing
-  :straight t)
 #+end_src
 
 *** The =init-emacs-writing.el= section for ~markdown-ts-mode~
 
 Emacs 31 自带的 Markdown major mode，基于 tree-sitter（解析两个语法：~markdown~ 与
-~markdown-inline~）。~:straight (:type built-in)~ 表示用内置那个，不安装。
+~markdown-inline~），直接使用内置实现。
 
 配置分两类。四个开关对应 Org 用户的四种期待：~markdown-ts-default-folding 'fold-headings~
 （默认 ~show-all~，改动：打开时折起正文、六级标题全留着）、~markdown-ts-fontify-code-blocks-natively t~
@@ -7538,42 +6854,6 @@ server 策略，不想让 AUCTeX 再起一个。交互上三处：~TeX-electric-
         TeX-save-query nil))
 #+end_src
 
-*** The =init-emacs-writing.el= section for ~cdlatex~
-
-源的 Commentary：一个帮助快速插入环境模板与数学片段的 LaTeX minor mode，并建议配合 AUCTeX 使用
-（它需要 AUCTeX 带的 =texmathp.el= 才能在合适的地方自动插 ~$...$~）。
-
-这里只 ~:straight t~，没有 ~:hook~、也没有绑键，所以它不会自动打开；要用时在 LaTeX buffer 里
-~M-x cdlatex-mode~。它的键位以 TAB 为主，是否常开属于个人取舍，本配置没有替你决定。
-
-+ 包名（MELPA）：~cdlatex~
-+ Git 仓库：
-  - GitHub：<https://github.com/cdominik/cdlatex>
-
-#+begin_src emacs-lisp :tangle core/init-emacs-writing.el :mkdirp yes
-;; [cdlatex]
-(use-package cdlatex
-  :straight t)
-#+end_src
-
-*** The =init-emacs-writing.el= section for ~reftex~
-
-内置的文献与交叉引用辅助（Emacs 自带 =reftex.el=）：从 ~.bib~ 里按键选条目、在文档里找 label。
-~:straight (:type built-in)~ 表示不安装。
-
-这里只有这一行声明：没有开 ~reftex-mode~，也没有设 ~reftex-default-bibliography~。实际用法是在
-LaTeX buffer 里 ~M-x reftex-mode~（或走 AUCTeX 的菜单）——「装了不等于开着」，写清楚免得误会。
-
-+ 包名（Emacs 内置）：~reftex~
-+ Git 仓库：
-  - GitHub：<https://github.com/emacs-mirror/emacs>（源码随 Emacs 自带）
-
-#+begin_src emacs-lisp :tangle core/init-emacs-writing.el :mkdirp yes
-;; [reftex]
-(use-package reftex
-  :straight (:type built-in))
-#+end_src
-
 *** The =init-emacs-writing.el= section for ~mermaid-mode~
 
 README：编辑 Mermaid 图的 major mode（流程图、时序图的语法高亮与缩进），还能用 ~mmdc~
@@ -7618,7 +6898,7 @@ refile、capture、agenda）在 ~init-emacs-agenda~。所以这里几乎全是�
 源文件 Commentary：跨 Emacs 会话的持久缓存，全局与 buffer-local 数据都能存，但它明说「不是用来
 存重要数据」的——定位是 cache，不是 storage。
 
-~:straight nil~ 因为它是 Org 自带的文件（跟 ~org~ 同一个仓库，不单独安装）；设置只有一条：
+它是 Org 自带的文件（跟 ~org~ 同一个仓库，不单独安装），设置只有一条：
 ~org-persist-directory~ 指到 no-littering 的 var 目录（默认走 XDG cache 目录，不受 no-littering 管）。
 这条设置的实际份量在下一节：~org-latex-preview-cache 'persist~ 把 LaTeX 预览图交给 org-persist
 缓存，所以这个目录决定了预览图落在哪。它同时也是 ~org-element~ 的依赖（见下）。
@@ -7632,7 +6912,6 @@ refile、capture、agenda）在 ~init-emacs-agenda~。所以这里几乎全是�
 
 ;; [org-persist]
 (use-package org-persist
-  :straight nil
   :init
   (setq org-persist-directory (no-littering-expand-var-file-name "org/persist/")))
 #+end_src
@@ -7658,8 +6937,7 @@ major mode，用纯文本」。本配置用的是 straight 从 =emacs-straight/o
 ~org-tags-column 0~（默认 -77，即右对齐到第 77 列；0 让 tags 紧跟标题）、
 ~org-M-RET-may-split-line nil~、~org-insert-heading-respect-content t~。源码块：最重要的一条是
 ~org-src-preserve-indentation t~（默认 nil）——保留块内缩进，否则本文件里 tangle 出去的 elisp
-会被 Org 再缩进一次；配 ~org-src-tab-acts-natively t~（默认即 t）与 ~org-src-window-setup
-'other-window~。附件与编号：~org-attach-id-dir~ 放到 ~org-directory~ 下的 ~.attach/~，
+会被 Org 再缩进一次；配 ~org-src-window-setup 'other-window~。附件与编号：~org-attach-id-dir~ 放到 ~org-directory~ 下的 ~.attach/~，
 ~org-attach-use-inheritance t~（默认 ~selective~）、~org-num-skip-tags~（noexport/nonum 不编号）、
 ~org-imenu-depth 4~（默认 2）。
 
@@ -7670,14 +6948,10 @@ org-link-frame-setup) #'find-file)~ 让 file 链接原地打开；~+org-file-lin
 ~org-src-mode-map~ 里把 ~C-c C-c~ 绑成 ~org-edit-src-exit~（在源码块编辑 buffer 里直接收工）。
 （表格那条 post-command 自动重对齐 hook ~+org-realign-table-maybe-h~ 已于 2026-11-22 移除。）
 
-预览那条链值得单独读。现状是三个新名字：~org-latex-preview-cache 'persist~（默认已是 persist，
-这里用 ~setopt~ 写明）、~org-latex-preview-process-default 'dvisvgm~（默认按可执行文件探测，有
-dvisvgm 时也是它）、~org-latex-preview-appearance-options~ 的 ~:scale 1.2~ 与
-~:background "Transparent"~（让 LaTeX 与 Typst 预览都取周围 face 的背景）。文件里保留的旧名注释
-（~org-preview-latex-default-process~、~org-format-latex-options~）记录了一次迁移，旧名在 Org 10
-会被删。光标进出 LaTeX 片段时的自动展开/恢复直接由 Org 10.0-pre 内置的 ~org-latex-preview-mode~
-通过 ~:hook~ 接管（替代已移除的外部包 ~org-fragtog~），与 ~org-startup-with-latex-preview nil~
-兼容。~org-highlight-latex-and-related '(latex)~ 从默认 nil 打开。最后是中文写作的刚需：
+预览那条链值得单独读：~org-latex-preview-cache 'persist~（用 ~setopt~ 写明走 org-persist 缓存）、
+~org-latex-preview-process-default 'dvisvgm~（固定使用 dvisvgm）、~org-latex-preview-appearance-options~ 的 ~:scale 1.2~ 与
+~:background "Transparent"~（让 LaTeX 与 Typst 预览都取周围 face 的背景）。光标进出 LaTeX 片段时的自动展开/恢复直接由 Org 10.0-pre 内置的 ~org-latex-preview-mode~
+通过 ~:hook~ 接管（替代已移除的外部包 ~org-fragtog~），与默认的按需预览行为兼容。~org-highlight-latex-and-related '(latex)~ 从默认 nil 打开。最后是中文写作的刚需：
 ~org-emphasis-regexp-components~ 的边界放宽到包含 ~[:nonascii:]~，否则中文紧贴 ~=...=~ 时强调不
 生效；改完必须再调 ~org-set-emph-re~ 才会重建 ~org-emph-re~，所以末尾那一行不是重复。
 
@@ -7702,15 +6976,9 @@ dvisvgm 时也是它）、~org-latex-preview-appearance-options~ 的 ~:scale 1.2
          (org-mode . org-latex-preview-mode)
          (org-mode . (lambda () (setq-local dabbrev-abbrev-skip-leading-regexp "[=*]"))))
   :config
-  ;; Org 10.0 dropped the old alias kept in the comments below; preview
-  ;; caching is governed by `org-latex-preview-cache' instead.  Retired
-  ;; 2026-11-19.
+  ;; Keep generated LaTeX previews in org-persist's cache.
   (setopt org-latex-preview-cache 'persist)
   (setq
-   ;; Keep generated LaTeX previews out of note directories.
-   ;; (Dead since straight's Org 10.0-pre took over; previews now go through
-   ;; ;;  `org-latex-preview-cache' set above.  Kept for the record.)
-   ;; org-preview-latex-image-directory (no-littering-expand-var-file-name "org/latex/")
    ;; Recognize a), A), a., and A. as list markers.
    org-list-allow-alphabetical t
    ;; Always use shift to select; 'everywhere is the modern name for the
@@ -7748,7 +7016,6 @@ dvisvgm 时也是它）、~org-latex-preview-appearance-options~ 的 ~:scale 1.2
 
    ;; Source blocks
    org-src-preserve-indentation t
-   org-src-tab-acts-natively t
    org-src-window-setup 'other-window
 
    ;; Store ID-based attachments centrally and inherit them in subtrees.
@@ -7763,7 +7030,6 @@ dvisvgm 时也是它）、~org-latex-preview-appearance-options~ 的 ~:scale 1.2
    ;; better keybindings
    org-special-ctrl-a/e t
    org-special-ctrl-k t
-   org-special-ctrl-o t
    org-ctrl-k-protect-subtree 'error
    org-fold-catch-invisible-edits 'show-and-error
 
@@ -7827,19 +7093,10 @@ dvisvgm 时也是它）、~org-latex-preview-appearance-options~ 的 ~:scale 1.2
         t)))
 
   ;; Better Org Latex Preview
-  ;; The two old names kept in the comments below are obsolete aliases
-  ;; that org-compat.el marks for removal in Org 10.0.  Migrated to the
-  ;; new names 2026-11-19.
-  ;; (setq org-preview-latex-default-process 'dvisvgm
-  ;;       org-startup-with-latex-preview nil
-  ;;       org-highlight-latex-and-related '(latex))
   (setq org-latex-preview-process-default 'dvisvgm
-        org-startup-with-latex-preview nil
         org-highlight-latex-and-related '(latex))
-  ;; (plist-put org-format-latex-options :scale 1.2)
   (plist-put org-latex-preview-appearance-options :scale 1.2)
   ;; Let LaTeX and Typst previews show the surrounding face's background.
-  ;; (plist-put org-format-latex-options :background "Transparent")
   (plist-put org-latex-preview-appearance-options :background "Transparent")
 
   ;; Allow CJK characters and full-width punctuation next to
@@ -7858,7 +7115,7 @@ dvisvgm 时也是它）、~org-latex-preview-appearance-options~ 的 ~:scale 1.2
 Org 的语法解析器：把 buffer 解析成语法对象（~org-syntax.html~ 是它的语法定义），
 ~org-element-at-point~、~org-element-context~ 这些查询都建立在这上面，Org 自己与所有导出器都消费它。
 
-两条约束写在块里：~:straight nil~（Org 自带文件，不单独安装）与 ~:require-incrementally (org t)~
+它是 Org 自带文件（不单独安装），块里用 ~:require-incrementally (org t)~
 （与 ~org~ 同一批子文件按需加载）。代码上面那句注释说明了唯一的硬性顺序——它必须有 Org 先加载好，
 因为它依赖 Org 已定义的结构；这也是本模块里唯一一处非写不可的加载顺序，其余包（~ox~、~org-modern~、
 ~ob-mermaid~）谁先谁后都无所谓。
@@ -7870,7 +7127,6 @@ Org 的语法解析器：把 buffer 解析成语法对象（~org-syntax.html~ �
 #+begin_src emacs-lisp :tangle core/init-emacs-org.el :mkdirp yes
 ;; `org-element' and its `org-persist' dependency need Org loaded first.
 (use-package org-element
-  :straight nil
   :require-incrementally (org t))
 #+end_src
 
@@ -7883,8 +7139,8 @@ README.org：用 org-mode + org-babel + mermaid-cli 生成 mermaid 图；要求 
 再通过 ~org-babel-do-load-languages~ 把 ~(mermaid . t)~ 正式注册进 ~org-babel-load-languages~
 （而不是在 ~:init~ 顶层直接调用导致启动期提前拉起 Org，也不是直接改 alist 绕过加载逻辑），
 配合 ~:commands (org-babel-execute:mermaid)~ 确保 ~ob-mermaid~ 与 ~org-babel-execute:mermaid~
-对 Org Babel 及 ~md-babel~ 真正可用；~:config~ 把 ~ob-mermaid-default-config-file~ 指到
-no-littering 的 etc 目录（~mermaid/config.json~），让 mmdc 的配置文件不散落在项目里。
+对 Org Babel 及 ~md-babel~ 真正可用；~:config~ 仅在 no-littering 的 ~etc/mermaid/config.json~
+实际存在时才设置 ~ob-mermaid-default-config-file~，避免给 ~mmdc~ 传入不存在的 ~-c~ 配置路径。
 
 + 包名（MELPA）：~ob-mermaid~
 + Git 仓库：
@@ -7902,8 +7158,9 @@ no-littering 的 etc 目录（~mermaid/config.json~），让 mmdc 的配置文�
      'org-babel-load-languages
      (append org-babel-load-languages '((mermaid . t)))))
   :config
-  (setq ob-mermaid-default-config-file
-        (no-littering-expand-etc-file-name "mermaid/config.json")))
+  (let ((config (no-littering-expand-etc-file-name "mermaid/config.json")))
+    (when (file-exists-p config)
+      (setq ob-mermaid-default-config-file config))))
 #+end_src
 
 *** The =init-emacs-org.el= section for ~org-appear~
@@ -7976,11 +7233,10 @@ fringe 的 block 样式美化；这是已知交互，本配置接受这一行为
 源文件 Commentary：Org 的通用导出引擎，建立在 ~org-element~ 这个语法解析器之上——所有
 ~org-*-export~ 后端（HTML、LaTeX、ODT…）都从这套引擎派生。
 
-四条都是导出行为：~org-export-with-smart-quotes t~（默认 nil，引号转成 “ ” ‘ ’）、
+三条都是导出行为：~org-export-with-smart-quotes t~（默认 nil，引号转成 “ ” ‘ ’）、
 ~org-html-validation-link nil~（默认会附加一段 W3C 校验链接，导出页脚不要它）、
 ~org-latex-prefer-user-labels t~（默认 nil：尊重 ~#+name:~ / ~#+label:~，而不是自动生成
-~sec-1~ 这类编号，交叉引用才稳定）、~org-export-with-latex t~（默认即 t，写明的意思是导出时保留
-LaTeX 片段而不是丢掉）。
+~sec-1~ 这类编号，交叉引用才稳定）。
 
 + 包名（GNU ELPA）：~ox~
 + Git 仓库：
@@ -7992,8 +7248,7 @@ LaTeX 片段而不是丢掉）。
   :config
   (setq org-export-with-smart-quotes t
         org-html-validation-link nil
-        org-latex-prefer-user-labels t
-        org-export-with-latex t))
+        org-latex-prefer-user-labels t))
 #+end_src
 
 *** The =init-emacs-org.el= section for ~htmlize~
@@ -8553,8 +7808,10 @@ Org 的计时模块（源文件 Commentary：Org mode 的 clocking 代码）。�
 
 这一节把「弹窗」和「系统通知」并成一条路径：~appt-disp-window-function~ 换成一个调
 ~org-show-notification~ 的函数，于是提醒不走 appt 自己的窗口，而是变成桌面通知（格式是
-「N min · 内容」）。数据来源不是 diary 而是 Org：~+appt-refresh~ 调 ~org-agenda-to-appt~ 把今天的
-带时间条目灌进 appt，用 0.75 秒的 idle timer 去重（capture 与 TODO 状态变化都会触发它），另有
+「N min · 内容」）。数据来源不是 diary 而是 Org：~+appt-refresh~ 用 0.75 秒的 idle timer 去重并调度
+~+appt-refresh-now~，后者先用 ~seq-filter #'file-exists-p~ 过滤 ~org-agenda-files~，仅在至少存在一个
+议程文件时才调 ~org-agenda-to-appt~（既保留全局 ~org-agenda-files~ 不影响日后创建 ~~/org/agenda/~
+与 capture/refile，又避免新机器首次空闲时连弹 7 次文件缺失提示）；另有
 ~after-save-hook~（只对 ~org-agenda-files~ 里的文件）与一个每天 00:01 的定时器保证跨天不漏。
 五条设置都是改动：~appt-message-warning-time 15~（默认 12）、~appt-display-interval 5~（默认 3）、
 ~appt-display-diary nil~（默认 t，不在提醒里塞整份 diary）、~appt-audible nil~（默认 t，不响铃）、
@@ -8569,14 +7826,22 @@ Org 的计时模块（源文件 Commentary：Org mode 的 clocking 代码）。�
 (use-package appt
   :require-incrementally (org-agenda t)
   :preface
+  (defvar org-agenda-files)
   (defvar +appt-refresh-timer nil
     "Timer for deferred appointment refreshes.")
+  (defun +appt-refresh-now ()
+    "Refresh appointments from existing `org-agenda-files' only."
+    (when (and (bound-and-true-p org-agenda-files)
+               (listp org-agenda-files))
+      (let ((org-agenda-files (seq-filter #'file-exists-p org-agenda-files)))
+        (when org-agenda-files
+          (org-agenda-to-appt t)))))
   (defun +appt-refresh ()
     "Schedule one appointment refresh after Emacs becomes idle."
     (when +appt-refresh-timer
       (cancel-timer +appt-refresh-timer))
     (setq +appt-refresh-timer
-          (run-with-idle-timer 0.75 nil #'org-agenda-to-appt t)))
+          (run-with-idle-timer 0.75 nil #'+appt-refresh-now)))
   :hook (((org-capture-after-finalize
            org-after-todo-state-change) . +appt-refresh))
   :config
@@ -8638,7 +7903,7 @@ README：给 Org 加上最基本的番茄钟。默认是 25 分钟工作、5 分
 
 这一章是 Git 的三层，不是一个包：内置 ~vc~ 是地基（打开文件时知道它在哪个仓库里），~diff-hl~ 在
 ~vc~ 之上把未提交的改动画到 fringe，Magit 家族是在同一份 Git 数据上的另一套 UI。三层共存不是浪费，
-它们回答三个不同的问题。13 个包按这个顺序排：先地基与 diff，再 Magit 与其周边，最后是三个只做单个
+它们回答三个不同的问题。12 个包按这个顺序排：先地基与 diff，再 Magit 与其周边，最后是几个只做单个
 动作的小包。
 
 *** The =init-emacs-vcs.el= section for ~vc~
@@ -8677,9 +7942,8 @@ README：给 Org 加上最基本的番茄钟。默认是 25 分钟工作、5 分
 README 第一句：生成 GitHub/Bitbucket/GitLab 等仓库里当前文件与当前行（或活动区域）的 URL 的交互命令；
 ~git-link-commit~ 给当前 commit、~git-link-homepage~ 给仓库首页，URL 进 kill ring。
 
-~C-, g~ 前缀下正好对应这三件事：~l~ = 当前文件当前位置、~c~ = 当前 commit、~h~ = 首页。
-它和本模块后面的 ~browse-at-remote~ 功能重叠，两个都留着是因为 git-link 的三个命令在 Dired、Magit、
-VC revision 与 Tramp 里都能用（README 明说），而 browse-at-remote 的入口是 ~C-x v~ 前缀下的一个键。
+~C-, g~ 前缀下正好对应这三件事：~l~ = 当前文件当前位置、~c~ = 当前 commit、~h~ = 首页；
+三个命令在 Dired、Magit、VC revision 与 TRAMP 里都能用（README 明说），覆盖了远端仓库链接的全部常用场景。
 
 + 包名（MELPA）：~git-link~
 + Git 仓库：
@@ -8700,7 +7964,7 @@ README 开头：~diff-hl-mode~ 在窗口侧边高亮未提交的改动，可以�
 stage/unstage——也就是通常说的「source control gutter indicators」；非图形终端没有 fringe 时，只要
 ~diff-hl-fallback-to-margin~ 非 nil 就退回用 margin。
 
-三个 hook 分别覆盖全局、~vc-dir~ 与 dired；六个键在 ~C-c v~ 下（显示 hunk、revert、前后跳、stage）。
+三个 hook 分别覆盖全局、~vc-dir~ 与 dired；五个键在 ~C-c v~ 下（显示 hunk、revert、前后跳、stage）。
 ~vc-git-diff-switches '("--histogram")~ 换 diff 算法；~diff-hl-fallback-to-margin t~ 是上面那条终端
 路径。两处 fringe face 被换成 ~diff-refine-*~ 系列，好处是颜色跟着主题的 diff 面走，不必单独调。
 
@@ -8725,8 +7989,7 @@ advice ~ws-butler-after-save~（保存后 ~ws-butler~ 会把 buffer 恢复成「
               ("C-c v r" . diff-hl-revert-hunk)
               ("C-c v [" . diff-hl-previous-hunk)
               ("C-c v ]" . diff-hl-next-hunk)
-              ("C-c v s" . diff-hl-stage-current-hunk)
-              ("C-c v u" . diff-hl-revert-hunk))
+              ("C-c v s" . diff-hl-stage-current-hunk))
   :config
   (setq
    ;; A slightly faster algorithm for diffing
@@ -8979,14 +8242,14 @@ token），而不是用类型谓词——~remoto-forgejo~ 继承 ~remoto-github~
 用类型判断会把 GitHub 的 token 递给 Codeberg。
 注释里记了版本事实：remoto 2.5 删了 ~remoto--find-github-token~，token 现在由 ~remoto--find-token~ 读。
 
-+ 包名（GitHub agzam/remoto.el）：~remoto~
++ 包名（MELPA）：~remoto~
 + Git 仓库：
   - GitHub：<https://github.com/agzam/remoto.el>
 
 #+begin_src emacs-lisp :tangle core/init-emacs-vcs.el :mkdirp yes
 ;; [remoto] Browse GitHub repositories without cloning
 (use-package remoto
-  :straight (:host github :repo "agzam/remoto.el")
+  :straight t
   :config
   ;; remoto 2.5 removed `remoto--find-github-token'.  GitHub tokens are now
   ;; read by `remoto--find-token'; keep taking them from `gh auth token'.
@@ -9055,26 +8318,6 @@ flymake。于是冲突从「看不见的文本」变成 flymake 列表里的一�
          (smerge-mode . +smerge-flymake-setup-h)))
 #+end_src
 
-*** The =init-emacs-vcs.el= section for ~browse-at-remote~
-
-readme.rst：打开 github/gitlab/bitbucket/stash/git.savannah.gnu.org/sourcehut/gitea 上对应的链接，
-支持 file buffer、dired、代表代码的 magit buffer 与 ~vc-annotate~。
-
-本配置只做一件事：把命令绑到 ~vc-prefix-map~ 的 ~B~，于是它在 ~C-x v B~ 上——放在 VC 前缀里而不是
-全局键，是因为它跟 ~C-x v~ 的其它命令一样是「对当前文件的版本控制动作」。
-
-+ 包名（MELPA）：~browse-at-remote~
-+ Git 仓库：
-  - GitHub：<https://github.com/rmuslimov/browse-at-remote>
-
-#+begin_src emacs-lisp :tangle core/init-emacs-vcs.el :mkdirp yes
-;; [browse-at-remote] Open github/gitlab/bitbucket page
-(use-package browse-at-remote
-  :straight t
-  :bind (:map vc-prefix-map
-              ("B" . browse-at-remote)))
-#+end_src
-
 *** The =init-emacs-vcs.el= section for ~git-modes~
 
 README：为各种 Git 配置文件提供 major mode——三个库各自 autoload 到对应文件名：
@@ -9129,32 +8372,8 @@ diff 即使开了 hunk refining 也很难读，这个包只显示改动的词和
 
 ** The =init-emacs-tools.el= module
 
-这一章只有两个包，共同点是「只读」：~speedbar~ 是目录/结构树，~emureader~ 是 PDF/EPUB 阅读器。
-它们都不参与编辑流程，所以这一节短得只有两个 ~use-package~ 和一个 ~provide~。
-
-*** The =init-emacs-tools.el= section for ~speedbar~
-
-内置包，没有 README；据 =speedbar.el= 的 Commentary：它提供一个 frame 或 window，在里面显示文件
-与文件内的位置，可以点开；进一步的自定义见 speedbar 手册。
-
-两行设置：~speedbar-prefer-window t~ 让它占用自己的 window 而不是另开一帧（这样它进的是本配置的
-窗口布局，而不是一个脱离 ~winner~/~popper~ 管辖的新 frame），宽度固定 30。
-它跟 ~init-emacs-window~ 的耦合在那一节：zoom 把 ~speedbar-mode~ 列进 ~zoom-ignored-major-modes~ 并给
-这个 window 设了 ~window-size-fixed 'width~，两边配合，一开 speedbar 才不会被自动平衡改宽度。
-
-+ 包名（Emacs 内置）：~speedbar~
-+ Git 仓库：
-  - GitHub：<https://github.com/emacs-mirror/emacs>（源码随 Emacs 自带）
-
-#+begin_src emacs-lisp :tangle core/init-emacs-tools.el :mkdirp yes
-;;; -*- lexical-binding: t -*-
-
-;; [speedbar]
-(use-package speedbar
-  :init
-  (setq speedbar-prefer-window t
-        speedbar-window-default-width 30))
-#+end_src
+这一章只保留一个不参与编辑流程的只读阅读器包 ~emureader~（PDF/EPUB 等文档阅读），所以整节只有一个
+~use-package~ 和一个 ~provide~。
 
 *** The =init-emacs-tools.el= section for ~emureader~
 
@@ -9162,34 +8381,61 @@ README.org：面向 GNU Emacs 的全能文档阅读器，支持多种主要文�
 ~pdf-tools~ 的替代（drop-in replacement）；原名 The Emacs Reader，包名与动态模块名都改过
 （~reader~ → ~emureader~，~render-core~ → ~emureader-dyn~）。
 
-它是 C 扩展包，所以 recipe 比别的包长，而且 recipe 本身就是这个包在本机的安装说明：
-~:files~ 用 ~module-file-suffix~ 拼出构建产物名，于是 macOS（~.dylib~）与 Linux（~.so~）都命中；
-~:pre-build~ 直接跑 ~make~，并在命令行上递三个赋值：~CC=cc~、~USE_PKGCONFIG=yes~ 与
-~PKG_CONFIG_PATH=...~。后两个的原因写在注释里——它的 Makefile 一发现 nix 就强制
-~USE_PKGCONFIG=off~，然后转头去找 Homebrew 的 mupdf；命令行赋值优先级更高，所以这里直接把
-~USE_PKGCONFIG=yes~ 与 Home Manager 的 pkgconfig 路径递进去。删掉这段 recipe，包还在，但下次重编译
-就找不到 mupdf。
+它是 C 扩展包，所以 recipe 比别的包长，而且由 ~+emureader-pre-build-command~ 按环境动态探测
+mupdf：先查 Home Manager 的 ~lib/pkgconfig/mupdf.pc~（命中则传 ~USE_PKGCONFIG=yes~ 与对应的
+~PKG_CONFIG_PATH~，绕过上游 Makefile 在 macOS 上默认关闭 pkg-config 的逻辑），再查 Homebrew 的
+mupdf（命中则直接跑 ~make module CC=cc~ 走上游 ~brew --prefix mupdf~），接着查系统 ~pkg-config~
+与已编译好的 ~emureader-dyn~ 动态模块。~:pre-build~ 用 ~module~ 目标而不是 ~all~，避免上游跑
+~checkdoc~ 并把 ~.elc~ / ~autoloads~ 污染进仓库工作树；若新机器既没有 mupdf 也没有已编译模块，
+外层直接 ~message~ 并跳过注册（不放在 ~use-package~ 的 ~:if~ 里，因为 straight 的 ~:straight~
+先于 ~:if~ 执行），不会打断 ~init.el~。
 
 + 包名（Codeberg MonadicSheep/emureader）：~emureader~
 + Git 仓库：
   - Codeberg：<https://codeberg.org/MonadicSheep/emureader>（仓库已从 =emacs-reader= 改名，旧地址目前靠重定向可用）
 
 #+begin_src emacs-lisp :tangle core/init-emacs-tools.el :mkdirp yes
+;;; -*- lexical-binding: t -*-
+
 ;; [emureader] read docs in emacs.  The package renamed from `reader' and
 ;; its module from `render-core' to `emureader-dyn' (see its Makefile).  The
 ;; upstream repository was renamed from `emacs-reader' to `emureader'; the old
 ;; URL still redirects, but :repo names the current one.  :local-repo keeps the
 ;; existing clone directory and lockfile key.
-(use-package emureader
-  :straight  `(emureader :type git :host codeberg :repo "MonadicSheep/emureader"
-                         :package "emureader" :local-repo "emacs-reader"
-                         :files (:defaults ,(concat "emureader-dyn" module-file-suffix))
-                         ;; The Makefile forces USE_PKGCONFIG off when it finds nix, then
-                         ;; looks for a Homebrew mupdf.  A command-line assignment wins
-                         ;; over that, and this machine's mupdf comes from Home Manager.
-                         :pre-build ("make" "all" "CC=cc" "USE_PKGCONFIG=yes"
-                                     ,(concat "PKG_CONFIG_PATH="
-                                              (expand-file-name "~/.local/state/home-manager/gcroots/current-home/home-path/lib/pkgconfig")))))
+(defun +emureader-pre-build-command ()
+  "Return the `:pre-build' command list for `emureader', or nil if unavailable.
+Prefers Home Manager's `mupdf.pc', then Homebrew's `mupdf', then system
+`pkg-config', then an already-built `emureader-dyn' module.  Uses the
+`module' Makefile target to skip `checkdoc' and avoid `.elc' repo pollution."
+  (when module-file-suffix
+    (let* ((hm-pkgconfig
+            (expand-file-name
+             "~/.local/state/home-manager/gcroots/current-home/home-path/lib/pkgconfig"))
+           (root (or (bound-and-true-p straight-base-dir) user-emacs-directory))
+           (dyn (concat "emureader-dyn" module-file-suffix)))
+      (cond
+       ((file-exists-p (expand-file-name "mupdf.pc" hm-pkgconfig))
+        (list "make" "module" "CC=cc" "USE_PKGCONFIG=yes"
+              (concat "PKG_CONFIG_PATH=" hm-pkgconfig)))
+       ((or (file-exists-p "/opt/homebrew/opt/mupdf/include/mupdf/fitz/version.h")
+            (file-exists-p "/usr/local/opt/mupdf/include/mupdf/fitz/version.h")
+            (and (executable-find "brew")
+                 (eql 0 (call-process "brew" nil nil nil "--prefix" "mupdf"))))
+        '("make" "module" "CC=cc"))
+       ((and (executable-find "pkg-config")
+             (eql 0 (call-process "pkg-config" nil nil nil "--exists" "mupdf")))
+        '("make" "module" "CC=cc" "USE_PKGCONFIG=yes"))
+       ((or (file-exists-p (expand-file-name (concat "straight/build/emureader/" dyn) root))
+            (file-exists-p (expand-file-name (concat "straight/repos/emacs-reader/" dyn) root)))
+        '("make" "module" "CC=cc"))))))
+
+(if-let* ((pre-build (+emureader-pre-build-command)))
+    (use-package emureader
+      :straight `(emureader :type git :host codeberg :repo "MonadicSheep/emureader"
+                            :package "emureader" :local-repo "emacs-reader"
+                            :files (:defaults ,(concat "emureader-dyn" module-file-suffix))
+                            :pre-build ,pre-build))
+  (message "init-emacs-tools: mupdf not found; skipping emureader"))
 #+end_src
 
 *** The =init-emacs-tools.el= section to provide the feature
@@ -9870,15 +9116,14 @@ root/chat auto-fill（按窗口宽自适应，TTY 同样适用），布局交还
 ~telega-autoplay-mode~ 与 ~telega-notifications-mode~ 是 global minor mode，只 ~setq~ 变量
 不会装 hook，本段不再设置。
 
-+ 包名（GitHub zevlg/telega.el）：~telega~
++ 包名（MELPA）：~telega~
 + Git 仓库：
   - GitHub：<https://github.com/zevlg/telega.el>
 + 官方手册：<https://zevlg.github.io/telega.el/>
 
 #+begin_src emacs-lisp :tangle core/init-emacs-web.el :mkdirp yes
 (use-package telega
-  :straight (:host github :repo "zevlg/telega.el"
-                   :files (:defaults "contrib/*.el" "etc"))
+  :straight t
   :require-incrementally
   (password-cache cl-lib find-func emacsbug
                   telega-customize telega-server telega-root telega-ins
@@ -10204,7 +9449,7 @@ text properties are invalid."
         (telega-ins " "))))
   (setq telega-root-auto-fill-margin-columns 4)
 
-  ;; 主题已固定为 ashen-day，不用 enable-theme-functions 自动重绘：该 hook
+  ;; 主题已固定为 modus-operandi，不用 enable-theme-functions 自动重绘：该 hook
   ;; 每次启用/预览主题都要重刷 Telega root 与全部 chat buffer，实测每次换主
   ;; 题多花数秒。确需换主题时，换完手动执行 `M-x +telega-redraw-for-theme'。
   (add-hook 'telega-msg-ignore-predicates
@@ -10221,7 +9466,7 @@ text properties are invalid."
 
 *** The =init-emacs-web.el= section for ~telega-dired-dwim~
 
-=telega.el= 自带的 contrib（recipe 里的 ~:files~ 装了 =contrib/*.el=），Commentary 一句话说清：它
+=telega.el= 自带的 contrib（MELPA recipe 已包含 =contrib= 目录，=telega.el= 加载时自动将其加入 ~load-path~），Commentary 一句话说清：它
 advice 了 ~dired-do-copy~，把 dired 里标记的文件附到可见的 chatbuf 里——在 dired 里标记文件按 ~C~，
 文件就发给那个聊天。
 
@@ -10229,7 +9474,7 @@ advice 了 ~dired-do-copy~，把 dired 里标记的文件附到可见的 chatbuf
 让它在那一刻真的加载，而不是等 dired 里第一次按 ~C~ 才靠 autoload 拉起——那条 advice 必须已经装好，
 否则 ~C~ 就是普通的复制。
 
-+ 包名（GitHub zevlg/telega.el）：~telega-dired-dwim~
++ 包名（MELPA / telega.el contrib）：~telega-dired-dwim~
 + Git 仓库：
   - GitHub：<https://github.com/zevlg/telega.el>
 
@@ -10359,7 +9604,7 @@ Emacs 的 X 后端完成，不再依赖外部的 ~twitter-cli~；Chirp 只做 bu
 （ACP 协议，会话可恢复、可 fork、可 steer）。键位、数据目录、失败模式都不同，所以不是替代关系——
 ~C-c g~ 下可以同时看到两组。两块共用的只有一样东西：模型 id 来自本机 Magpie 网关的 picker。
 
-*** The =init-emacs-ai.el= section for ~gptel~ and ~gptel-agent~
+*** The =init-emacs-ai.el= section for ~gptel~
 
 ~gptel~ README：简单的 LLM 聊天客户端，支持多模型与多后端，「按 Emacs 的精神工作——在任何 buffer
 里随时可用」。
@@ -10368,24 +9613,15 @@ backend 是三处约束的合成：~gptel-make-openai~ 指向本机 Magpie 网�
 host 不是 ~api.openai.com~ 所以走 =/v1/chat/completions=；~:stream t~ 必须显式给，否则不流式；
 ~:models~ 里没列出的模型会被丢掉。用 ~setq-default~ 是因为 ~gptel-backend~ 是 buffer-local。
 模型 id 不在本文件里定：~+gptel-magpie-store~ 是本机 Magpie（一个 WebKit 应用）的
-~localstorage.sqlite3~ 路径，~+gptel-magpie-model~ 用 ~sqlite3 -readonly … | xxd -r -p |
-iconv -f UTF-16LE~ 把值从 UTF-16LE blob 里解出来，读不到就退回 ~gptel-model~。
+~localstorage.sqlite3~ 路径，~+gptel-magpie-model~ 先确认数据库与 ~sqlite3~ 存在，再用
+~call-process~（丢弃 stderr 并检查退出码为 0）读出十六进制值并在纯 Elisp 里按 ~utf-16-le~ 解码，
+读不到或出错时干净退回 ~gptel-model~（不再经由 shell 管道，避免 stderr 被当成模型名 ~intern~）。
 =auto/deepseek-flash= 不是 picker 的选择，而是 WorkBuddy 自己的 model id（gptel 不跟随 picker）。
 两个都定义在 ~:init~ 而不是 ~:config~：下一个包的配置要读它们，而那时 ~gptel~ 可能还没加载。
 
-~gptel-agent~ README：一组 tools 与 prompts，让 ~gptel~ 以「agent」方式用任意 LLM 自主完成任务——
-它能访问 web（搜索与抓 URL）、本地文件（读/写/改）、Emacs 的状态（文档与求值）以及 bash；默认除 web
-搜索、抓 URL 与读本地文件外都需要确认，也可以把任务委派给不共享上下文的 sub-agent。
-
-本配置只调一次 ~gptel-agent-update~：tools 的注册归它自己管，这里不逐个开关工具，也不放宽上面那层
-确认默认值——~gptel-confirm-tool-calls~ 显式写成上游默认的 ~'auto~,让写文件、执行 bash 这类调用
-照常弹确认，而不是靠省略去猜默认值。（曾写成 ~nil~,等于全局静音确认，与这段叙述相反。）
-
 + 包名（MELPA）：~gptel~
-+ 包名（MELPA）：~gptel-agent~
 + Git 仓库：
-  - GitHub：<https://github.com/karthink/gptel>（~gptel~）
-  - GitHub：<https://github.com/karthink/gptel-agent>（~gptel-agent~）
+  - GitHub：<https://github.com/karthink/gptel>
 
 #+begin_src emacs-lisp :tangle core/init-emacs-ai.el :mkdirp yes
 ;;; -*- lexical-binding: t -*-
@@ -10394,9 +9630,7 @@ iconv -f UTF-16LE~ 把值从 UTF-16LE blob 里解出来，读不到就退回 ~gp
   :straight t
   :init
   (setq gptel-model 'auto/deepseek-flash
-        gptel-default-mode 'org-mode
-        ;; Upstream default: writing files and running bash still prompt.
-        gptel-confirm-tool-calls 'auto)
+        gptel-default-mode 'org-mode)
   ;; Pi reads Magpie's menu-bar picker from WebKit local storage.
   ;; `auto' is not that choice: it is WorkBuddy's own model id and
   ;; always resolves there.  Defined in :init so agent-shell can read
@@ -10413,13 +9647,29 @@ iconv -f UTF-16LE~ 把值从 UTF-16LE blob 里解出来，读不到就退回 ~gp
     "Return the model currently chosen in Magpie's gateway picker.
 WebKit stores the value as a UTF-16LE blob.  Fall back to whatever
 `gptel-model' already is when the store cannot be read."
-    (let ((chosen (string-trim
-                   (shell-command-to-string
-                    (format "sqlite3 -readonly %s %s | xxd -r -p | iconv -f UTF-16LE"
-                            (shell-quote-argument +gptel-magpie-store)
-                            (shell-quote-argument
-                             "select hex(value) from ItemTable where key='magpie.model'"))))))
-      (if (string-empty-p chosen)
+    (let ((chosen
+           (when (and (file-exists-p +gptel-magpie-store)
+                      (executable-find "sqlite3"))
+             (with-temp-buffer
+               (when (eql 0 (call-process
+                             "sqlite3" nil (list (current-buffer) nil) nil
+                             "-readonly" +gptel-magpie-store
+                             "select hex(value) from ItemTable where key='magpie.model'"))
+                 (let* ((hex (string-trim (buffer-string)))
+                        (len (length hex)))
+                   (when (and (> len 0)
+                              (zerop (% len 4))
+                              (string-match-p "\\`[0-9A-Fa-f]+\\'" hex))
+                     (let ((bytes nil)
+                           (i 0))
+                       (while (< i len)
+                         (push (string-to-number (substring hex i (+ i 2)) 16) bytes)
+                         (setq i (+ i 2)))
+                       (string-trim
+                        (decode-coding-string
+                         (apply #'unibyte-string (nreverse bytes))
+                         'utf-16-le))))))))))
+      (if (or (null chosen) (string-empty-p chosen))
           gptel-model
         (intern chosen))))
   :config
@@ -10437,13 +9687,6 @@ WebKit stores the value as a UTF-16LE blob.  Fall back to whatever
   (add-hook! gptel-post-response-functions #'gptel-end-of-response))
 #+end_src
 
-#+begin_src emacs-lisp :tangle core/init-emacs-ai.el :mkdirp yes
-(use-package gptel-agent
-  :straight t
-  :after gptel
-  :config (gptel-agent-update))
-#+end_src
-
 *** The =init-emacs-ai.el= section for ~gptel-magit~
 
 README：用 ~gptel~ 给 Magit 加 LLM 功能。这个仓库是 ragnard/gptel-magit 的活跃 fork（roife），
@@ -10452,9 +9695,7 @@ fork 说明里列了新加的东西：可选的 commit style、rationale 输入�
 
 recipe 指向 roife 的 fork 而不是 MELPA，原因就是上面那些上游没有的功能。~:hook~ 把它装进
 ~magit-mode~，~:config~ 里定下 body 长度与 commit prompt（取 ~gptel-magit-commit-styles-alist~ 里的
-~Conventional Commits~）。~+gptel-magit-fish~ 是本配置自己加的入口，全文没有调用点：它给外部调用方
-（参数是一个 FIFO 路径）用——生成成功就往 FIFO 写 ~"0"~ 加 message，失败写 ~"1"~ 加状态或错误，做法
-是往 gptel 的 ~:post~ 里追加一个写 FIFO 的回调，不碰生成流程本身。
+~Conventional Commits~）。
 
 + 包名（GitHub roife/gptel-magit）：~gptel-magit~
 + Git 仓库：
@@ -10467,221 +9708,181 @@ recipe 指向 roife 的 fork 而不是 MELPA，原因就是上面那些上游没
   :hook ((magit-mode . gptel-magit-install))
   :config
   (setq gptel-magit-body-length 72
-        gptel-magit-commit-prompt (cdr (assoc "Conventional Commits" gptel-magit-commit-styles-alist)))
-
-  (defun +gptel-magit-fish (fifo insertp)
-    "Generate a message, optionally insert it, and report through FIFO."
-    (let ((commit-buffer (magit-commit-message-buffer))
-          record fsm)
-      (cond
-       ((and insertp (not commit-buffer))
-        (user-error "No commit in progress"))
-       ((and (not insertp) commit-buffer)
-        (user-error "Commit already in progress")))
-      (setq fsm
-            (gptel-magit--generate
-             (lambda (message)
-               (setq record (concat "0" message)))
-             nil commit-buffer "Generating commit message..."))
-      (let ((info (gptel-fsm-info fsm)))
-        (plist-put
-         info :post
-         (append
-          (plist-get info :post)
-          (list
-           (lambda (request-info)
-             (with-temp-buffer
-               (insert
-                (or record
-                    (if (eq (gptel-fsm-state fsm) 'DONE)
-                        "0"
-                      (concat "1" (format "%s"
-                                          (or (plist-get request-info :status)
-                                              (plist-get request-info :error)
-                                              "generation failed"))))))
-               (write-region (point-min) (point-max)
-                             fifo nil 'silent)))))))
-      fsm)))
+        gptel-magit-commit-prompt (cdr (assoc "Conventional Commits" gptel-magit-commit-styles-alist))))
 #+end_src
 
-*** The =init-emacs-ai.el= section for ~gptel-quick~
+*** The =init-emacs-ai.el= section for ~+gptel-quick~
 
-README：一个命令的日常小工具——用 LLM 弹出 point 处的词、活动区域或整段文本的简短解释/摘要；
-popup 里 ~+~ 要更长的版本、~M-w~ 复制、~q~ 关掉。
-
-上游（roife 的 fork）用 posframe 弹窗，这里换成了 render buffer：~+gptel-quick-render-function~ 默认
-~'buffer~，结果流式写进可复用的 ~*gptel-quick: <action>*~ buffer，方向交给
-~split-window-sensibly~（横屏左右分、竖屏上下分；不用 ~display-buffer-below-selected~，那会强制
-上下分）。能工作的前提有两个：流式时每个 chunk 是一次 ~stringp~ 回调、结束时回调 ~t~；非流式路径
+基于 ~gptel-request~ 独立实现的快速查询助手（不再依赖外部 ~roife/gptel-quick~ 与 posframe 弹窗）：
+结果流式写进可复用的 ~*gptel-quick: <action>*~ buffer，窗口方向交给 ~split-window-sensibly~
+（横屏左右分、竖屏上下分；不用 ~display-buffer-below-selected~，那会强制上下分），GUI 与 TTY
+行为完全一致。能工作的前提有两个：流式时每个 chunk 是一次 ~stringp~ 回调、结束时回调 ~t~；非流式路径
 （~gptel-curl--sentinel~）只回调一次、不发完成信号，所以那里要自己调 ~+gptel-quick--show-buffer~。
 reasoning 与 tool 的 chunk 是 cons 而不是 ~nil~，直接忽略——只有 ~nil~ 才表示失败。
 
-四个命令由 ~+gptel-quick-define-command~ 生成（explain / translate / summarize / dict），键位在
-~C-c g~ 下，另外在 ~embark~ 的 general/region map 里各挂一个；~dict~ 的 prompt 是一份词典格式模板，
-多行字符串因此是顶格的。~gptel-quick-word-count~（上游为 ~defvar~，非 ~defcustom~）提前在 ~:init~
-设为 ~50~，使默认的 ~'buffer~ 路径在保持 ~gptel-quick~ 惰性加载的同时就能按
-「~floor(sqrt(文本长度) + 2.5 × gptel-quick-word-count)~」施加 ~gptel-max-tokens~ 上限；
-~gptel-quick-timeout~ 仅影响 posframe 弹窗，留在 ~:config~。
-
-+ 包名（GitHub roife/gptel-quick）：~gptel-quick~
-+ Git 仓库：
-  - GitHub：<https://github.com/roife/gptel-quick>
+入口分两组：~+gptel-quick~ 对当前活动区域或光标处 sexp 做简短解释，绑在 ~embark-general-map~ 的 ~?~；
+另外四个命令由 ~+gptel-quick-define-command~ 生成（explain / translate / summarize / dict），
+键位在 ~C-c g e/t/s/d~ 下，同时挂在 ~embark-region-map~ 的 ~E/T/S/D~。~dict~ 的 prompt 是一份词典格式模板，
+多行字符串因此是顶格的。需要限制响应长度时，按「~floor(sqrt(文本长度) + 2.5 × +gptel-quick-word-count)~」
+（~+gptel-quick-word-count~ 默认 ~50~）动态绑定 ~gptel-max-tokens~。
 
 #+begin_src emacs-lisp :tangle core/init-emacs-ai.el :mkdirp yes
-(use-package gptel-quick
-  :straight (gptel-quick :type git :host github :repo "roife/gptel-quick")
-  :bind (("C-c g e" . +gptel-quick-explain)
-         ("C-c g t" . +gptel-quick-translate-to-chinese)
-         ("C-c g s" . +gptel-quick-summarize)
-         ("C-c g d" . +gptel-quick-dict))
-  :preface
-  ;; [render] Local addition: stream responses into a reusable side-window
-  ;; buffer instead of the fork's posframe popup.
-  (defvar +gptel-quick-render-function 'buffer
-    "Where `+gptel-quick-region-or-buffer' renders results.
-`buffer' streams the response into a reusable \"*gptel-quick:
-<action>*\" buffer displayed in a side window below.  `popup' keeps
-the roife/gptel-quick posframe popup.")
+;; [+gptel-quick] Standalone quick queries built directly on `gptel-request'
+(defvar gptel-max-tokens)
+(defvar embark-general-map)
+(defvar embark-region-map)
+(declare-function gptel-request "gptel")
 
-  (defun +gptel-quick--buffer-name (action)
-    "Return the result buffer name for ACTION."
-    (format "*gptel-quick: %s*" action))
+(defvar +gptel-quick-word-count 50
+  "Approximate word count used to derive `gptel-max-tokens' for quick queries.")
 
-  (defun +gptel-quick--setup-result-buffer (action source)
-    "Return the result buffer for ACTION, documenting SOURCE.
+(defun +gptel-quick--buffer-name (action)
+  "Return the result buffer name for ACTION."
+  (format "*gptel-quick: %s*" action))
+
+(defun +gptel-quick--setup-result-buffer (action source)
+  "Return the result buffer for ACTION, documenting SOURCE.
 Reuse the buffer across rounds, clearing stale contents and setting
 up the header line, major mode and word wrapping."
-    (let ((buffer (get-buffer-create (+gptel-quick--buffer-name action))))
-      (with-current-buffer buffer
-        (erase-buffer)
-        (if (fboundp 'markdown-ts-mode)
-            (markdown-ts-mode)
-          (text-mode))
-        (visual-line-mode 1)
-        (setq header-line-format
-              (format "gptel-quick %s · from %s" action source)))
-      buffer))
-
-  (defun +gptel-quick--insert-chunk (buffer chunk)
-    "Append CHUNK at the end of the result BUFFER."
+  (let ((buffer (get-buffer-create (+gptel-quick--buffer-name action))))
     (with-current-buffer buffer
-      (goto-char (point-max))
-      (insert chunk)))
+      (erase-buffer)
+      (if (fboundp 'markdown-ts-mode)
+          (markdown-ts-mode)
+        (text-mode))
+      (visual-line-mode 1)
+      (setq header-line-format
+            (format "gptel-quick %s · from %s" action source)))
+    buffer))
 
-  (defun +gptel-quick--show-buffer (buffer)
-    "Display the result BUFFER, keeping focus.
+(defun +gptel-quick--insert-chunk (buffer chunk)
+  "Append CHUNK at the end of the result BUFFER."
+  (with-current-buffer buffer
+    (goto-char (point-max))
+    (insert chunk)))
+
+(defun +gptel-quick--show-buffer (buffer)
+  "Display the result BUFFER, keeping focus.
 Reuse an existing window when one already shows BUFFER; otherwise let
 `split-window-sensibly' pick the direction from the window size
 (`split-window-preferred-direction' defaults to `longest' in Emacs 31:
 landscape frames split left-right, portrait frames top-bottom)."
-    ;; NOTE: `display-buffer-below-selected' would force a top-bottom
-    ;; split on every frame, including wide ones.
-    (display-buffer buffer
-                    '((display-buffer-reuse-window
-                       display-buffer-pop-up-window))))
+  ;; NOTE: `display-buffer-below-selected' would force a top-bottom
+  ;; split on every frame, including wide ones.
+  (display-buffer buffer
+                  '((display-buffer-reuse-window
+                     display-buffer-pop-up-window))))
 
-  (defun +gptel-quick--display-buffer-callback (response info)
-    "gptel-request callback rendering RESPONSE into the result buffer.
+(defun +gptel-quick--display-buffer-callback (response info)
+  "gptel-request callback rendering RESPONSE into the result buffer.
 INFO is gptel's request info; its :context is (ACTION SOURCE-BUFFER-NAME)
-as passed by `+gptel-quick-region-or-buffer'.  Append RESPONSE when it
-is a streaming chunk, display the buffer once the stream ends
-(RESPONSE is t), and report quietly on failure."
-    (let* ((context (plist-get info :context))
-           (action (or (nth 0 context) 'quick))
-           (source (or (nth 1 context) "?"))
-           (buffer (or (get-buffer (+gptel-quick--buffer-name action))
-                       (+gptel-quick--setup-result-buffer action source))))
-      (pcase response
-        ((pred stringp)
-         (+gptel-quick--insert-chunk buffer response)
-         ;; NOTE: curl's non-streaming path calls the callback once with
-         ;; the whole response and never sends the `t' completion signal
-         ;; (see `gptel-curl--sentinel'), so show here when INFO says the
-         ;; request did not stream.
-         (unless (plist-get info :stream)
-           (+gptel-quick--show-buffer buffer)
-           (message "gptel-quick: %s response is in %s"
-                    action (buffer-name buffer))))
-        ('t
+as passed by `+gptel-quick--request'.  Append RESPONSE when it is a
+streaming chunk, display the buffer once the stream ends (RESPONSE is t),
+and report quietly on failure."
+  (let* ((context (plist-get info :context))
+         (action (or (nth 0 context) 'quick))
+         (source (or (nth 1 context) "?"))
+         (buffer (or (get-buffer (+gptel-quick--buffer-name action))
+                     (+gptel-quick--setup-result-buffer action source))))
+    (pcase response
+      ((pred stringp)
+       (+gptel-quick--insert-chunk buffer response)
+       ;; NOTE: curl's non-streaming path calls the callback once with
+       ;; the whole response and never sends the `t' completion signal
+       ;; (see `gptel-curl--sentinel'), so show here when INFO says the
+       ;; request did not stream.
+       (unless (plist-get info :stream)
          (+gptel-quick--show-buffer buffer)
-         (message "gptel-quick: %s response is in %s" action (buffer-name buffer)))
-        ((pred null)
-         (message "gptel-quick failed: %s"
-                  (or (plist-get info :error) (plist-get info :status) "unknown")))
-        ;; NOTE: reasoning and tool chunks arrive as cons cells
-        ;; (streaming deepseek models send `reasoning' chunks).  Only
-        ;; nil means failure, so these are silently skipped.
-        (_ nil))))
+         (message "gptel-quick: %s response is in %s"
+                  action (buffer-name buffer))))
+      ('t
+       (+gptel-quick--show-buffer buffer)
+       (message "gptel-quick: %s response is in %s" action (buffer-name buffer)))
+      ((pred null)
+       (message "gptel-quick failed: %s"
+                (or (plist-get info :error) (plist-get info :status) "unknown")))
+      ;; NOTE: reasoning and tool chunks arrive as cons cells
+      ;; (streaming deepseek models send `reasoning' chunks).  Only
+      ;; nil means failure, so these are silently skipped.
+      (_ nil))))
 
-  (defun +gptel-quick-region-or-buffer (system-message &optional limit-response thing action)
-    "Run `gptel-quick' on THING, the active region, or the buffer.
-Preserve SYSTEM-MESSAGE when requesting another response with `+'.  When
-LIMIT-RESPONSE is non-nil, apply gptel-quick's count-derived token limit.
-Render into the ACTION result buffer when `+gptel-quick-render-function'
-is `buffer'."
-    (let* ((query-text
-            (if thing
-                (or (thing-at-point thing t)
-                    (user-error "No %s at point" thing))
-              (if (use-region-p)
-                  (buffer-substring-no-properties (region-beginning) (region-end))
-                (buffer-substring-no-properties (point-min) (point-max)))))
-           (action (or action 'quick)))
-      (when (string-empty-p query-text)
-        (user-error "Buffer is empty"))
-      (if (eq +gptel-quick-render-function 'popup)
-          (progn
-            (require 'gptel-quick)
-            (gptel-quick query-text nil
-                         (append (list :system system-message)
-                                 (unless limit-response
-                                   (list :max-tokens nil)))))
-        ;; NOTE: mirror gptel-quick's count-derived token cap.
-        ;; `gptel-quick-word-count' (a defvar in gptel-quick.el) is
-        ;; initialized in :init so the default `buffer' path enforces
-        ;; `gptel-max-tokens' without eagerly loading `gptel-quick'.
-        ;; NOTE: the popup path pulls gptel in through `gptel-quick';
-        ;; the buffer path calls `gptel-request' directly, so make sure
-        ;; gptel itself is loaded first.
-        (unless (fboundp 'gptel-request)
-          (require 'gptel))
-        (let ((gptel-max-tokens
-               (when (and limit-response (boundp 'gptel-quick-word-count))
-                 (floor (+ (sqrt (length query-text))
-                           (* 2.5 gptel-quick-word-count))))))
-          (+gptel-quick--setup-result-buffer action (buffer-name))
-          (gptel-request query-text
-            :system system-message
-            ;; NOTE: `gptel-request' defaults :stream to nil, and a
-            ;; non-streaming run never sends the `t' completion
-            ;; signal that displays the buffer.  gptel still gates
-            ;; this on `gptel-stream', `gptel-use-curl' and the
-            ;; backend's own :stream flag.
-            :stream t
-            :context (list action (buffer-name))
-            :callback #'+gptel-quick--display-buffer-callback)))))
+(defun +gptel-quick--request (query-text system-message &optional limit-response action word-count)
+  "Send QUERY-TEXT to `gptel-request' with SYSTEM-MESSAGE into ACTION's buffer.
+When LIMIT-RESPONSE is non-nil, cap `gptel-max-tokens' from QUERY-TEXT
+length and WORD-COUNT (defaulting to `+gptel-quick-word-count')."
+  (when (or (null query-text) (string-empty-p query-text))
+    (user-error "Nothing to send to gptel"))
+  (unless (fboundp 'gptel-request)
+    (require 'gptel))
+  (let* ((action (or action 'quick))
+         (count (or word-count +gptel-quick-word-count))
+         (gptel-max-tokens
+          (when limit-response
+            (floor (+ (sqrt (length query-text))
+                      (* 2.5 count))))))
+    (+gptel-quick--setup-result-buffer action (buffer-name))
+    (gptel-request query-text
+      :system system-message
+      ;; NOTE: `gptel-request' defaults :stream to nil, and a
+      ;; non-streaming run never sends the `t' completion
+      ;; signal that displays the buffer.  gptel still gates
+      ;; this on `gptel-stream', `gptel-use-curl' and the
+      ;; backend's own :stream flag.
+      :stream t
+      :context (list action (buffer-name))
+      :callback #'+gptel-quick--display-buffer-callback)))
 
-  (defmacro +gptel-quick-define-command (name doc prompt &optional limit thing action)
-    "Define NAME as a gptel-quick action over the region or buffer."
-    `(defun ,name ()
-       ,doc (interactive)
-       (+gptel-quick-region-or-buffer ,prompt ,limit ,thing ,action)))
+(defun +gptel-quick (query-text &optional count)
+  "Briefly explain QUERY-TEXT (active region or sexp at point) in a result buffer.
+Optional prefix argument COUNT overrides `+gptel-quick-word-count'."
+  (interactive
+   (list (if (use-region-p)
+             (buffer-substring-no-properties (region-beginning) (region-end))
+           (thing-at-point 'sexp t))
+         current-prefix-arg))
+  (let ((count (if count (prefix-numeric-value count) +gptel-quick-word-count)))
+    (+gptel-quick--request
+     query-text
+     (format "Explain in %d words or fewer." count)
+     t 'quick count)))
 
-  (+gptel-quick-define-command +gptel-quick-explain
-                               "Explain the active region, or the whole buffer, in Chinese."
-                               "Explain in clear Chinese, preserving necessary context and details." t nil 'explain)
+(defun +gptel-quick-region-or-buffer (system-message &optional limit-response thing action)
+  "Run a quick `gptel-request' on THING, the active region, or the buffer.
+Send SYSTEM-MESSAGE as the system prompt.  When LIMIT-RESPONSE is non-nil,
+apply the word-count-derived token limit.  Stream results into ACTION's
+reusable result buffer."
+  (let ((query-text
+         (if thing
+             (or (thing-at-point thing t)
+                 (user-error "No %s at point" thing))
+           (if (use-region-p)
+               (buffer-substring-no-properties (region-beginning) (region-end))
+             (buffer-substring-no-properties (point-min) (point-max))))))
+    (when (string-empty-p query-text)
+      (user-error "Buffer is empty"))
+    (+gptel-quick--request query-text system-message limit-response action)))
 
-  (+gptel-quick-define-command +gptel-quick-translate-to-chinese
-                               "Translate the active region, or the whole buffer, to Chinese."
-                               "Translate into fluent Chinese." nil nil 'translate)
+(defmacro +gptel-quick-define-command (name doc prompt &optional limit thing action)
+  "Define NAME as a quick gptel action over the region or buffer."
+  `(defun ,name ()
+     ,doc (interactive)
+     (+gptel-quick-region-or-buffer ,prompt ,limit ,thing ,action)))
 
-  (+gptel-quick-define-command +gptel-quick-summarize
-                               "Summarize the active region, or the whole buffer, in Chinese."
-                               "Summarize in Chinese while preserving details and key information." t nil 'summarize)
+(+gptel-quick-define-command +gptel-quick-explain
+                             "Explain the active region, or the whole buffer, in Chinese."
+                             "Explain in clear Chinese, preserving necessary context and details." t nil 'explain)
 
-  (+gptel-quick-define-command +gptel-quick-dict
-                               "Explain the word at point in dictionary style."
-                               "Given a word, explain it in the style of a concise English dictionary entry,
+(+gptel-quick-define-command +gptel-quick-translate-to-chinese
+                             "Translate the active region, or the whole buffer, to Chinese."
+                             "Translate into fluent Chinese." nil nil 'translate)
+
+(+gptel-quick-define-command +gptel-quick-summarize
+                             "Summarize the active region, or the whole buffer, in Chinese."
+                             "Summarize in Chinese while preserving details and key information." t nil 'summarize)
+
+(+gptel-quick-define-command +gptel-quick-dict
+                             "Explain the word at point in dictionary style."
+                             "Given a word, explain it in the style of a concise English dictionary entry,
 and add accurate Chinese translations for each sense. Preserve the compact dictionary
 format in plain text rather than giving a long explanatory article or markdown document.
 No need for chinese in sentences.
@@ -10696,19 +9897,19 @@ Use this format:
 • ...
 2. English definition **中文**
      *Example sentence.*"
-                               nil 'word 'dict)
+                             nil 'word 'dict)
 
-  (with-eval-after-load 'embark
-    (keymap-set embark-general-map "?" #'gptel-quick)
-    (keymap-set embark-region-map "E" #'+gptel-quick-explain)
-    (keymap-set embark-region-map "T" #'+gptel-quick-translate-to-chinese)
-    (keymap-set embark-region-map "S" #'+gptel-quick-summarize)
-    (keymap-set embark-region-map "D" #'+gptel-quick-dict))
+(keymap-global-set "C-c g e" #'+gptel-quick-explain)
+(keymap-global-set "C-c g t" #'+gptel-quick-translate-to-chinese)
+(keymap-global-set "C-c g s" #'+gptel-quick-summarize)
+(keymap-global-set "C-c g d" #'+gptel-quick-dict)
 
-  :init
-  (setq gptel-quick-word-count 50)
-  :config
-  (setq gptel-quick-timeout nil))
+(with-eval-after-load 'embark
+  (keymap-set embark-general-map "?" #'+gptel-quick)
+  (keymap-set embark-region-map "E" #'+gptel-quick-explain)
+  (keymap-set embark-region-map "T" #'+gptel-quick-translate-to-chinese)
+  (keymap-set embark-region-map "S" #'+gptel-quick-summarize)
+  (keymap-set embark-region-map "D" #'+gptel-quick-dict))
 #+end_src
 
 *** The =init-emacs-ai.el= section for ~agent-shell~
@@ -10721,10 +9922,8 @@ chat-mode、表格不加斑马纹；~agent-shell-agent-configs~ 只留一个构�
 ~+agent-shell-pi-make-agent-config~，它包住上游的 pi config，把 ~:default-model-id~ 换成读 Magpie
 picker 的函数（~+agent-shell-pi-model-id~ 会补 =magpie/= 前缀，因为 Pi 把第一个斜杠之前当 provider）。
 
-三处覆盖值得单独记：~+agent-shell-dot-subdir~ 把会话数据收敛到 =var/agent-shell/= 下，目录名由
-项目目录名与 ~cwd~ 的 sha1 前 10 位拼成；~+agent-shell-resume-codex-fork~ 在 codex 的
-=session/fork= 之后补一次 =session/resume=（不补的话事件订阅丢了、历史会被重放），它挂在
-~agent-shell--send-request~ 上、深度 -50，好让 ~agent-shell-btw~ 的 advice 先看到 fork id；
+两处覆盖值得单独记：~+agent-shell-dot-subdir~ 把会话数据收敛到 =var/agent-shell/= 下，目录名由
+项目目录名与 ~cwd~ 的 sha1 前 10 位拼成；
 ~agent-shell--update-bootstrapping-fragment~ 被 ~:override~ 成 ~ignore~（不要那段引导文字）。
 header 里另加了可点的选项：~+agent-shell-extend-header-model~ 把 ~collaboration_mode~ 与
 ~fast-mode~ 渲染成 header 按钮。
@@ -10732,14 +9931,14 @@ header 里另加了可点的选项：~+agent-shell-extend-header-model~ 把 ~col
 键位上 ~M-<return>~ 留给 ~agent-shell-submit-override~——它 steer 正在跑的 turn，普通换行留给
 shell-maker 的 ~S-<return>~，两者不能互换。
 
-+ 包名（GitHub xenodium/agent-shell）：~agent-shell~
++ 包名（MELPA）：~agent-shell~
 + Git 仓库：
   - GitHub：<https://github.com/xenodium/agent-shell>
 + 官方手册：<https://20y.hu/~slink/journal/agent-shell/index.html>
 
 #+begin_src emacs-lisp :tangle core/init-emacs-ai.el :mkdirp yes
 (use-package agent-shell
-  :straight (:type git :host github :repo "xenodium/agent-shell")
+  :straight t
   :require-incrementally
   (acp-traffic acp comint shell shell-maker transient
                agent-shell-faces agent-shell-work-buffer agent-shell-project
@@ -10770,34 +9969,6 @@ shell-maker 的 ~S-<return>~，两者不能互换。
       (expand-file-name
        (file-name-concat project-key ".agent-shell" subdir)
        (locate-user-emacs-file "var/agent-shell/"))))
-
-  (cl-defun +agent-shell-resume-codex-fork
-      (original &rest args &key state client request buffer on-success on-failure
-                &allow-other-keys)
-    "Resume Codex forks before completing their initialization.
-This restores the event subscription without replaying history."
-    (when (and (equal (map-elt request :method) "session/fork")
-               (eq (map-nested-elt state '(:agent-config :identifier)) 'codex)
-               (map-elt state :supports-session-resume))
-      (setf (plist-get args :on-success)
-            (lambda (fork-response)
-              (let ((id (map-elt fork-response 'sessionId))
-                    (params (map-elt request :params)))
-                (unless (and (stringp id) (not (string-empty-p id))
-                             (not (equal id (map-elt params 'sessionId))))
-                  (error "Invalid fork session ID"))
-                (agent-shell--send-request
-                 :state state :client client :buffer (or buffer (map-elt state :buffer))
-                 :request (acp-make-session-resume-request
-                           :session-id id :cwd (map-elt params 'cwd)
-                           :mcp-servers (map-elt params 'mcpServers)
-                           :meta (map-elt params '_meta))
-                 :on-success (lambda (resume-response)
-                               (funcall on-success
-                                        (map-merge 'alist fork-response resume-response
-                                                   `((sessionId . ,id)))))
-                 :on-failure on-failure)))))
-    (apply original args))
   :init
   (defun +agent-shell-pi-model-id (model)
     "Prefix MODEL with magpie/ unless it already names that provider.
@@ -10875,11 +10046,7 @@ Pi treats the text before the first slash as the provider, so
               (string-join parts " · ")))
       model))
 
-  (advice-add #'agent-shell--update-bootstrapping-fragment :override #'ignore)
-  ;; Run outside agent-shell-btw's request advice: it records the fork ID
-  ;; before resume, allowing its normal close hook to clean up after failures.
-  (advice-add #'agent-shell--send-request :around
-              #'+agent-shell-resume-codex-fork '((depth . -50))))
+  (advice-add #'agent-shell--update-bootstrapping-fragment :override #'ignore))
 #+end_src
 
 *** The =init-emacs-ai.el= section for the ~agent-shell~ extensions
@@ -10903,7 +10070,7 @@ transcript 目录改到 =var/agent-shell/remote-transcripts/= 后开 mode；atte
 + 包名（GitHub roife/agent-shell-btw）：~agent-shell-btw~
 + 包名（GitHub ultronozm/agent-shell-links.el）：~agent-shell-links~
 + 包名（GitHub junyi-hou/agent-shell-tramp）：~agent-shell-tramp~
-+ 包名（GitHub ultronozm/agent-shell-attention.el）：~agent-shell-attention~
++ 包名（MELPA）：~agent-shell-attention~
 + Git 仓库：
   - GitHub：<https://github.com/roife/agent-shell-fork-tree>
   - GitHub：<https://github.com/roife/agent-shell-btw>
@@ -10971,7 +10138,7 @@ transcript 目录改到 =var/agent-shell/remote-transcripts/= 后开 mode；atte
 
 #+begin_src emacs-lisp :tangle core/init-emacs-ai.el :mkdirp yes
 (use-package agent-shell-attention
-  :straight (:type git :host github :repo "ultronozm/agent-shell-attention.el")
+  :straight t
   :commands agent-shell-attention-mode
   :hook (agent-shell-mode . +agent-shell-attention-enable)
   :bind (("C-c g j" . agent-shell-attention-jump)
@@ -11052,53 +10219,6 @@ grok config 调 ~agent-review~——于是「评审者」固定成 Grok Build，
     (require 'agent-review)
     (require 'agent-shell-xai)
     (agent-review (agent-shell-xai-make-grok-config))))
-#+end_src
-
-*** The =init-emacs-ai.el= section for ~gptel-copilot~ (disabled)
-
-只有 recipe：=roife/gptel-copilot= 本地没有克隆，因此也没有 README 可引，这里只写 recipe 与用法意图，
-不描述它的行为。
-
-从 ~use-package~ 的写法看，它是 ~gptel~ 之上的 inline 补全：~prog-mode~ 下开
-~gptel-copilot-mode~，~C-e~ / ~M-f~ 被换成「有候选就接受、没有就退回原本的移动命令」；backend 是
-OpenAI OAuth（~gptel-openai-oauth~），与本章主用的 Magpie 网关是两套凭据。
-~:disabled~ 就是因为它现在只有 OAuth 那套凭据可用；留着是因为那两个命令展示了「补全没有候选时退回
-原本的移动命令」这个写法，删掉就只剩 git 历史可查。
-
-+ 包名（GitHub roife/gptel-copilot）：~gptel-copilot~
-+ Git 仓库：
-  - GitHub：<https://github.com/roife/gptel-copilot>
-
-#+begin_src emacs-lisp :tangle core/init-emacs-ai.el :mkdirp yes
-;; [gptel-copilot] gptel-powered inline code completion
-(use-package gptel-copilot
-  :disabled
-  :straight (:type git :host github :repo "roife/gptel-copilot")
-  :commands gptel-copilot-mode
-  :preface
-  (defun +gptel-copilot-complete ()
-    "Accept the completion, or move to the end of code or line."
-    (interactive)
-    (or (gptel-copilot-accept-completion)
-        (mwim-end-of-code-or-line)))
-
-  (defun +gptel-copilot-complete-word ()
-    "Accept one completion word, or move forward one word."
-    (interactive)
-    (or (gptel-copilot-accept-completion-by-word 1)
-        (forward-word)))
-
-  :hook (prog-mode . gptel-copilot-mode)
-  :bind (:map gptel-copilot-mode-map
-              ("C-e" . +gptel-copilot-complete)
-              ("M-f" . +gptel-copilot-complete-word))
-  :config
-  (require 'gptel-openai-oauth)
-
-  (setq gptel-copilot-model 'gpt-6-luna
-        gptel-copilot-idle-delay 0.2
-        gptel-copilot-backend (gptel-make-openai-oauth "OpenAI OAuth Inline"
-                                :request-params '(:reasoning (:effort "low")))))
 #+end_src
 
 *** The =init-emacs-ai.el= section to provide the feature

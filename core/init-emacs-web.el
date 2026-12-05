@@ -281,8 +281,7 @@ of spawning a process that can only fail."
   )
 
 (use-package telega
-  :straight (:host github :repo "zevlg/telega.el"
-                   :files (:defaults "contrib/*.el" "etc"))
+  :straight t
   :require-incrementally
   (password-cache cl-lib find-func emacsbug
                   telega-customize telega-server telega-root telega-ins
@@ -608,7 +607,7 @@ text properties are invalid."
         (telega-ins " "))))
   (setq telega-root-auto-fill-margin-columns 4)
 
-  ;; 主题已固定为 ashen-day，不用 enable-theme-functions 自动重绘：该 hook
+  ;; 主题已固定为 modus-operandi，不用 enable-theme-functions 自动重绘：该 hook
   ;; 每次启用/预览主题都要重刷 Telega root 与全部 chat buffer，实测每次换主
   ;; 题多花数秒。确需换主题时，换完手动执行 `M-x +telega-redraw-for-theme'。
   (add-hook 'telega-msg-ignore-predicates

@@ -4,9 +4,7 @@
   :straight t
   :init
   (setq gptel-model 'auto/deepseek-flash
-        gptel-default-mode 'org-mode
-        ;; Upstream default: writing files and running bash still prompt.
-        gptel-confirm-tool-calls 'auto)
+        gptel-default-mode 'org-mode)
   ;; Pi reads Magpie's menu-bar picker from WebKit local storage.
   ;; `auto' is not that choice: it is WorkBuddy's own model id and
   ;; always resolves there.  Defined in :init so agent-shell can read
@@ -23,13 +21,29 @@
     "Return the model currently chosen in Magpie's gateway picker.
 WebKit stores the value as a UTF-16LE blob.  Fall back to whatever
 `gptel-model' already is when the store cannot be read."
-    (let ((chosen (string-trim
-                   (shell-command-to-string
-                    (format "sqlite3 -readonly %s %s | xxd -r -p | iconv -f UTF-16LE"
-                            (shell-quote-argument +gptel-magpie-store)
-                            (shell-quote-argument
-                             "select hex(value) from ItemTable where key='magpie.model'"))))))
-      (if (string-empty-p chosen)
+    (let ((chosen
+           (when (and (file-exists-p +gptel-magpie-store)
+                      (executable-find "sqlite3"))
+             (with-temp-buffer
+               (when (eql 0 (call-process
+                             "sqlite3" nil (list (current-buffer) nil) nil
+                             "-readonly" +gptel-magpie-store
+                             "select hex(value) from ItemTable where key='magpie.model'"))
+                 (let* ((hex (string-trim (buffer-string)))
+                        (len (length hex)))
+                   (when (and (> len 0)
+                              (zerop (% len 4))
+                              (string-match-p "\\`[0-9A-Fa-f]+\\'" hex))
+                     (let ((bytes nil)
+                           (i 0))
+                       (while (< i len)
+                         (push (string-to-number (substring hex i (+ i 2)) 16) bytes)
+                         (setq i (+ i 2)))
+                       (string-trim
+                        (decode-coding-string
+                         (apply #'unibyte-string (nreverse bytes))
+                         'utf-16-le))))))))))
+      (if (or (null chosen) (string-empty-p chosen))
           gptel-model
         (intern chosen))))
   :config
@@ -46,207 +60,170 @@ WebKit stores the value as a UTF-16LE blob.  Fall back to whatever
   (add-hook! gptel-post-stream-hook #'gptel-auto-scroll)
   (add-hook! gptel-post-response-functions #'gptel-end-of-response))
 
-(use-package gptel-agent
-  :straight t
-  :after gptel
-  :config (gptel-agent-update))
-
 (use-package gptel-magit
   :straight (gptel-magit :type git :host github :repo "roife/gptel-magit")
   :require-incrementally (magit t)
   :hook ((magit-mode . gptel-magit-install))
   :config
   (setq gptel-magit-body-length 72
-        gptel-magit-commit-prompt (cdr (assoc "Conventional Commits" gptel-magit-commit-styles-alist)))
+        gptel-magit-commit-prompt (cdr (assoc "Conventional Commits" gptel-magit-commit-styles-alist))))
 
-  (defun +gptel-magit-fish (fifo insertp)
-    "Generate a message, optionally insert it, and report through FIFO."
-    (let ((commit-buffer (magit-commit-message-buffer))
-          record fsm)
-      (cond
-       ((and insertp (not commit-buffer))
-        (user-error "No commit in progress"))
-       ((and (not insertp) commit-buffer)
-        (user-error "Commit already in progress")))
-      (setq fsm
-            (gptel-magit--generate
-             (lambda (message)
-               (setq record (concat "0" message)))
-             nil commit-buffer "Generating commit message..."))
-      (let ((info (gptel-fsm-info fsm)))
-        (plist-put
-         info :post
-         (append
-          (plist-get info :post)
-          (list
-           (lambda (request-info)
-             (with-temp-buffer
-               (insert
-                (or record
-                    (if (eq (gptel-fsm-state fsm) 'DONE)
-                        "0"
-                      (concat "1" (format "%s"
-                                          (or (plist-get request-info :status)
-                                              (plist-get request-info :error)
-                                              "generation failed"))))))
-               (write-region (point-min) (point-max)
-                             fifo nil 'silent)))))))
-      fsm)))
+;; [+gptel-quick] Standalone quick queries built directly on `gptel-request'
+(defvar gptel-max-tokens)
+(defvar embark-general-map)
+(defvar embark-region-map)
+(declare-function gptel-request "gptel")
 
-(use-package gptel-quick
-  :straight (gptel-quick :type git :host github :repo "roife/gptel-quick")
-  :bind (("C-c g e" . +gptel-quick-explain)
-         ("C-c g t" . +gptel-quick-translate-to-chinese)
-         ("C-c g s" . +gptel-quick-summarize)
-         ("C-c g d" . +gptel-quick-dict))
-  :preface
-  ;; [render] Local addition: stream responses into a reusable side-window
-  ;; buffer instead of the fork's posframe popup.
-  (defvar +gptel-quick-render-function 'buffer
-    "Where `+gptel-quick-region-or-buffer' renders results.
-`buffer' streams the response into a reusable \"*gptel-quick:
-<action>*\" buffer displayed in a side window below.  `popup' keeps
-the roife/gptel-quick posframe popup.")
+(defvar +gptel-quick-word-count 50
+  "Approximate word count used to derive `gptel-max-tokens' for quick queries.")
 
-  (defun +gptel-quick--buffer-name (action)
-    "Return the result buffer name for ACTION."
-    (format "*gptel-quick: %s*" action))
+(defun +gptel-quick--buffer-name (action)
+  "Return the result buffer name for ACTION."
+  (format "*gptel-quick: %s*" action))
 
-  (defun +gptel-quick--setup-result-buffer (action source)
-    "Return the result buffer for ACTION, documenting SOURCE.
+(defun +gptel-quick--setup-result-buffer (action source)
+  "Return the result buffer for ACTION, documenting SOURCE.
 Reuse the buffer across rounds, clearing stale contents and setting
 up the header line, major mode and word wrapping."
-    (let ((buffer (get-buffer-create (+gptel-quick--buffer-name action))))
-      (with-current-buffer buffer
-        (erase-buffer)
-        (if (fboundp 'markdown-ts-mode)
-            (markdown-ts-mode)
-          (text-mode))
-        (visual-line-mode 1)
-        (setq header-line-format
-              (format "gptel-quick %s · from %s" action source)))
-      buffer))
-
-  (defun +gptel-quick--insert-chunk (buffer chunk)
-    "Append CHUNK at the end of the result BUFFER."
+  (let ((buffer (get-buffer-create (+gptel-quick--buffer-name action))))
     (with-current-buffer buffer
-      (goto-char (point-max))
-      (insert chunk)))
+      (erase-buffer)
+      (if (fboundp 'markdown-ts-mode)
+          (markdown-ts-mode)
+        (text-mode))
+      (visual-line-mode 1)
+      (setq header-line-format
+            (format "gptel-quick %s · from %s" action source)))
+    buffer))
 
-  (defun +gptel-quick--show-buffer (buffer)
-    "Display the result BUFFER, keeping focus.
+(defun +gptel-quick--insert-chunk (buffer chunk)
+  "Append CHUNK at the end of the result BUFFER."
+  (with-current-buffer buffer
+    (goto-char (point-max))
+    (insert chunk)))
+
+(defun +gptel-quick--show-buffer (buffer)
+  "Display the result BUFFER, keeping focus.
 Reuse an existing window when one already shows BUFFER; otherwise let
 `split-window-sensibly' pick the direction from the window size
 (`split-window-preferred-direction' defaults to `longest' in Emacs 31:
 landscape frames split left-right, portrait frames top-bottom)."
-    ;; NOTE: `display-buffer-below-selected' would force a top-bottom
-    ;; split on every frame, including wide ones.
-    (display-buffer buffer
-                    '((display-buffer-reuse-window
-                       display-buffer-pop-up-window))))
+  ;; NOTE: `display-buffer-below-selected' would force a top-bottom
+  ;; split on every frame, including wide ones.
+  (display-buffer buffer
+                  '((display-buffer-reuse-window
+                     display-buffer-pop-up-window))))
 
-  (defun +gptel-quick--display-buffer-callback (response info)
-    "gptel-request callback rendering RESPONSE into the result buffer.
+(defun +gptel-quick--display-buffer-callback (response info)
+  "gptel-request callback rendering RESPONSE into the result buffer.
 INFO is gptel's request info; its :context is (ACTION SOURCE-BUFFER-NAME)
-as passed by `+gptel-quick-region-or-buffer'.  Append RESPONSE when it
-is a streaming chunk, display the buffer once the stream ends
-(RESPONSE is t), and report quietly on failure."
-    (let* ((context (plist-get info :context))
-           (action (or (nth 0 context) 'quick))
-           (source (or (nth 1 context) "?"))
-           (buffer (or (get-buffer (+gptel-quick--buffer-name action))
-                       (+gptel-quick--setup-result-buffer action source))))
-      (pcase response
-        ((pred stringp)
-         (+gptel-quick--insert-chunk buffer response)
-         ;; NOTE: curl's non-streaming path calls the callback once with
-         ;; the whole response and never sends the `t' completion signal
-         ;; (see `gptel-curl--sentinel'), so show here when INFO says the
-         ;; request did not stream.
-         (unless (plist-get info :stream)
-           (+gptel-quick--show-buffer buffer)
-           (message "gptel-quick: %s response is in %s"
-                    action (buffer-name buffer))))
-        ('t
+as passed by `+gptel-quick--request'.  Append RESPONSE when it is a
+streaming chunk, display the buffer once the stream ends (RESPONSE is t),
+and report quietly on failure."
+  (let* ((context (plist-get info :context))
+         (action (or (nth 0 context) 'quick))
+         (source (or (nth 1 context) "?"))
+         (buffer (or (get-buffer (+gptel-quick--buffer-name action))
+                     (+gptel-quick--setup-result-buffer action source))))
+    (pcase response
+      ((pred stringp)
+       (+gptel-quick--insert-chunk buffer response)
+       ;; NOTE: curl's non-streaming path calls the callback once with
+       ;; the whole response and never sends the `t' completion signal
+       ;; (see `gptel-curl--sentinel'), so show here when INFO says the
+       ;; request did not stream.
+       (unless (plist-get info :stream)
          (+gptel-quick--show-buffer buffer)
-         (message "gptel-quick: %s response is in %s" action (buffer-name buffer)))
-        ((pred null)
-         (message "gptel-quick failed: %s"
-                  (or (plist-get info :error) (plist-get info :status) "unknown")))
-        ;; NOTE: reasoning and tool chunks arrive as cons cells
-        ;; (streaming deepseek models send `reasoning' chunks).  Only
-        ;; nil means failure, so these are silently skipped.
-        (_ nil))))
+         (message "gptel-quick: %s response is in %s"
+                  action (buffer-name buffer))))
+      ('t
+       (+gptel-quick--show-buffer buffer)
+       (message "gptel-quick: %s response is in %s" action (buffer-name buffer)))
+      ((pred null)
+       (message "gptel-quick failed: %s"
+                (or (plist-get info :error) (plist-get info :status) "unknown")))
+      ;; NOTE: reasoning and tool chunks arrive as cons cells
+      ;; (streaming deepseek models send `reasoning' chunks).  Only
+      ;; nil means failure, so these are silently skipped.
+      (_ nil))))
 
-  (defun +gptel-quick-region-or-buffer (system-message &optional limit-response thing action)
-    "Run `gptel-quick' on THING, the active region, or the buffer.
-Preserve SYSTEM-MESSAGE when requesting another response with `+'.  When
-LIMIT-RESPONSE is non-nil, apply gptel-quick's count-derived token limit.
-Render into the ACTION result buffer when `+gptel-quick-render-function'
-is `buffer'."
-    (let* ((query-text
-            (if thing
-                (or (thing-at-point thing t)
-                    (user-error "No %s at point" thing))
-              (if (use-region-p)
-                  (buffer-substring-no-properties (region-beginning) (region-end))
-                (buffer-substring-no-properties (point-min) (point-max)))))
-           (action (or action 'quick)))
-      (when (string-empty-p query-text)
-        (user-error "Buffer is empty"))
-      (if (eq +gptel-quick-render-function 'popup)
-          (progn
-            (require 'gptel-quick)
-            (gptel-quick query-text nil
-                         (append (list :system system-message)
-                                 (unless limit-response
-                                   (list :max-tokens nil)))))
-        ;; NOTE: mirror gptel-quick's count-derived token cap.
-        ;; `gptel-quick-word-count' (a defvar in gptel-quick.el) is
-        ;; initialized in :init so the default `buffer' path enforces
-        ;; `gptel-max-tokens' without eagerly loading `gptel-quick'.
-        ;; NOTE: the popup path pulls gptel in through `gptel-quick';
-        ;; the buffer path calls `gptel-request' directly, so make sure
-        ;; gptel itself is loaded first.
-        (unless (fboundp 'gptel-request)
-          (require 'gptel))
-        (let ((gptel-max-tokens
-               (when (and limit-response (boundp 'gptel-quick-word-count))
-                 (floor (+ (sqrt (length query-text))
-                           (* 2.5 gptel-quick-word-count))))))
-          (+gptel-quick--setup-result-buffer action (buffer-name))
-          (gptel-request query-text
-            :system system-message
-            ;; NOTE: `gptel-request' defaults :stream to nil, and a
-            ;; non-streaming run never sends the `t' completion
-            ;; signal that displays the buffer.  gptel still gates
-            ;; this on `gptel-stream', `gptel-use-curl' and the
-            ;; backend's own :stream flag.
-            :stream t
-            :context (list action (buffer-name))
-            :callback #'+gptel-quick--display-buffer-callback)))))
+(defun +gptel-quick--request (query-text system-message &optional limit-response action word-count)
+  "Send QUERY-TEXT to `gptel-request' with SYSTEM-MESSAGE into ACTION's buffer.
+When LIMIT-RESPONSE is non-nil, cap `gptel-max-tokens' from QUERY-TEXT
+length and WORD-COUNT (defaulting to `+gptel-quick-word-count')."
+  (when (or (null query-text) (string-empty-p query-text))
+    (user-error "Nothing to send to gptel"))
+  (unless (fboundp 'gptel-request)
+    (require 'gptel))
+  (let* ((action (or action 'quick))
+         (count (or word-count +gptel-quick-word-count))
+         (gptel-max-tokens
+          (when limit-response
+            (floor (+ (sqrt (length query-text))
+                      (* 2.5 count))))))
+    (+gptel-quick--setup-result-buffer action (buffer-name))
+    (gptel-request query-text
+      :system system-message
+      ;; NOTE: `gptel-request' defaults :stream to nil, and a
+      ;; non-streaming run never sends the `t' completion
+      ;; signal that displays the buffer.  gptel still gates
+      ;; this on `gptel-stream', `gptel-use-curl' and the
+      ;; backend's own :stream flag.
+      :stream t
+      :context (list action (buffer-name))
+      :callback #'+gptel-quick--display-buffer-callback)))
 
-  (defmacro +gptel-quick-define-command (name doc prompt &optional limit thing action)
-    "Define NAME as a gptel-quick action over the region or buffer."
-    `(defun ,name ()
-       ,doc (interactive)
-       (+gptel-quick-region-or-buffer ,prompt ,limit ,thing ,action)))
+(defun +gptel-quick (query-text &optional count)
+  "Briefly explain QUERY-TEXT (active region or sexp at point) in a result buffer.
+Optional prefix argument COUNT overrides `+gptel-quick-word-count'."
+  (interactive
+   (list (if (use-region-p)
+             (buffer-substring-no-properties (region-beginning) (region-end))
+           (thing-at-point 'sexp t))
+         current-prefix-arg))
+  (let ((count (if count (prefix-numeric-value count) +gptel-quick-word-count)))
+    (+gptel-quick--request
+     query-text
+     (format "Explain in %d words or fewer." count)
+     t 'quick count)))
 
-  (+gptel-quick-define-command +gptel-quick-explain
-                               "Explain the active region, or the whole buffer, in Chinese."
-                               "Explain in clear Chinese, preserving necessary context and details." t nil 'explain)
+(defun +gptel-quick-region-or-buffer (system-message &optional limit-response thing action)
+  "Run a quick `gptel-request' on THING, the active region, or the buffer.
+Send SYSTEM-MESSAGE as the system prompt.  When LIMIT-RESPONSE is non-nil,
+apply the word-count-derived token limit.  Stream results into ACTION's
+reusable result buffer."
+  (let ((query-text
+         (if thing
+             (or (thing-at-point thing t)
+                 (user-error "No %s at point" thing))
+           (if (use-region-p)
+               (buffer-substring-no-properties (region-beginning) (region-end))
+             (buffer-substring-no-properties (point-min) (point-max))))))
+    (when (string-empty-p query-text)
+      (user-error "Buffer is empty"))
+    (+gptel-quick--request query-text system-message limit-response action)))
 
-  (+gptel-quick-define-command +gptel-quick-translate-to-chinese
-                               "Translate the active region, or the whole buffer, to Chinese."
-                               "Translate into fluent Chinese." nil nil 'translate)
+(defmacro +gptel-quick-define-command (name doc prompt &optional limit thing action)
+  "Define NAME as a quick gptel action over the region or buffer."
+  `(defun ,name ()
+     ,doc (interactive)
+     (+gptel-quick-region-or-buffer ,prompt ,limit ,thing ,action)))
 
-  (+gptel-quick-define-command +gptel-quick-summarize
-                               "Summarize the active region, or the whole buffer, in Chinese."
-                               "Summarize in Chinese while preserving details and key information." t nil 'summarize)
+(+gptel-quick-define-command +gptel-quick-explain
+                             "Explain the active region, or the whole buffer, in Chinese."
+                             "Explain in clear Chinese, preserving necessary context and details." t nil 'explain)
 
-  (+gptel-quick-define-command +gptel-quick-dict
-                               "Explain the word at point in dictionary style."
-                               "Given a word, explain it in the style of a concise English dictionary entry,
+(+gptel-quick-define-command +gptel-quick-translate-to-chinese
+                             "Translate the active region, or the whole buffer, to Chinese."
+                             "Translate into fluent Chinese." nil nil 'translate)
+
+(+gptel-quick-define-command +gptel-quick-summarize
+                             "Summarize the active region, or the whole buffer, in Chinese."
+                             "Summarize in Chinese while preserving details and key information." t nil 'summarize)
+
+(+gptel-quick-define-command +gptel-quick-dict
+                             "Explain the word at point in dictionary style."
+                             "Given a word, explain it in the style of a concise English dictionary entry,
 and add accurate Chinese translations for each sense. Preserve the compact dictionary
 format in plain text rather than giving a long explanatory article or markdown document.
 No need for chinese in sentences.
@@ -261,22 +238,22 @@ Use this format:
 • ...
 2. English definition **中文**
      *Example sentence.*"
-                               nil 'word 'dict)
+                             nil 'word 'dict)
 
-  (with-eval-after-load 'embark
-    (keymap-set embark-general-map "?" #'gptel-quick)
-    (keymap-set embark-region-map "E" #'+gptel-quick-explain)
-    (keymap-set embark-region-map "T" #'+gptel-quick-translate-to-chinese)
-    (keymap-set embark-region-map "S" #'+gptel-quick-summarize)
-    (keymap-set embark-region-map "D" #'+gptel-quick-dict))
+(keymap-global-set "C-c g e" #'+gptel-quick-explain)
+(keymap-global-set "C-c g t" #'+gptel-quick-translate-to-chinese)
+(keymap-global-set "C-c g s" #'+gptel-quick-summarize)
+(keymap-global-set "C-c g d" #'+gptel-quick-dict)
 
-  :init
-  (setq gptel-quick-word-count 50)
-  :config
-  (setq gptel-quick-timeout nil))
+(with-eval-after-load 'embark
+  (keymap-set embark-general-map "?" #'+gptel-quick)
+  (keymap-set embark-region-map "E" #'+gptel-quick-explain)
+  (keymap-set embark-region-map "T" #'+gptel-quick-translate-to-chinese)
+  (keymap-set embark-region-map "S" #'+gptel-quick-summarize)
+  (keymap-set embark-region-map "D" #'+gptel-quick-dict))
 
 (use-package agent-shell
-  :straight (:type git :host github :repo "xenodium/agent-shell")
+  :straight t
   :require-incrementally
   (acp-traffic acp comint shell shell-maker transient
                agent-shell-faces agent-shell-work-buffer agent-shell-project
@@ -307,34 +284,6 @@ Use this format:
       (expand-file-name
        (file-name-concat project-key ".agent-shell" subdir)
        (locate-user-emacs-file "var/agent-shell/"))))
-
-  (cl-defun +agent-shell-resume-codex-fork
-      (original &rest args &key state client request buffer on-success on-failure
-                &allow-other-keys)
-    "Resume Codex forks before completing their initialization.
-This restores the event subscription without replaying history."
-    (when (and (equal (map-elt request :method) "session/fork")
-               (eq (map-nested-elt state '(:agent-config :identifier)) 'codex)
-               (map-elt state :supports-session-resume))
-      (setf (plist-get args :on-success)
-            (lambda (fork-response)
-              (let ((id (map-elt fork-response 'sessionId))
-                    (params (map-elt request :params)))
-                (unless (and (stringp id) (not (string-empty-p id))
-                             (not (equal id (map-elt params 'sessionId))))
-                  (error "Invalid fork session ID"))
-                (agent-shell--send-request
-                 :state state :client client :buffer (or buffer (map-elt state :buffer))
-                 :request (acp-make-session-resume-request
-                           :session-id id :cwd (map-elt params 'cwd)
-                           :mcp-servers (map-elt params 'mcpServers)
-                           :meta (map-elt params '_meta))
-                 :on-success (lambda (resume-response)
-                               (funcall on-success
-                                        (map-merge 'alist fork-response resume-response
-                                                   `((sessionId . ,id)))))
-                 :on-failure on-failure)))))
-    (apply original args))
   :init
   (defun +agent-shell-pi-model-id (model)
     "Prefix MODEL with magpie/ unless it already names that provider.
@@ -412,11 +361,7 @@ Pi treats the text before the first slash as the provider, so
               (string-join parts " · ")))
       model))
 
-  (advice-add #'agent-shell--update-bootstrapping-fragment :override #'ignore)
-  ;; Run outside agent-shell-btw's request advice: it records the fork ID
-  ;; before resume, allowing its normal close hook to clean up after failures.
-  (advice-add #'agent-shell--send-request :around
-              #'+agent-shell-resume-codex-fork '((depth . -50))))
+  (advice-add #'agent-shell--update-bootstrapping-fragment :override #'ignore))
 
 (use-package agent-shell-fork-tree
   :straight (:type git :host github :repo "roife/agent-shell-fork-tree")
@@ -469,7 +414,7 @@ Pi treats the text before the first slash as the provider, so
   (agent-shell-tramp-mode 1))
 
 (use-package agent-shell-attention
-  :straight (:type git :host github :repo "ultronozm/agent-shell-attention.el")
+  :straight t
   :commands agent-shell-attention-mode
   :hook (agent-shell-mode . +agent-shell-attention-enable)
   :bind (("C-c g j" . agent-shell-attention-jump)
@@ -516,35 +461,5 @@ Pi treats the text before the first slash as the provider, so
     (require 'agent-review)
     (require 'agent-shell-xai)
     (agent-review (agent-shell-xai-make-grok-config))))
-
-;; [gptel-copilot] gptel-powered inline code completion
-(use-package gptel-copilot
-  :disabled
-  :straight (:type git :host github :repo "roife/gptel-copilot")
-  :commands gptel-copilot-mode
-  :preface
-  (defun +gptel-copilot-complete ()
-    "Accept the completion, or move to the end of code or line."
-    (interactive)
-    (or (gptel-copilot-accept-completion)
-        (mwim-end-of-code-or-line)))
-
-  (defun +gptel-copilot-complete-word ()
-    "Accept one completion word, or move forward one word."
-    (interactive)
-    (or (gptel-copilot-accept-completion-by-word 1)
-        (forward-word)))
-
-  :hook (prog-mode . gptel-copilot-mode)
-  :bind (:map gptel-copilot-mode-map
-              ("C-e" . +gptel-copilot-complete)
-              ("M-f" . +gptel-copilot-complete-word))
-  :config
-  (require 'gptel-openai-oauth)
-
-  (setq gptel-copilot-model 'gpt-6-luna
-        gptel-copilot-idle-delay 0.2
-        gptel-copilot-backend (gptel-make-openai-oauth "OpenAI OAuth Inline"
-                                :request-params '(:reasoning (:effort "low")))))
 
 (provide 'init-emacs-ai)
