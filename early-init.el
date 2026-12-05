@@ -14,8 +14,7 @@
           100)
 
 ;; Keep early startup quiet unless we're debugging init.
-(setq ad-redefinition-action 'accept
-      jka-compr-verbose init-file-debug
+(setq jka-compr-verbose init-file-debug
       native-comp-async-report-warnings-errors init-file-debug
       native-comp-warning-on-missing-source init-file-debug
       native-comp-async-on-battery-power nil
@@ -36,42 +35,53 @@
   (setq command-line-x-option-alist nil))
 
 ;; `setopt' can load custom dependencies early for type checks. Keep it from
-;; doing so during init; type checks will still happen when variables are defined.
+;; doing so during init; remove the advice on startup so interactive `setopt'
+;; behaves normally afterwards.
 (when (fboundp 'setopt--set)
   (define-advice setopt--set (:around (fn &rest args) inhibit-load-symbol -90)
     (let ((custom-load-recursion t))
-      (apply fn args))))
+      (apply fn args)))
+  (add-hook 'emacs-startup-hook
+            (lambda ()
+              (advice-remove 'setopt--set 'setopt--set@inhibit-load-symbol))
+            100))
 
 ;; `file-name-handler-alist' is consulted on each call to `require', `load', or
 ;; various file/io functions.  Clear it while starting, restore afterwards.
 (unless (or (daemonp) noninteractive init-file-debug)
   (let ((old-value (default-toplevel-value 'file-name-handler-alist)))
     (put 'file-name-handler-alist 'initial-value (copy-sequence old-value))
+    (set-default-toplevel-value 'file-name-handler-alist nil)
     (define-advice command-line-1 (:around (fn args-left) restore-file-name-handlers)
       (let ((file-name-handler-alist
              (if args-left (copy-sequence old-value) file-name-handler-alist)))
         (funcall fn args-left)))
     (add-hook 'emacs-startup-hook
               (lambda ()
-                "Recover file name handlers."
+                "Recover file name handlers and remove startup advice."
                 (set-default-toplevel-value
                  'file-name-handler-alist
                  (delete-dups
                   (append (default-toplevel-value 'file-name-handler-alist)
-                          old-value))))
+                          old-value)))
+                (advice-remove 'command-line-1 'command-line-1@restore-file-name-handlers))
               101)))
 
 ;; Skip VC backend detection until init-emacs-vcs has decided which backends to
 ;; keep; probing every backend on each file is wasted work during startup.
 (setq vc-handled-backends nil)
 
-;; optimize `load-suffixes'
-(setq load-suffixes '(".elc" ".el")
-      load-file-rep-suffixes '(""))
+;; Trim `load-suffixes' and `load-file-rep-suffixes' during early startup, then
+;; restore their original values before loading the init file.
+(let ((orig-load-suffixes (copy-sequence load-suffixes))
+      (orig-load-file-rep-suffixes (copy-sequence load-file-rep-suffixes)))
+  (setq load-suffixes '(".elc" ".el")
+        load-file-rep-suffixes '(""))
 
-(defun +restore-load-suffixes-h ()
-  "Restore dynamic module suffixes before loading the init file."
-  (setq load-suffixes '(".elc" ".el" ".dylib")))
+  (defun +restore-load-suffixes-h ()
+    "Restore original `load-suffixes' and `load-file-rep-suffixes' before init."
+    (setq load-suffixes orig-load-suffixes
+          load-file-rep-suffixes orig-load-file-rep-suffixes)))
 
 (add-hook 'before-init-hook #'+restore-load-suffixes-h 100)
 
@@ -102,17 +112,14 @@
 ;; manager switchers, and per-frame buffer grouping).
 (add-hook 'after-init-hook (lambda () (set-frame-name "home")))
 
-;; Inhibit startup screen & message.  `inhibit-startup-echo-area-message' only
-;; works when it equals the user name, not when it is merely non-nil.
+;; Inhibit startup screen & echo-area startup message.
 (setq inhibit-startup-screen t
-      inhibit-startup-echo-area-message user-login-name
       inhibit-startup-buffer-menu t
       inhibit-x-resources t
       inhibit-default-init t
       initial-scratch-message nil
       initial-major-mode 'fundamental-mode)
 (advice-add #'display-startup-echo-area-message :override #'ignore)
-(advice-add #'display-startup-screen :override #'ignore)
 
 ;; Suppress flashing at startup
 (setq-default inhibit-redisplay t

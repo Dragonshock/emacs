@@ -19,6 +19,7 @@
   :custom-face
   (org-quote ((t (:inherit org-block-begin-line))))
   :hook ((org-babel-after-execute . org-link-preview-refresh)
+         (org-mode . org-latex-preview-mode)
          (org-mode . (lambda () (setq-local dabbrev-abbrev-skip-leading-regexp "[=*]"))))
   :config
   ;; Org 10.0 dropped the old alias kept in the comments below; preview
@@ -110,7 +111,7 @@
       '(warning org-link)))
   (org-link-set-parameters "file" :face #'+org-file-link-face)
 
-  (define-key org-src-mode-map (kbd "C-c C-c") #'org-edit-src-exit)
+  (keymap-set org-src-mode-map "C-c C-c" #'org-edit-src-exit)
 
   ;; Give custom blocks such as #+begin_question the usual block face.
   (defun +org-fontify-special-blocks (limit)
@@ -179,10 +180,13 @@
 ;; [ob-mermaid] Generate Mermaid diagrams through Org Babel
 (use-package ob-mermaid
   :straight t
-  :require-incrementally t
   :after org
+  :commands (org-babel-execute:mermaid)
   :init
-  (setf (alist-get 'mermaid org-babel-load-languages) t)
+  (with-eval-after-load 'org
+    (org-babel-do-load-languages
+     'org-babel-load-languages
+     (append org-babel-load-languages '((mermaid . t)))))
   :config
   (setq ob-mermaid-default-config-file
         (no-littering-expand-etc-file-name "mermaid/config.json")))
@@ -200,13 +204,6 @@
         org-appear-inside-latex t
         org-appear-delay 0.1
         org-appear-trigger 'always))
-
-;; [org-fragtog] Toggle LaTeX fragment previews when point enters or leaves.
-;; It calls `org-latex-preview' directly, so it does not follow
-;; `org-typst-preview''s keymap remap, and it only matches LaTeX elements.
-(use-package org-fragtog
-  :straight t
-  :hook (org-mode . org-fragtog-mode))
 
 (use-package org-modern
   :straight t

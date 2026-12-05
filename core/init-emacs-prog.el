@@ -152,12 +152,7 @@ Diagnostics for all files are published separately for project listings."
           (with-silent-modifications
             (comint-truncate-buffer))))))
 
-  (add-hook! compilation-filter-hook
-    (defun +compilation--colorize-h ()
-      "Apply ANSI color codes to the compilation buffer."
-      (require 'ansi-color)
-      (let ((inhibit-read-only t))
-        (ansi-color-apply-on-region compilation-filter-start (point)))))
+  (add-hook 'compilation-filter-hook #'ansi-color-compilation-filter)
 
   (add-hook 'compilation-finish-functions #'+compilation-flymake-finish-h))
 
@@ -184,7 +179,7 @@ Diagnostics for all files are published separately for project listings."
   :preface
   (defconst +eglot-auto-start-modes
     '(c-mode c++-mode rust-mode python-mode java-mode
-             c-ts-mode c++-ts-mode rust-ts-mode python-ts-mode)
+             c-ts-mode c++-ts-mode rust-ts-mode python-ts-mode java-ts-mode)
     "Major modes where Eglot should start automatically.")
   :init
   (dolist (mode +eglot-auto-start-modes)
@@ -269,8 +264,8 @@ Diagnostics for all files are published separately for project listings."
   :config
   (setq eldoc-echo-area-display-truncation-message t
         eldoc-echo-area-prefer-doc-buffer t
-        eldoc-echo-area-use-multiline-p nil
-        eldoc-help-at-pt t))
+        eldoc-echo-area-use-multiline-p nil)
+  (setopt eldoc-help-at-pt t))
 
 ;; [help]
 (use-package help
@@ -295,17 +290,17 @@ Diagnostics for all files are published separately for project listings."
 (use-package dumb-jump
   :straight t
   :init
-  (add-hook! xref-backend-functions #'dumb-jump-xref-activate)
+  (add-hook! xref-backend-functions :depth 90 #'dumb-jump-xref-activate)
   :config
-  (setq dumb-jump-prefer-searcher 'rg
-        dumb-jump-default-project nil))
+  (setq dumb-jump-prefer-searcher 'rg))
 
 ;; [citre] Ctags-infra
 (use-package citre
   :straight t
+  :init
+  (require 'citre-config)
   :bind (:map prog-mode-map
               ("C-c r c" . citre-update-this-tags-file))
-  :hook ((prog-mode . citre-auto-enable-citre-mode))
   :config
   (citre-register-backend 'dumb-jump
                           (citre-xref-backend-to-citre-backend
@@ -317,11 +312,7 @@ Diagnostics for all files are published separately for project listings."
         citre-find-definition-backends '(eglot tags global dumb-jump)
         citre-find-reference-backends '(eglot global dumb-jump))
   (setq-default citre-enable-xref-integration nil
-                citre-enable-capf-integration t)
-
-  (with-eval-after-load 'cc-mode (require 'citre-lang-c))
-  (with-eval-after-load 'dired (require 'citre-lang-fileref))
-  (with-eval-after-load 'verilog-mode (require 'citre-lang-verilog)))
+                citre-enable-capf-integration t))
 
 ;; [quickrun] Run commands quickly
 (use-package quickrun
@@ -382,7 +373,8 @@ separate argument, although the command accepts only one."
   (setf (alist-get 'indent-bars-display
                    (default-value 'text-property-default-nonsticky))
         t)
-  (setq indent-bars-display-on-blank-lines nil
+  (setq indent-bars-defer-setup t
+        indent-bars-display-on-blank-lines nil
         indent-bars-depth-update-delay 0.15
         indent-bars-width-frac 0.1
         indent-bars-color '(highlight :face-bg t :blend 0.2)
@@ -409,8 +401,6 @@ separate argument, although the command accepts only one."
    '(("Pipeline" . ((format . "[TIMESTAMP] [LEVEL] [NAME] MESSAGE")
                     (levels . "Pipeline levels"))))))
 
-;;; -*- lexical-binding: t -*-
-
 (defun cargo-xtask-install-server ()
   (interactive)
   (let ((default-directory (locate-dominating-file default-directory "crates")))
@@ -421,8 +411,8 @@ separate argument, although the command accepts only one."
           (compile "cargo xtask install --server --mimalloc")
           (message "Running cargo xtask install --server done"))
       (message "Not in rust-analyzer project"))))
-(with-eval-after-load 'rust-mode
-  (define-key rust-mode-map (kbd "C-c C-x C-i") 'cargo-xtask-install-server))
+(with-eval-after-load 'rust-ts-mode
+  (keymap-set rust-ts-mode-map "C-c C-x C-i" #'cargo-xtask-install-server))
 
 (defun restart-eglot-and-switch-logs ()
   "Restart Eglot in the current buffer and switch to the Eglot log buffer."

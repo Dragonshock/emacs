@@ -17,12 +17,12 @@
   (setq show-paren-when-point-inside-paren nil
         show-paren-when-point-in-periphery t
         show-paren-context-when-offscreen t
-        blink-matching-paren-highlight-offscreen t
-        show-paren-delay 0.2))
+        blink-matching-paren-highlight-offscreen t)
+  (setopt show-paren-delay 0.2))
 
 ;; [whitespace] Show visualize TAB, (HARD) SPC, newline
 (use-package whitespace
-  :hook ((prog-mode conf-mode yaml-mode) . whitespace-mode)
+  :hook ((prog-mode conf-mode yaml-ts-mode) . whitespace-mode)
   :config
   ;; only show bad whitespace
   (setq whitespace-style
@@ -35,7 +35,7 @@
 ;; [rainbow-delimiters] Highlight brackets according to their depth
 (use-package rainbow-delimiters
   :straight t
-  :hook ((prog-mode conf-mode yaml-mode) . rainbow-delimiters-mode)
+  :hook ((prog-mode conf-mode yaml-ts-mode) . rainbow-delimiters-mode)
   :config
   (setq rainbow-delimiters-max-face-count 5))
 
@@ -56,29 +56,30 @@
   :straight t
   :bind (:map help-mode-map
               ("r" . rainbow-mode))
-  :hook ((html-mode css-mode) . rainbow-mode))
+  :hook ((html-mode mhtml-ts-mode css-mode css-ts-mode) . rainbow-mode))
 
 ;; [hl-todo] Highlight TODO and similar keywords in comments and strings
 (use-package hl-todo
   :straight t
   :custom-face
   (hl-todo ((t (:inherit default :height 0.9 :width condensed :weight bold :inverse-video t))))
-  :hook (((prog-mode conf-mode yaml-mode) . hl-todo-mode))
+  :hook (((prog-mode conf-mode yaml-ts-mode) . hl-todo-mode))
   :config
   (setq hl-todo-require-punctuation t
         hl-todo-highlight-punctuation ":")
 
   (defun +hl-todo-add-keywords (keys color)
-    (dolist (keyword keys)
-      (if-let* ((item (assoc keyword hl-todo-keyword-faces)))
-          (setf (cdr item) color)
-        (push `(,keyword . ,color) hl-todo-keyword-faces))))
+    (when color
+      (let ((faces (copy-alist hl-todo-keyword-faces)))
+        (dolist (keyword keys)
+          (setf (alist-get keyword faces nil nil #'equal) color))
+        (setopt hl-todo-keyword-faces faces))))
 
   ;; HACK: `hl-todo' won't update face when changing theme, so we must add a hook for it
   (add-hook! enable-theme-functions :unless-daemonp-call-immediately
     (defun +hl-update-keyword-faces (&rest _)
-      (+hl-todo-add-keywords '("BUG" "DEFECT" "ISSUE") (face-foreground 'error))
-      (+hl-todo-add-keywords '("WORKAROUND" "HACK" "TRICK") (face-foreground 'warning)))))
+      (+hl-todo-add-keywords '("BUG" "DEFECT" "ISSUE") (face-foreground 'error nil t))
+      (+hl-todo-add-keywords '("WORKAROUND" "HACK" "TRICK") (face-foreground 'warning nil t)))))
 
 ;; [goggles] Highlight modified region
 ;; Disabled: it only pulses undo/yank/kill/delete/transpose, so plain
@@ -111,7 +112,6 @@
              other-window switch-to-buffer
              aw-select
              windmove-do-window-select
-             pager-page-up
              tab-bar-select-tab)
     (+pulse-line))
 
@@ -147,7 +147,7 @@
          ("?" . symbol-overlay-map-help)
          ("c" . symbol-overlay-put)
          ("C" . symbol-overlay-remove-all))
-  :hook (((prog-mode yaml-mode) . symbol-overlay-mode))
+  :hook (((prog-mode yaml-ts-mode) . symbol-overlay-mode))
   :config
   (setq symbol-overlay-temp-highlight-on-region t))
 

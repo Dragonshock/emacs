@@ -34,13 +34,6 @@ hook runs.  An empty title leaves input active and hides the mark."
             sis-default-cursor-color (face-background 'cursor nil t))
       (+sis-refresh-cursor-color)))
 
-  ;; Meow's restore hook updates the TTY cursor shape, but not its color.
-  (add-hook! sis-cursor-color-restore-hook
-    (defun +sis-restore-tty-cursor-color ()
-      (unless (display-graphic-p)
-        (send-string-to-terminal
-         (format "\e]12;%s\a" sis-default-cursor-color)))))
-
   ;; Recover the terminal cursor color when leaving Emacs (TUI only).
   (add-hook! kill-emacs-hook #'sis--reset-tty-cursor-color)
 
@@ -97,16 +90,15 @@ when meow is not loaded, instead of signaling `void-variable'."
                  (eql (point) +sis-inline-pending-space-pos))
       (+sis-inline-clear-space)))
 
-  (add-hook! sis-inline-mode-hook
-    (defun +sis-inline-remove-redundant-space ()
-      (when-let* ((pos +sis-inline-pending-space-pos))
-        ;; A composing input method may not have inserted anything yet.
-        (unless (= (point) pos)
-          (+sis-inline-clear-space)
-          (when (and (> (point) pos)
-                     (eq (char-before pos) ?\s)
-                     (memq (char-after pos) +sis-chinese-punc-chars))
-            (delete-region (1- pos) pos))))))
+  (defun +sis-inline-remove-redundant-space ()
+    (when-let* ((pos +sis-inline-pending-space-pos))
+      ;; A composing input method may not have inserted anything yet.
+      (unless (= (point) pos)
+        (+sis-inline-clear-space)
+        (when (and (> (point) pos)
+                   (eq (char-before pos) ?\s)
+                   (memq (char-after pos) +sis-chinese-punc-chars))
+          (delete-region (1- pos) pos)))))
 
   ;; Chinese punc adjustment for inline mode
   (defun +sis-remove-head-space-after-cc-punc (_)
@@ -144,72 +136,16 @@ when meow is not loaded, instead of signaling `void-variable'."
                "~/.local/state/home-manager/gcroots/current-home/home-path")))
     (and (file-directory-p path) path)))
 
-(defun +liberime-nix-store-program ()
-  "Return an absolute nix-store executable, or nil."
-  (or (executable-find "nix-store")
-      (let ((fallback "/nix/var/nix/profiles/default/bin/nix-store"))
-        (and (file-executable-p fallback) fallback))))
-
-(defun +liberime-rime-prefix ()
-  "Return the librime prefix from the Home Manager rime.pc."
-  (let ((home (+liberime-home-path)))
-    (when home
-      (let ((pc (expand-file-name "lib/pkgconfig/rime.pc" home)))
-        (when (file-exists-p pc)
-          (directory-file-name
-           (file-name-directory
-            (directory-file-name
-             (file-name-directory (file-truename pc))))))))))
-
-(defun +liberime-deriver (output)
-  "Return the Nix derivation that produced OUTPUT, or nil."
-  (let ((program (+liberime-nix-store-program)))
-    (when (and program output)
-      (with-temp-buffer
-        (when (eq 0 (call-process program nil t nil "-q" "--deriver" output))
-          (let ((deriver (string-trim (buffer-string))))
-            (and (string-suffix-p ".drv" deriver)
-                 (file-readable-p deriver)
-                 deriver)))))))
-
-(defun +liberime-deriver-input (deriver relative)
-  "Return the first store path in DERIVER that contains RELATIVE."
-  (when (and deriver (file-readable-p deriver))
-    (with-temp-buffer
-      (insert-file-contents deriver)
-      (let (found)
-        (while (and (not found)
-                    (re-search-forward
-                     "/nix/store/[0-9a-z]+-[^\"'[:space:]]+" nil t))
-          (let ((path (match-string 0)))
-            (when (file-exists-p (expand-file-name relative path))
-              (setq found path))))
-        found))))
-
 (defun +liberime-setup-build-env ()
-  "Expose librime and its private headers to the native module builds.
-Home Manager puts librime on `home-path'.  `rime.pc` only lists the
-public headers; this also reaches librime's internal Boost and marisa
-include dirs from the librime derivation.  liberime-regexp no longer
-needs them: since its 2026-10 rework (c106a01) it is pure Elisp over
-librime-lua and builds nothing.  `~/.nix-profile' stays as a fallback."
+  "Expose librime headers, libraries, and `rime.pc' to the liberime build.
+`liberime' is pure C (`rime_api.h') and locates librime via `pkg-config rime'.
+Home Manager puts librime on `home-path'; `~/.nix-profile' stays as a fallback."
   (dolist (profile (delq nil (list (expand-file-name "~/.nix-profile")
                                    (+liberime-home-path))))
     (+liberime-prepend-env-path "CPATH" (expand-file-name "include" profile))
     (+liberime-prepend-env-path "LIBRARY_PATH" (expand-file-name "lib" profile))
     (+liberime-prepend-env-path "PKG_CONFIG_PATH"
-                                (expand-file-name "lib/pkgconfig" profile)))
-  (let* ((deriver (+liberime-deriver (+liberime-rime-prefix)))
-         (boost (+liberime-deriver-input
-                 deriver "include/boost/signals2/connection.hpp"))
-         (marisa (+liberime-deriver-input deriver "include/marisa.h")))
-    (when boost
-      (setenv "BOOST_INCLUDE" (expand-file-name "include" boost))
-      (+liberime-prepend-env-path "CPATH" (getenv "BOOST_INCLUDE")))
-    (when marisa
-      (let ((include (expand-file-name "include" marisa)))
-        (+liberime-prepend-env-path "CPATH" include)
-        (setenv "RIME_INTERNAL_CXXFLAGS" (concat "-I" include))))))
+                                (expand-file-name "lib/pkgconfig" profile))))
 
 (+liberime-setup-build-env)
 

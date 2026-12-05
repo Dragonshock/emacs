@@ -82,7 +82,6 @@
           tabulated-list-mode
           Buffer-menu-mode
           flymake-diagnostics-buffer-mode
-          osx-dictionary-mode
 
           "^\\*Process List\\*" process-menu-mode
 
@@ -91,7 +90,7 @@
           "^Eshell-popup: .*$" eshell-mode
           "^\\*shell.*\\*.*$"  shell-mode
           "^\\*terminal.*\\*.*$" term-mode
-          "^\\*eldoc.*\\*.*$" eldoc-mode
+          "^\\*eldoc.*\\*.*$"
 
           "\\*[Wo]*Man.*\\*$"
           "\\*ert\\*$"
@@ -104,7 +103,9 @@
           "\\*Agenda Commands\\*" "\\*Org Select\\*" "\\*Capture\\*" "^CAPTURE-.*\\.org*"
           "\\*Graphviz Preview: .*\\*"
 
-          gptel-mode
+          (lambda (buf)
+            (and (boundp 'gptel-mode)
+                 (buffer-local-value 'gptel-mode buf)))
           ghostel-mode
 
           (lambda (buffer)
@@ -215,8 +216,6 @@
            (mode . eww-search-annotations-mode)))
       ("Xwidget"
        (mode . xwidget-webkit-mode))
-      ("EMMS"
-       (predicate . (string-prefix-p "emms-" (symbol-name major-mode))))
       ("Help"
        (or (derived-mode . help-mode)
            (mode . apropos-mode)

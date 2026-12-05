@@ -113,8 +113,8 @@
                     ("^\\\\begin{[^}]+}" "^\\\\end{[^}]+}")))
       (add-to-list 'ispell-skip-region-alist pair)))
 
-  (setq ispell-program-name "aspell"
-        ispell-extra-args nil
+  (setopt ispell-program-name "aspell")
+  (setq ispell-extra-args nil
         ispell-dictionary "en_US"
         ispell-personal-dictionary (no-littering-expand-var-file-name "ispell/.pws")))
 
@@ -135,9 +135,9 @@
     (interactive)
     (flyspell-goto-next-error t))
 
+  (setopt flyspell-use-meta-tab nil)
   (setq flyspell-issue-message-flag nil
         flyspell-issue-welcome-flag nil
-        flyspell-use-meta-tab nil
         flyspell-delay-use-timer t))
 
 ;; [ediff] Diff & patch
@@ -160,19 +160,15 @@
   (setq ediff-window-setup-function 'ediff-setup-windows-plain
         ediff-split-window-function 'split-window-horizontally
         ediff-merge-split-window-function 'split-window-horizontally
-        ediff-highlight-all-diffs t
-        ;; turn off whitespace checking
-        ediff-diff-options "-w"))
+        ediff-highlight-all-diffs t)
+  ;; turn off whitespace checking
+  (setopt ediff-diff-options "-w"))
 
 ;; [elec-pair] Automatic parenthesis pairing
 (use-package elec-pair
-  :preface
-  (defun +electric-pair-shell-setup ()
-    "Pair delimiters within shell input fields, ignoring process output."
-    (setq-local electric-pair-field-search-size 4096)
-    (electric-pair-mode 1))
-  :hook (((prog-mode conf-mode yaml-mode org-mode markdown-ts-mode minibuffer-mode) . electric-pair-mode)
-         ((comint-mode eshell-mode) . +electric-pair-shell-setup)))
+  :hook ((prog-mode conf-mode yaml-ts-mode org-mode markdown-ts-mode
+                    minibuffer-mode comint-mode eshell-mode)
+         . electric-pair-mode))
 
 ;; [mwim] Better C-a C-e for programming
 (use-package mwim
@@ -212,8 +208,7 @@
 ;; [sudo-edit] edit file with su permissions
 (use-package sudo-edit
   :straight t
-  :config
-  (sudo-edit-indicator-mode t))
+  :hook (after-init . sudo-edit-indicator-mode))
 
 ;; [puni]
 (use-package puni
@@ -278,9 +273,9 @@
                                (search-backward "\\begin{document}"
                                                 (line-beginning-position) t))
                        (LaTeX-find-matching-end)))))))
-  :hook (((prog-mode conf-mode yaml-mode) . hs-minor-mode)
+  :hook (((prog-mode conf-mode yaml-ts-mode) . hs-minor-mode)
          ((ruby-mode nxml-mode latex-mode LaTeX-mode) . +hideshow-setup)
-         ((yaml-mode) . hs-indentation-mode))
+         (yaml-ts-mode . hs-indentation-mode))
   :bind (("C-c TAB" . hs-cycle)
          ("C-c `" . hs-toggle-all))
   :config

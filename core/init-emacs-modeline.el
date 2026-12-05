@@ -1,3 +1,5 @@
+;;; -*- lexical-binding: t -*-
+
 ;; [mode-line] Minimal content
 ;; Keep only what changes and is worth a glance: modified flag, buffer name,
 ;; line/column, VC branch, major mode, position percentage, plus appt reminders
@@ -26,8 +28,6 @@
                 (line-number-mode ")")
                 "  "
                 (-3 "%p")))
-
-;;; -*- lexical-binding: t -*-
 
 ;;; face
 ;; Popper's mode-line indicator still inherits this face.
@@ -76,11 +76,11 @@ left unchanged."
   (setq tab-bar-separator ""
         tab-bar-new-tab-choice "*scratch*"
         tab-bar-tab-name-truncated-max 20
-        tab-bar-auto-width nil
-        tab-bar-close-button-show nil
-        tab-bar-tab-hints t
-        tab-bar-show 1
-        tab-bar-select-tab-modifiers '(meta))
+        tab-bar-auto-width nil)
+  (setopt tab-bar-close-button-show nil
+          tab-bar-tab-hints t
+          tab-bar-show 1
+          tab-bar-select-tab-modifiers '(meta))
 
   ;; truncate for [tab name] and add count
   (setq tab-bar-tab-name-format-functions
@@ -90,13 +90,11 @@ left unchanged."
           tab-bar-tab-name-format-face))
 
   (defvar +tab-bar-telega-indicator-cache nil)
-  (defvar +tab-bar-emms-indicator-cache nil)
   (defvar +tab-bar-org-agenda-indicator-cache nil)
 
-  (setq tab-bar-format '((lambda () +tab-bar-org-agenda-indicator-cache)
-                         (lambda () +tab-bar-telega-indicator-cache)
-                         (lambda () +tab-bar-emms-indicator-cache)
-                         tab-bar-format-tabs))
+  (setopt tab-bar-format '((lambda () +tab-bar-org-agenda-indicator-cache)
+                           (lambda () +tab-bar-telega-indicator-cache)
+                           tab-bar-format-tabs))
 
   (with-eval-after-load 'agent-shell-attention
     (add-to-list 'tab-bar-format 'agent-shell-attention-tab-bar-format))
@@ -153,24 +151,6 @@ left unchanged."
                 telega-kill-hook
                 telega-online-status-hook)
       #'+tab-bar-telega-indicator-update))
-
-  (with-eval-after-load 'emms
-    (defun +tab-bar-emms-indicator-update (&rest _)
-      "Update the cached EMMS track indicator in the tab bar."
-      (setq +tab-bar-emms-indicator-cache
-            (when (and (bound-and-true-p emms-player-playing-p))
-              (let ((text
-                     (propertize (concat " " (if emms-player-paused-p "Ⅱ" "♫") " ")
-                                 'face 'font-lock-keyword-face)))
-                `((tab-bar-emms menu-item ,text emms-ui-now-playing
-                                :help "Open EMMS Now Playing"))))))
-
-    (add-hook! (emms-player-started-hook
-                emms-player-paused-hook
-                emms-player-stopped-hook
-                emms-player-finished-hook)
-      :append #'+tab-bar-emms-indicator-update)
-    (+tab-bar-emms-indicator-update))
 
   ;; WORKAROUND: fresh tab-bar for daemon
   (add-hook! (server-after-make-frame-hook window-setup-hook) :call-immediately

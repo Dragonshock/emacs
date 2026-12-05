@@ -32,14 +32,11 @@
    dired-do-revert-buffer (lambda (dir) (not (file-remote-p dir))))
 
   (if (executable-find "gls")
-      (setq insert-directory-program "gls") ; Use GNU ls as `gls' from `coreutils' if available.
+      ;; Emacs 30+ on macOS already sets `insert-directory-program' to "gls"
+      ;; and `ls-lisp-use-insert-directory-program' to t when gls is on PATH.
+      (setq dired-listing-switches "-alh --group-directories-first")
     ;; Suppress the warning: `ls does not support --dired'.
-    (setq dired-use-ls-dired nil))
-
-  (when (executable-find "gls")
-    (setq ls-lisp-use-insert-directory-program t ; Using `insert-directory-program'
-          ;; Show directory first
-          dired-listing-switches "-alh --group-directories-first")))
+    (setq dired-use-ls-dired nil)))
 
 ;; [dired-git-info] Show git info in dired
 (use-package dired-git-info
@@ -92,17 +89,15 @@
 ;; [image-dired] Thumbnail grid, externally-opened previews
 (use-package image-dired
   :after dired
+  :bind (:map image-dired-thumbnail-mode-map
+              ("RET" . image-dired-thumbnail-display-external))
   :config
-  (with-eval-after-load 'image-dired
-    (define-key image-dired-thumbnail-mode-map (kbd "<return>")
-                #'image-dired-thumbnail-display-external)
-    (setq image-dired-thumbnail-storage 'standard
-          ;; macOS: `open' instead of prot's Linux `xdg-open'.
-          image-dired-external-viewer "open"
-          image-dired-thumb-size 80
-          image-dired-thumb-margin 2
-          image-dired-thumb-relief 0
-          image-dired-thumbs-per-row 4)))
+  (setq image-dired-thumbnail-storage 'standard
+        ;; macOS: `open' instead of prot's Linux `xdg-open'.
+        image-dired-external-viewer "open"
+        image-dired-thumb-margin 2
+        image-dired-thumb-relief 0
+        image-dired-thumbs-per-row 4))
 
 ;; [fd-dired] Using `fd' with `find-dired'
 (use-package fd-dired

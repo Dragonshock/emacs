@@ -201,9 +201,10 @@ is `buffer'."
                          (append (list :system system-message)
                                  (unless limit-response
                                    (list :max-tokens nil)))))
-        ;; NOTE: mirror gptel-quick's count-derived token cap; the
-        ;; buffer path keeps gptel-quick lazy-loaded, so the cap
-        ;; applies only once its defcustom has been loaded.
+        ;; NOTE: mirror gptel-quick's count-derived token cap.
+        ;; `gptel-quick-word-count' (a defvar in gptel-quick.el) is
+        ;; initialized in :init so the default `buffer' path enforces
+        ;; `gptel-max-tokens' without eagerly loading `gptel-quick'.
         ;; NOTE: the popup path pulls gptel in through `gptel-quick';
         ;; the buffer path calls `gptel-request' directly, so make sure
         ;; gptel itself is loaded first.
@@ -269,9 +270,10 @@ Use this format:
     (keymap-set embark-region-map "S" #'+gptel-quick-summarize)
     (keymap-set embark-region-map "D" #'+gptel-quick-dict))
 
+  :init
+  (setq gptel-quick-word-count 50)
   :config
-  (setq gptel-quick-word-count 50
-        gptel-quick-timeout nil))
+  (setq gptel-quick-timeout nil))
 
 (use-package agent-shell
   :straight (:type git :host github :repo "xenodium/agent-shell")
@@ -483,7 +485,7 @@ Pi treats the text before the first slash as the provider, so
         agent-shell-attention-notify-function nil))
 
 (use-package agent-recall
-  :straight (:type git :host github :repo "mrx-xo/agent-recall")
+  :straight (:type git :host github :repo "Marx-A00/agent-recall")
   :hook (agent-shell-mode . agent-recall-track-sessions)
   :bind (("C-c g h" . agent-recall-browse)
          ("C-c g u" . agent-recall-resume))
@@ -540,7 +542,7 @@ Pi treats the text before the first slash as the provider, so
   :config
   (require 'gptel-openai-oauth)
 
-  (setq gptel-copilot-model 'gpt-5.4-mini
+  (setq gptel-copilot-model 'gpt-6-luna
         gptel-copilot-idle-delay 0.2
         gptel-copilot-backend (gptel-make-openai-oauth "OpenAI OAuth Inline"
                                 :request-params '(:reasoning (:effort "low")))))

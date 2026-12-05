@@ -85,13 +85,13 @@
 
 ;; [typst-ts-mode]
 (use-package typst-ts-mode
-  :straight (:host sourcehut :repo "meow_king/typst-ts-mode")
+  :straight (:host codeberg :repo "meow_king/typst-ts-mode")
   :init
   (setq typst-ts-lsp-download-path
         (no-littering-expand-var-file-name "lsp/tinymist/tinymist"))
   (make-directory (file-name-directory typst-ts-lsp-download-path) t)
   :custom
-  (typst-ts-watch-options "--open"))
+  (typst-ts-watch-options '("--open")))
 
 ;; [auctex]
 (use-package tex

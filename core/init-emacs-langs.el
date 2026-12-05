@@ -5,11 +5,17 @@
   (setq c-basic-offset 4)
   (c-set-offset 'case-label '+))
 
+(use-package c-ts-mode
+  :straight (:type built-in)
+  :config
+  (setq c-ts-indent-offset 4))
+
 (use-package csv-mode
   :straight t)
 
 (use-package rainbow-csv
-  :straight (:host github :repo "emacs-vs/rainbow-csv"))
+  :straight (:host github :repo "emacs-vs/rainbow-csv")
+  :hook ((csv-mode tsv-mode) . rainbow-csv-mode))
 
 (use-package rmsbolt
   :straight t)
@@ -18,12 +24,6 @@
   :straight (:host github :repo "nverno/llvm-mode" :files ("*.el")))
 
 (use-package fish-mode
-  :straight t)
-
-(use-package yaml-mode
-  :straight t)
-
-(use-package toml-mode
   :straight t)
 
 (use-package tuareg
@@ -39,16 +39,6 @@
 (use-package css-mode
   :config
   (setq css-indent-offset 2))
-
-(use-package rust-mode
-  :straight t
-  :init
-  (setq rust-mode-treesitter-derive t
-        rust-format-goto-problem nil)
-  :config
-  (with-eval-after-load 'dtrt-indent
-    (setf (alist-get 'rust-mode dtrt-indent-hook-mapping-list)
-          '(c/c++/java rust-ts-indent-offset))))
 
 (use-package rust-playground
   :straight t

@@ -128,20 +128,19 @@
          ("M-s M-f"                             . consult-fd)
          :map minibuffer-mode-map
          ("C-r"                                 . consult-history))
+  :init
+  ;; [consult-register] Configure the register preview window.
+  ;; This adds thin lines, sorting and hides the mode line of the window.
+  (advice-add #'register-preview :override #'consult-register-window)
+  (setq register-preview-delay 0.5)
+
+  ;; [consult-xref] Use Consult to select xref locations with preview.
+  (setq xref-show-xrefs-function #'consult-xref
+        xref-show-definitions-function #'consult-xref)
   :config
   (setq consult-narrow-key "<"
         consult-async-min-input 1
         consult-async-refresh-delay 0.05)
-
-  ;; [consult-register] Configure the register formatting.
-  (setq register-preview-delay 0.5
-        register-preview-function #'consult-register-format)
-  ;; This adds thin lines, sorting and hides the mode line of the window.
-  (advice-add #'register-preview :override #'consult-register-window)
-
-  ;; [consult-xref] Use Consult to select xref locations with preview
-  (setq xref-show-xrefs-function #'consult-xref
-        xref-show-definitions-function #'consult-xref)
 
   ;; better preview
   (consult-customize
@@ -157,25 +156,29 @@
   ;; 很贵，故只保留 ashen 两个变体，加上整个 modus 家族（正则串匹配）。
   (setq consult-themes '(ashen-day ashen-night "\\`modus-"))
 
+  (defun +consult--fd-async (sink)
+    "Build a `consult--process-collection' pipeline for the current directory."
+    (let ((dir (or (consult--project-root)
+                   (expand-file-name default-directory)))
+          (consult-fd-args '("fd" "--full-path" "--color=never" "--hidden" "--follow"
+                             "--exclude=.git" "--max-results=100")))
+      (funcall (consult--process-collection
+                   (consult--fd-make-builder (list dir))
+                 :transform (consult--async-map #'abbreviate-file-name)
+                 :highlight t
+                 :file-handler t)
+               sink)))
+
   (defvar +consult-source-fd
     (list :name     "Find"
-          :narrow   ?f
+          :narrow   ?d
           :category 'file
           :face     'consult-file
           :history  'file-name-history
-          :action   #'consult--file-action
           :state    #'consult--file-state
-          ;; `:async' is the pipeline itself.  `consult--multi' passes it a
-          ;; sink, so wrapping another sink lambda here drops the updates.
-          :async (let ((consult-fd-args '("fd" "--full-path" "--color=never" "--hidden" "--follow"
-                                          "--exclude=.git" "--max-results=100")))
-                   (consult--process-collection
-                       (consult--fd-make-builder
-                        (list (or (consult--project-root)
-                                  (expand-file-name default-directory))))
-                     :transform (consult--async-map #'abbreviate-file-name)
-                     :highlight t
-                     :file-handler t))))
+          ;; Defer pipeline construction until each `consult-buffer' call so
+          ;; the project root / `default-directory' is resolved dynamically.
+          :async    #'+consult--fd-async))
   (add-to-list 'consult-buffer-sources '+consult-source-fd 'append))
 
 (use-package avy-embark-collect
@@ -189,8 +192,9 @@
 ;; [consult-dir] Insert path quickly in minibuffer
 (use-package consult-dir
   :straight t
+  :after vertico
   :bind (([remap list-directory] . consult-dir)
-         :map minibuffer-local-completion-map
+         :map vertico-map
          ("C-x C-d" . consult-dir)
          ("C-x C-j" . consult-dir-jump-file))
   :config
@@ -204,7 +208,7 @@
   ;; corfu-history, corfu-popupinfo and corfu-quick.  A custom :files here
   ;; made straight warn about two different recipes for the same package.
   :straight t
-  :hook (((prog-mode conf-mode yaml-mode shell-mode eshell-mode text-mode
+  :hook (((prog-mode conf-mode shell-mode eshell-mode text-mode
                      agent-shell-mode agent-shell-viewport-edit-mode) . corfu-mode)
          ((eshell-mode shell-mode) . (lambda () (setq-local corfu-auto nil)))
          (minibuffer-setup . +corfu-enable-in-minibuffer))
@@ -242,6 +246,7 @@
 
 (use-package corfu-history
   :after corfu
+  :demand t
   :config
   (corfu-history-mode 1)
   (with-eval-after-load 'savehist
@@ -249,6 +254,7 @@
 
 (use-package corfu-popupinfo
   :after corfu
+  :demand t
   :config
   (corfu-popupinfo-mode 1)
   (setq corfu-popupinfo-delay '(1.0 . 1.0)))

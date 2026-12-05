@@ -2,10 +2,11 @@
 
 ;; [vc-mode] Version control interface
 (use-package vc
-  :config
+  :init
   (setq vc-handled-backends '(Git)
-        vc-consult-headers nil
-        vc-allow-async-revert t
+        vc-consult-headers nil)
+  :config
+  (setq vc-allow-async-revert t
         vc-allow-rewriting-published-history t
         vc-dir-auto-hide-up-to-date 'revert))
 
@@ -85,7 +86,9 @@
    ;; Don't display parent/related refs in commit buffers; they are rarely helpful and only add to runtime costs.
    magit-revision-insert-related-refs nil
    magit-diff-use-indicator-faces t
-   magit-diff-highlight-trailing nil)
+   magit-diff-highlight-trailing nil
+   ;; Word-level refine for all hunks (also required by `abridge-diff')
+   magit-diff-refine-hunk 'all)
 
   ;; Exterminate Magit buffers
   (defun +magit-kill-buffers (&rest _)
@@ -167,9 +170,9 @@ checking afterwards would test the wrong buffer and never kill."
 ;; Show TODOs in magit
 (use-package magit-todos
   :straight t
-  :require-incrementally t
   :after magit
-  :init
+  :demand t
+  :config
   (setq magit-todos-update nil)
   (magit-todos-mode 1))
 
@@ -180,10 +183,10 @@ checking afterwards would test the wrong buffer and never kill."
   ;; remoto 2.5 removed `remoto--find-github-token'.  GitHub tokens are now
   ;; read by `remoto--find-token'; keep taking them from `gh auth token'.
   (defun +remoto-github-token-from-gh-cli (fn forge)
-    "Return the GitHub CLI token for a GitHub FORGE; otherwise call FN."
+    "Return the GitHub CLI token for a GitHub or Gist FORGE; otherwise call FN."
     ;; `remoto-forgejo' includes `remoto-github', so the type predicate is
-    ;; true for Codeberg too.  Match the GitHub forge by name.
-    (if (eq (remoto-forge-name forge) 'github)
+    ;; true for Codeberg too.  Match GitHub and Gist forges by name.
+    (if (memq (remoto-forge-name forge) '(github gist))
         (+ghub--token-from-gh-cli)
       (funcall fn forge)))
   (advice-add #'remoto--warm-auth :override #'ignore)
@@ -240,6 +243,8 @@ checking afterwards would test the wrong buffer and never kill."
 (use-package abridge-diff
   :straight t
   :after magit
-  :hook (magit-diff-visit-file . abridge-diff-mode))
+  :demand t
+  :config
+  (abridge-diff-mode 1))
 
 (provide 'init-emacs-vcs)

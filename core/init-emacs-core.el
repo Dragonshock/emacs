@@ -42,8 +42,6 @@
  ;; don't do any wrapping by default since it's expensive
  truncate-lines t
  truncate-partial-width-windows nil
- ;; better wrapping for cjk
- word-wrap-by-category t
 
  ;; Always follow link when visiting a [symbolic link]
  find-file-visit-truename t
@@ -110,6 +108,9 @@
  read-extended-command-predicate #'command-completion-default-include-p
  )
 
+;; Better wrapping for CJK (`setopt' triggers `:set' to load `kinsoku').
+(setopt word-wrap-by-category t)
+
 ;; Enable [disabled cmds]
 ;; Enable the disabled narrow commands
 (put 'narrow-to-defun  'disabled nil)
@@ -173,10 +174,11 @@
             file-name-handler-alist)))
       (apply fn args)))
 
-  ;; recenters the view after the jump
-  (defadvice! +save-place-recenter-a (&rest _)
-    :after #'save-place-find-file-hook
-    (when buffer-file-name (ignore-errors (recenter)))))
+  ;; Recenter the view after the jump.
+  (add-hook 'save-place-after-find-file-hook
+            (defun +save-place-recenter-h ()
+              (when buffer-file-name
+                (ignore-errors (recenter))))))
 
 ;;; [recentf] recently visited files
 (use-package recentf
@@ -218,8 +220,7 @@
   (setq savehist-additional-variables '(kill-ring
                                         global-mark-ring
                                         search-ring
-                                        regexp-search-ring
-                                        dogears-list))
+                                        regexp-search-ring))
   ;; `savehist-mode' first installs the default 300s timer.  :set replaces it;
   ;; `setq' does not.
   (add-hook 'savehist-mode-hook
@@ -227,25 +228,11 @@
               (when savehist-mode
                 (setopt savehist-autosave-interval 1000))))
 
-  (defvar dogears-list nil)
-  (defun +dogears--record-for-savehist (record)
-    (cons (substring-no-properties (car record))
-          (mapcar
-           (lambda (item)
-             (pcase item
-               (`(buffer . ,buffer)
-                (if (bufferp buffer)
-                    (cons 'buffer (buffer-name buffer))
-                  item))
-               (_ item)))
-           (cdr record))))
-
   (defadvice! +savehist-clean-values-a (save &rest args)
     :around #'savehist-save
     (let ((kill-ring (mapcar #'substring-no-properties kill-ring))
           (search-ring (mapcar #'substring-no-properties search-ring))
-          (regexp-search-ring (mapcar #'substring-no-properties regexp-search-ring))
-          (dogears-list (mapcar #'+dogears--record-for-savehist dogears-list)))
+          (regexp-search-ring (mapcar #'substring-no-properties regexp-search-ring)))
       (apply save args))))
 
 ;; [so-long] Workaround for long one-line file
@@ -320,10 +307,10 @@
   ;; thin space, and the glyphless-char face underlines it.  In a TTY those
   ;; underlined cells look like a line through the text and shift columns;
   ;; both groups are zero-width characters, so draw nothing instead.
-  (setq glyphless-char-display-control
-        '((format-control . zero-width)
-          (variation-selectors . zero-width)
-          (no-font . hex-code))))
+  (setopt glyphless-char-display-control
+          '((format-control . zero-width)
+            (variation-selectors . zero-width)
+            (no-font . hex-code))))
 
 ;; [Scrolling]
 (setq
@@ -336,7 +323,7 @@
  scroll-up-aggressively 0.25
  scroll-down-aggressively 0.25
  ;; Reduce cursor lag by a tiny bit by not auto-adjusting `window-vscroll' for tall lines.
- auto-window-vscroll t
+ auto-window-vscroll nil
 
  ;; [hscroll]
  auto-hscroll-mode t
@@ -453,10 +440,6 @@
                                   (project-eshell "Eshell")
                                   (project-search "Search")
                                   (magit-status "Magit"))))
-
-;; Prevent accidental touch.  Applies on every system, not only macOS.
-(unbind-key "C-<wheel-down>")
-(unbind-key "C-<wheel-up>")
 
 ;; [eshell] Emacs command shell
 (use-package esh-mode
@@ -669,8 +652,11 @@ If no project is found, create a temporary Eshell instance in the current direct
 ;; [eshell-z] `cd' to frequent directory in `eshell'
 (use-package eshell-z
   :straight t
-  :after eshell
-  :commands (eshell/z))
+  :preface
+  (defun +eshell-z-load-h ()
+    "Load `eshell-z' so Eshell tracks visited directories."
+    (require 'eshell-z))
+  :hook (eshell-mode . +eshell-z-load-h))
 
 (use-package esh-autosuggest-corfu
   :straight (:host github :repo "roife/esh-autosuggest-corfu")
@@ -679,12 +665,14 @@ If no project is found, create a temporary Eshell instance in the current direct
 (use-package esh-help
   :straight t
   :preface
+  (defun +eshell-esh-help-eldoc (&rest _)
+    "Return `esh-help' ElDoc string for `eldoc-documentation-functions'."
+    (esh-help-eldoc-command))
   (defun +eshell-setup-esh-help-eldoc ()
-    "Use `esh-help' as the Eldoc backend in Eshell."
+    "Use `esh-help' as an ElDoc backend in Eshell."
     (require 'esh-help)
-    (setq-local eldoc-documentation-function #'esh-help-eldoc-command))
-  :hook ((eshell-mode . +eshell-setup-esh-help-eldoc)
-         (eshell-mode . eldoc-mode))
+    (add-hook 'eldoc-documentation-functions #'+eshell-esh-help-eldoc nil t))
+  :hook (eshell-mode . +eshell-setup-esh-help-eldoc)
   :config
   ;; HACK: upstream already caches (`esh-help-man-cache') the
   ;;   "No manual entry for …" → `none' marking and the SYNOPSIS scraping, so
@@ -716,7 +704,8 @@ If no project is found, create a temporary Eshell instance in the current direct
 (use-package eshell-did-you-mean
   :straight t
   :after esh-mode
-  :init (eshell-did-you-mean-setup)
+  :demand t
+  :config
   ;; HACK: `pcomplete-completions' returns a function, but
   ;;   `eshell-did-you-mean--get-all-commands' unconditionally expects it to
   ;;   return a list of strings, causing wrong-type-arg errors in many cases.
@@ -728,7 +717,8 @@ If no project is found, create a temporary Eshell instance in the current direct
     (unless eshell-did-you-mean--all-commands
       (setq eshell-did-you-mean--all-commands
             (all-completions "" (pcomplete-completions))))
-    (apply fn args)))
+    (apply fn args))
+  (eshell-did-you-mean-setup))
 
 (use-package ghostel
   :straight t
@@ -747,10 +737,7 @@ Like normal Emacs `C-k'.  Kill to end of line and put content in kill-ring."
          ;; I'm used to go up/down the shell history with M-n/p from eshell
          ;; Simulate this behavior in ghostel by sending C-p and C-n
          ("M-p" . (lambda () (interactive) (ghostel-send-key "p" "ctrl")))
-         ("M-n" . (lambda () (interactive) (ghostel-send-key "n" "ctrl")))
-         :map project-prefix-map
-         ("m" . ghostel-project)
-         ("M" . ghostel-project-list-buffers))
+         ("M-n" . (lambda () (interactive) (ghostel-send-key "n" "ctrl"))))
   :init
   (setq ghostel-module-directory
         (no-littering-expand-var-file-name "ghostel/")
@@ -758,22 +745,28 @@ Like normal Emacs `C-k'.  Kill to end of line and put content in kill-ring."
         ghostel-enable-osc52 t
         ghostel-max-scrollback (* 50 1024 1024))
   (make-directory ghostel-module-directory t)
+  :config
+  (add-to-list 'ghostel-eval-cmds '("magit-status-setup-buffer" magit-status-setup-buffer)))
 
+(use-package ghostel-project
+  :after project
+  :bind (:map project-prefix-map
+              ("t" . ghostel-project)
+              ("T" . ghostel-project-list-buffers))
+  :init
+  (add-to-list 'project-switch-commands '(ghostel-project "Ghostel") t)
+  (add-to-list 'project-switch-commands '(ghostel-project-list-buffers "Ghostel buffers") t)
+  (add-to-list 'project-kill-buffer-conditions '(derived-mode . ghostel-mode))
   :config
   (defadvice! +ghostel-project-popup-buffer-name (_orig root)
-    :around 'ghostel--project-buffer-name
+    :around #'ghostel--project-buffer-name
     "Name `ghostel-project' buffers as Popper popup buffers for ROOT."
     (let* ((project-name (file-name-nondirectory
                           (directory-file-name root)))
            (remote (file-remote-p root))
            (remote-suffix (when remote
                             (format "@%s" (string-trim remote "/" ":")))))
-      (format "Ghostel-popup: %s%s" project-name (or remote-suffix ""))))
-
-  (add-to-list 'project-switch-commands '(ghostel-project "Ghostel") t)
-  (add-to-list 'project-switch-commands '(ghostel-project-list-buffers "Ghostel buffers") t)
-  (add-to-list 'ghostel-eval-cmds '("magit-status-setup-buffer" magit-status-setup-buffer)))
-
+      (format "Ghostel-popup: %s%s" project-name (or remote-suffix "")))))
 
 (use-package ghostel-eshell
   :hook (eshell-load . ghostel-eshell-visual-command-mode))

@@ -280,7 +280,6 @@ of spawning a process that can only fail."
                      (file-in-directory-p file elfeed-enclosure-default-dir))))
   )
 
-;; -*- lexical-binding: t; -*-
 (use-package telega
   :straight (:host github :repo "zevlg/telega.el"
                    :files (:defaults "contrib/*.el" "etc"))
@@ -545,14 +544,6 @@ text properties are invalid."
              (not telega--sort-inverted))
         ""
       (apply orig-fn args)))
-
-  ;; HACK: preview stickers with vertico
-  (defadvice! +telega-stickerset-preview-with-vertico-a (fn &rest args)
-    :around #'telega-stickerset--minibuf-post-command
-    (cl-letf (((symbol-function #'completion-all-sorted-completions)
-               (lambda (&rest _)
-                 (list (vertico--candidate)))))
-      (apply fn args)))
 
   ;; Lucius-style chat chrome.  His Matrix bridge, notification keyword
   ;; filter, and nerd-icons symbols are not copied: the bridge data is

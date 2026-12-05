@@ -94,12 +94,12 @@
       echo-keystrokes 0.02)
 (use-package mb-depth
   :hook (after-init . minibuffer-depth-indicate-mode))
-;; Keep the cursor out of the read-only portions of the minibuffer
-(setq minibuffer-prompt-properties '(read-only t
-                                               intangible t
-                                               cursor-intangible t
-                                               face minibuffer-prompt))
-(add-hook! minibuffer-setup-hook #'cursor-intangible-mode)
+;; Keep the cursor out of the read-only portions of the minibuffer.
+;; `setopt' triggers `minibuffer-prompt-properties--setter', which installs
+;; `cursor-intangible-mode' on `minibuffer-setup-hook'.
+(setopt minibuffer-prompt-properties '(read-only t
+                                       cursor-intangible t
+                                       face minibuffer-prompt))
 ;; Allow emacs to query passphrase through minibuffer
 (setq epg-pinentry-mode 'loopback)
 
@@ -158,8 +158,8 @@
         (setq +default-fontset-configured-p t)))))
 
 ;; Smooth Scroll (less "jumpy" than defaults)
-(setq mouse-wheel-scroll-amount '(2 ((shift) . hscroll) ((control) . nil))
-      mouse-wheel-scroll-amount-horizontal 1
+(setopt mouse-wheel-scroll-amount '(2 ((shift) . hscroll)))
+(setq mouse-wheel-scroll-amount-horizontal 1
       mouse-wheel-progressive-speed nil)
 
 ;; Load theme
