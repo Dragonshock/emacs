@@ -16,26 +16,33 @@
   :custom-face
   (aw-leading-char-face ((t (:inherit font-lock-keyword-face :bold t :height 3.0))))
   (aw-minibuffer-leading-char-face ((t (:inherit font-lock-keyword-face :bold t :height 1.0))))
-  :hook ((window-configuration-change . aw-update)) ;; For modeline
+  :preface
+  (defun +aw--select-window (number)
+    "Select the window labeled NUMBER."
+    (require 'ace-window)
+    (aw-update)
+    (let* ((aw-ignore-on nil)
+           (aw-ignore-current nil)
+           (ignore-window-parameters t)
+           (win (seq-find (lambda (win)
+                            (equal (window-parameter win 'ace-window-path)
+                                   (number-to-string number)))
+                          (aw-window-list))))
+      (cond
+       ((eq win (selected-window)) nil)
+       (win (aw-switch-to-window win))
+       (t (message "No specified window: %d" number)))))
+  :init
+  (dotimes (n 9)
+    (let ((num (1+ n)))
+      (bind-key (format "C-%d" num)
+                (lambda ()
+                  (interactive)
+                  (+aw--select-window num)))))
   :config
   (setq aw-scope 'global
         aw-background nil
-        aw-ignore-current t)
-
-  (defun +aw--select-window (number)
-    "Select the window labeled NUMBER."
-    (if-let* ((win (seq-find (lambda (win)
-                               (equal (window-parameter win 'ace-window-path)
-                                      (number-to-string number)))
-                             (aw-window-list))))
-        (aw-switch-to-window win)
-      (message "No specified window: %d" number)))
-
-  (dotimes (n 9)
-    (bind-key (format "C-%d" (1+ n))
-              (lambda ()
-                (interactive)
-                (+aw--select-window (1+ n))))))
+        aw-ignore-current t))
 
 ;; [winner] Restore old window configurations
 (use-package winner
@@ -122,15 +129,20 @@
   ;; Enable indicator in minibuffer
   (popper-echo-mode 1)
 
-  ;; HACK: close popper with `C-g'
+  ;; HACK: close popper in the selected frame with `C-g'
   (defadvice! +popper-close-window-hack (&rest _)
     :before #'keyboard-quit
     (when (and (called-interactively-p 'interactive)
                (not (region-active-p))
                popper-open-popup-alist)
-      (let ((window (caar popper-open-popup-alist)))
-        (when (window-live-p window)
-          (delete-window window)))))
+      (when-let* ((entry (seq-find
+                          (lambda (pair)
+                            (and (window-live-p (car pair))
+                                 (eq (window-frame (car pair)) (selected-frame))))
+                          popper-open-popup-alist))
+                  (window (car entry)))
+        (unless (one-window-p t)
+          (ignore-errors (delete-window window))))))
 
   ;; Display popups below, selecting them unless in `+popper-reference-buffers-no-select'.
   (defun +popper-smart-popup (buffer &optional alist)
@@ -139,7 +151,8 @@
                        buffer
                        (append alist '((direction . below)
                                        (window-height . 0.5)))))))
-      (unless (buffer-match-p `(or ,@+popper-reference-buffers-no-select) buffer)
+      (when (and (window-live-p window)
+                 (not (buffer-match-p `(or ,@+popper-reference-buffers-no-select) buffer)))
         (select-window window))
       window))
   (setq popper-display-function #'+popper-smart-popup))
@@ -179,7 +192,9 @@
   (defun +ibuffer-visit-buffer ()
     "Visit the buffer at point, closing a popup Ibuffer window first."
     (interactive)
-    (if (window-parameter nil 'window-side)
+    (if (and (or (window-parameter nil 'window-side)
+                 (memq (bound-and-true-p popper-popup-status) '(popup user-popup)))
+             (not (one-window-p t)))
         (let ((buffer (ibuffer-current-buffer t))
               (window (selected-window)))
           (delete-window window)

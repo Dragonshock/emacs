@@ -107,7 +107,9 @@
   :after dired
   :bind (:map dired-mode-map
               ("TAB" . dired-subtree-toggle)
-              ("S-TAB" . dired-subtree-remove))
+              ("S-TAB" . dired-subtree-remove)
+              ("S-<tab>" . dired-subtree-remove)
+              ("<backtab>" . dired-subtree-remove))
   ;; No depth backgrounds: the depth faces are hardcoded dark greens
   ;; (#252e30 ...) that ignore the theme.  The line prefix still nests.
   :custom

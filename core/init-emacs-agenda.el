@@ -28,7 +28,22 @@
         (setq-local org-archive-location
                     (format "archives/%s-%s.org::* Archived"
                             (file-name-base buffer-file-name)
-                            (format-time-string "%Y")))))))
+                            (format-time-string "%Y"))))))
+
+  (defadvice! +org-archive-ensure-directory-a (&rest _)
+    :before #'org-archive-subtree
+    "Ensure the target directory for `org-archive-location' exists."
+    (when (and (stringp org-archive-location)
+               (string-match "\\`\\(.*\\)::" org-archive-location))
+      (let* ((raw (match-string 1 org-archive-location))
+             (file (if buffer-file-name
+                       (replace-regexp-in-string
+                        "%s" (file-name-nondirectory buffer-file-name) raw t t)
+                     raw))
+             (dir (and (not (string-empty-p file))
+                       (file-name-directory (expand-file-name file)))))
+        (when dir
+          (make-directory dir t))))))
 
 ;; [org-refile]
 (use-package org-refile
@@ -144,19 +159,21 @@ SCHEDULED: %(let ((time (org-read-date t t nil \"First occurrence: \")))
       (save-excursion (outline-next-heading) (point))))
 
   (defun +agenda-skip-unless-habit-due-this-week ()
-    "Keep repeating tasks due from today through Sunday, inclusive."
+    "Keep repeating tasks due on or before Sunday (including overdue ones)."
     (let* ((today (org-today))
            (repeat (org-get-repeat))
            (deadline (org-get-deadline-time (point)))
+           (scheduled (org-entry-get nil "SCHEDULED"))
            (due (cond ((not repeat) nil)
                       (deadline (time-to-days deadline))
-                      (t (+ (org-time-string-to-absolute (org-entry-get nil "SCHEDULED"))
-                            ;; Use the latest due date of ranges like .+2d/4d.
-                            (if (string-match "/" repeat)
-                                (- (org-habit-duration-to-days (substring repeat (match-end 0)))
-                                   (org-habit-duration-to-days repeat))
-                              0))))))
-      (unless (and due (<= today due (calendar-dayname-on-or-before 0 (+ today 6))))
+                      (scheduled
+                       (+ (org-time-string-to-absolute scheduled)
+                          ;; Use the latest due date of ranges like .+2d/4d.
+                          (if (string-match "/" repeat)
+                              (- (org-habit-duration-to-days (substring repeat (match-end 0)))
+                                 (org-habit-duration-to-days repeat))
+                            0))))))
+      (unless (and due (<= due (calendar-dayname-on-or-before 0 (+ today 6))))
         (save-excursion (outline-next-heading) (point)))))
   :config
   (require 'org-habit)
@@ -229,7 +246,7 @@ SCHEDULED: %(let ((time (org-read-date t t nil \"First occurrence: \")))
 
 ;; [calfw] One calendar view for Org entries and subscribed days off/workdays.
 (use-package calfw
-  :straight (:host github :repo "haji-ali/emacs-calfw")
+  :straight (:host github :repo "kiwanami/emacs-calfw")
   :preface
   (defun +agenda-calendar (&optional view)
     "Open Org and China holidays, keeping the date selected in Agenda."
@@ -256,12 +273,12 @@ SCHEDULED: %(let ((time (org-read-date t t nil \"First occurrence: \")))
               '((name . hide-calendar-sources))))
 
 (use-package calfw-org
-  :straight (:host github :repo "haji-ali/emacs-calfw"
+  :straight (:host github :repo "kiwanami/emacs-calfw"
                    :files ("calfw-org.el"))
   :after calfw)
 
 (use-package calfw-ical
-  :straight (:host github :repo "haji-ali/emacs-calfw"
+  :straight (:host github :repo "kiwanami/emacs-calfw"
                    :files ("calfw-ical.el"))
   :after calfw)
 
@@ -348,14 +365,19 @@ SCHEDULED: %(let ((time (org-read-date t t nil \"First occurrence: \")))
         appt-disp-window-function
         (lambda (minutes _current-time message)
           (org-show-notification
-           (format "%s min · %s"
-                   (string-join (ensure-list minutes) "\n")
-                   (string-join (ensure-list message) "\n")))))
+           (string-join
+            (cl-mapcar (lambda (m msg) (format "%s min · %s" m msg))
+                       (ensure-list minutes)
+                       (ensure-list message))
+            "\n"))))
 
   (add-hook 'after-save-hook
             (lambda ()
               (when (and (derived-mode-p 'org-mode)
-                         (member buffer-file-name org-agenda-files))
+                         buffer-file-name
+                         (if (fboundp 'org-agenda-file-p)
+                             (org-agenda-file-p buffer-file-name)
+                           (member buffer-file-name org-agenda-files)))
                 (+appt-refresh))))
 
   (appt-activate 1)

@@ -126,6 +126,7 @@
     :after '(pop-to-mark-command pop-global-mark)
     "Recenter and pulse the region or the current line."
     (recenter)
+    (require 'xref)
     (xref-pulse-momentarily))
 
   (defadvice! +recenter-and-pulse-line (&rest _)

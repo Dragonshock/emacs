@@ -31,16 +31,25 @@
       (let ((auto-revert-mode t))
         (auto-revert-handler))))
 
-  (defun +auto-revert-window-buffer-h (window &rest _)
-    "Auto revert WINDOW's buffer when it is stale."
-    (when (window-live-p window)
-      (with-current-buffer (window-buffer window)
-        (+auto-revert-buffer-h))))
+  (defun +auto-revert-window-buffer-h (frame-or-window &rest _)
+    "Auto revert buffer(s) affected by `window-buffer-change-functions'.
+Global `window-buffer-change-functions' receives a frame; buffer-local hooks
+receive a window."
+    (cond
+     ((window-live-p frame-or-window)
+      (with-current-buffer (window-buffer frame-or-window)
+        (+auto-revert-buffer-h)))
+     ((frame-live-p frame-or-window)
+      (dolist (win (window-list frame-or-window 'no-minibuf))
+        (with-current-buffer (window-buffer win)
+          (+auto-revert-buffer-h))))))
 
   (defun +auto-revert-selected-window-h (&optional frame)
     "Auto revert the selected window's buffer in FRAME."
-    (+auto-revert-window-buffer-h
-     (frame-selected-window (or frame (selected-frame)))))
+    (let ((win (frame-selected-window (or frame (selected-frame)))))
+      (when (window-live-p win)
+        (with-current-buffer (window-buffer win)
+          (+auto-revert-buffer-h)))))
 
   (defun +auto-revert-visible-buffers-h (&rest _)
     "Auto revert visible stale buffers."
@@ -48,12 +57,19 @@
       (with-current-buffer buffer
         (+auto-revert-buffer-h))))
 
+  (defun +auto-revert-after-focus-h (&rest _)
+    "Auto revert visible stale buffers when any frame gains focus."
+    (when (seq-some #'frame-focus-state (frame-list))
+      (+auto-revert-visible-buffers-h)))
+
   (define-minor-mode +auto-revert-mode
     "A lazy alternative to `global-auto-revert-mode'."
     :global t
     :group 'editing
     (when global-auto-revert-mode
       (setq +auto-revert-mode nil))
+    (when +auto-revert-mode
+      (remove-hook 'find-file-hook #'+auto-revert-mode))
     (let ((fn (if +auto-revert-mode #'add-hook #'remove-hook)))
       (funcall fn 'window-buffer-change-functions #'+auto-revert-window-buffer-h)
       (funcall fn 'window-selection-change-functions #'+auto-revert-selected-window-h)
@@ -66,9 +82,9 @@
     ;; there before.
     (if +auto-revert-mode
         (add-function :after after-focus-change-function
-                      #'+auto-revert-visible-buffers-h)
+                      #'+auto-revert-after-focus-h)
       (remove-function after-focus-change-function
-                       #'+auto-revert-visible-buffers-h))))
+                       #'+auto-revert-after-focus-h))))
 
 ;; [ws-butler] Remove trailing whitespace with lines touched
 (use-package ws-butler
@@ -99,7 +115,7 @@
     (dolist (pair '((org-property-drawer-re)
                     ("~" "~") ("=" "=")
                     ("^#\\+BEGIN_SRC" "^#\\+END_SRC")
-                    ("\\\\(" "\\\\)") ("\\[" "\\]")
+                    ("\\\\(" "\\\\)") ("\\\\\\[" "\\\\\\]")
                     ("^\\\\begin{[^}]+}" "^\\\\end{[^}]+}")))
       (add-to-list 'ispell-skip-region-alist pair)))
 
@@ -109,13 +125,14 @@
     (dolist (pair '(("`" "`")
                     ("^```" "^```")
                     ("{{" "}}")
-                    ("\\\\(" "\\\\)") ("\\[" "\\]")
+                    ("\\\\(" "\\\\)") ("\\\\\\[" "\\\\\\]")
                     ("^\\\\begin{[^}]+}" "^\\\\end{[^}]+}")))
       (add-to-list 'ispell-skip-region-alist pair)))
 
   (setopt ispell-program-name "aspell")
   (setq ispell-dictionary "en_US"
-        ispell-personal-dictionary (no-littering-expand-var-file-name "ispell/.pws")))
+        ispell-personal-dictionary (no-littering-expand-var-file-name "ispell/.pws"))
+  (make-directory (file-name-directory ispell-personal-dictionary) t))
 
 ;; [flyspell] Spell-checking overlays for writing modes
 (use-package flyspell
@@ -146,20 +163,20 @@
 
 ;; [ediff] Diff & patch
 (use-package ediff
-  :hook ((ediff-before-setup . +ediff-save-window-config)
-         ((ediff-quit ediff-suspend) . +ediff-restore-window-config))
+  :hook (ediff-before-setup . +ediff-save-window-config)
   :config
   ;; unfold outlines when using ediff
   (with-eval-after-load 'outline
     (add-hook! ediff-prepare-buffer-hook #'outline-show-all))
 
-  ;; Restore window config after quitting ediff
+  ;; Restore window config after quitting ediff (run after `ediff-cleanup-mess').
   (defvar +ediff-saved-window-config nil)
   (defun +ediff-save-window-config ()
     (setq +ediff-saved-window-config (current-window-configuration)))
   (defun +ediff-restore-window-config ()
     (when (window-configuration-p +ediff-saved-window-config)
       (set-window-configuration +ediff-saved-window-config)))
+  (add-hook! (ediff-quit-hook ediff-suspend-hook) :depth 90 #'+ediff-restore-window-config)
 
   (setq ediff-window-setup-function 'ediff-setup-windows-plain
         ediff-split-window-function 'split-window-horizontally
@@ -171,7 +188,7 @@
 (use-package elec-pair
   :hook ((prog-mode conf-mode yaml-ts-mode org-mode markdown-ts-mode
                     minibuffer-mode comint-mode eshell-mode)
-         . electric-pair-mode))
+         . electric-pair-local-mode))
 
 ;; [mwim] Better C-a C-e for programming
 (use-package mwim
@@ -211,7 +228,9 @@
 ;; [sudo-edit] edit file with su permissions
 (use-package sudo-edit
   :straight t
-  :hook (after-init . sudo-edit-indicator-mode))
+  :init
+  (with-eval-after-load 'tramp
+    (sudo-edit-indicator-mode 1)))
 
 ;; [puni]
 (use-package puni

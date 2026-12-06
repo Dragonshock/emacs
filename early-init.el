@@ -71,19 +71,19 @@
 ;; keep; probing every backend on each file is wasted work during startup.
 (setq vc-handled-backends nil)
 
-;; Trim `load-suffixes' and `load-file-rep-suffixes' during early startup, then
-;; restore their original values before loading the init file.
+;; Trim `load-suffixes' and `load-file-rep-suffixes' during startup (keeping
+;; dynamic module suffixes), then restore their original values on startup hook.
 (let ((orig-load-suffixes (copy-sequence load-suffixes))
       (orig-load-file-rep-suffixes (copy-sequence load-file-rep-suffixes)))
-  (setq load-suffixes '(".elc" ".el")
+  (setq load-suffixes (delete-dups (delq nil (list ".elc" ".el" module-file-suffix)))
         load-file-rep-suffixes '(""))
 
   (defun +restore-load-suffixes-h ()
-    "Restore original `load-suffixes' and `load-file-rep-suffixes' before init."
+    "Restore original `load-suffixes' and `load-file-rep-suffixes' after startup."
     (setq load-suffixes orig-load-suffixes
           load-file-rep-suffixes orig-load-file-rep-suffixes)))
 
-(add-hook 'before-init-hook #'+restore-load-suffixes-h 100)
+(add-hook 'emacs-startup-hook #'+restore-load-suffixes-h 100)
 
 ;; Inhibit implicit frame resizing (font changes must not resize the frame).
 (setq frame-inhibit-implied-resize 'force)
@@ -104,9 +104,12 @@
       tab-bar-mode nil)
 
 ;; Avoid toolbar setup work during startup. It is unnecessary while the toolbar
-;; is disabled, and can be reconstructed if `tool-bar-mode' is enabled later.
+;; is disabled, and removing the override after init lets `tool-bar-mode'
+;; reconstruct the toolbar if enabled interactively later.
 (when (fboundp 'tool-bar-setup)
-  (advice-add #'tool-bar-setup :override #'ignore))
+  (advice-add #'tool-bar-setup :override #'ignore)
+  (add-hook 'after-init-hook
+            (lambda () (advice-remove #'tool-bar-setup #'ignore))))
 
 ;; Name the frame so it can be picked by name (select-frame-by-name, window
 ;; manager switchers, and per-frame buffer grouping).
@@ -121,15 +124,17 @@
       initial-major-mode 'fundamental-mode)
 (advice-add #'display-startup-echo-area-message :override #'ignore)
 
-;; Suppress flashing at startup
-(setq-default inhibit-redisplay t
-              inhibit-message t)
-(add-hook 'window-setup-hook
-          (lambda ()
-            (setq-default inhibit-redisplay nil
-                          inhibit-message nil)
-            (unless (daemonp)
-              (redraw-frame))))
+;; Suppress flashing at startup (keep redisplay/messages active under daemon,
+;; batch mode, or --debug-init, and restore before other window-setup hooks).
+(unless (or (daemonp) noninteractive init-file-debug)
+  (setq-default inhibit-redisplay t
+                inhibit-message t)
+  (add-hook 'window-setup-hook
+            (lambda ()
+              (setq-default inhibit-redisplay nil
+                            inhibit-message nil)
+              (redraw-frame))
+            -90))
 
 ;; Inhibit package.el initialization: straight owns the packages.
 (setq package-enable-at-startup nil)

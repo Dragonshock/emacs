@@ -22,10 +22,14 @@
 
   ;; markdown-ts-mode gives all 6 heading levels the same face; inherit the
   ;; Org level faces instead so they differ and follow the current theme.
-  (dotimes (i 6)
-    (set-face-attribute (intern (format "markdown-ts-heading-%d" (1+ i))) nil
-                        :inherit (intern (format "org-level-%d" (1+ i)))
-                        :weight 'unspecified)))
+  ;; Load `org-faces' first so `org-level-1..6' exist even before Org loads,
+  ;; and apply via `custom-set-faces' so interactive theme reloads keep them.
+  (require 'org-faces)
+  (apply #'custom-set-faces
+         (cl-loop for i from 1 to 6
+                  collect `(,(intern (format "markdown-ts-heading-%d" i))
+                            ((t (:inherit ,(intern (format "org-level-%d" i))
+                                          :weight unspecified)))))))
 
 ;; [etaf-md] Markdown reading view on ETAF/Ebox
 ;; Upstream's read-only projection (emacs-taf/etaf) keeps every framework

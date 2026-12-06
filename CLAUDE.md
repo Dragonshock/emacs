@@ -16,7 +16,7 @@
   ```sh
   ln -sf ../../scripts/git-hooks/pre-push .git/hooks/pre-push
   ```
-  已知历史残留：`/Users/dragon` 曾写在 `scripts/test-init-*` 的注释里，已在 2a8e7f2 修复，
+  已知历史残留：`/Users/<name>` 字面路径曾写在 `scripts/test-init-*` 的注释里，已在 2a8e7f2 修复，
   但更早的 commit(`86a07da` 及之前)仍含它；该信息价值低(仅 macOS 用户名)，未改写历史。
 
 - **ETAF 全家桶升级已完成**(2026-12-03 / 2026-12-05):7 个框架包(`ecss`/`ebox`/`etaf-ui`/`etaf`/`etaf-doc`/`etaf-media`/`etaf-install`)已统一指向 `emacs-taf/etaf` 的 `packages/` 子目录并补齐 `:files`,`etaf-md` 已更新至上游最新,原生 QuickJS 模块(`etaf-doc`)已安装并由 `etaf-md-doctor` 验证通过,`straight/versions/default.el` 已与上游真实 commit 对齐,旧归档仓 `straight/repos/{ecss,ebox,etaf-ui}` 已清理。历史记录见 `dev-docs/notes/051-etaf-upgrade-todo.md`。

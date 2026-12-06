@@ -44,7 +44,8 @@
   :bind* (("M-t" . tab-new)
           ("M-q" . tab-close)
           ("M-<tab>" . tab-next)
-          ("M-S-<tab>" . tab-previous))
+          ("M-S-<tab>" . tab-previous)
+          ("M-<backtab>" . tab-previous))
   :config
   (setq tab-bar-separator ""
         tab-bar-new-tab-choice "*scratch*"
@@ -97,27 +98,28 @@
                telega--on-updateChatUnreadMentionCount
                telega--on-updateChatUnreadReactionCount)
       "Update the cached Telega status in the tab bar."
-      (when (and (featurep 'telega)
-                 (telega-server-live-p))
-        ;; 只读 `unread_unmuted_count'，不再为每个未读事件遍历全部 chat
-        ;; 并跑两次 `telega-filter-chats'（上游 telega-core.el 的
-        ;; `telega-chats-list' 是 hash-table-values，O(N) 分配）。
-        ;; `online-p' 可能为符号 `unknown'（`frame-focus-state' 返回值），
-        ;; 而 `:inverse-video' 只接受 t/nil，故先强制成布尔。
-        (let ((new (let* ((online-p (funcall telega-online-status-function))
+      ;; 只读 `unread_unmuted_count'，不再为每个未读事件遍历全部 chat
+      ;; 并跑两次 `telega-filter-chats'（上游 telega-core.el 的
+      ;; `telega-chats-list' 是 hash-table-values，O(N) 分配）。
+      ;; `online-p' 可能为符号 `unknown'（`frame-focus-state' 返回值），
+      ;; 而 `:inverse-video' 只接受 t/nil，故先强制成布尔。
+      ;; `telega-kill-hook' 触发时 server 已断开，此时把缓存清为 nil 以移除残留角标。
+      (let ((new (when (and (featurep 'telega)
+                            (telega-server-live-p))
+                   (let* ((online-p (funcall telega-online-status-function))
                           (count (or (plist-get telega--unread-chat-count :unread_unmuted_count) 0))
                           (text (propertize (concat " T" (unless (zerop count) (number-to-string count)) " ")
                                             'face `(:inherit font-lock-keyword-face :inverse-video ,(and online-p t)))))
                      `((tab-bar-telega menu-item ,text telega
-                                       :help "Open Telega")))))
-          ;; `equal' ignores text properties, and the online indicator
-          ;; lives only in the face (:inverse-video); compare properties
-          ;; too or online flips get skipped.  Keep the lambda in the
-          ;; cache as a data list: a closure would make `equal' degrade
-          ;; to `eq' and the guard would silently always refresh.
-          (unless (equal-including-properties new +tab-bar-telega-indicator-cache)
-            (setq +tab-bar-telega-indicator-cache new)
-            (force-mode-line-update t)))))
+                                       :help "Open Telega"))))))
+        ;; `equal' ignores text properties, and the online indicator
+        ;; lives only in the face (:inverse-video); compare properties
+        ;; too or online flips get skipped.  Keep the lambda in the
+        ;; cache as a data list: a closure would make `equal' degrade
+        ;; to `eq' and the guard would silently always refresh.
+        (unless (equal-including-properties new +tab-bar-telega-indicator-cache)
+          (setq +tab-bar-telega-indicator-cache new)
+          (force-mode-line-update t))))
 
     (add-hook! (telega-ready-hook
                 telega-chats-fetched-hook

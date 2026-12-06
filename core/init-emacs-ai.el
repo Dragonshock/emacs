@@ -188,17 +188,19 @@ Optional prefix argument COUNT overrides `+gptel-quick-word-count'."
      t 'quick count)))
 
 (defun +gptel-quick-region-or-buffer (system-message &optional limit-response thing action)
-  "Run a quick `gptel-request' on THING, the active region, or the buffer.
+  "Run a quick `gptel-request' on the active region, THING, or the buffer.
 Send SYSTEM-MESSAGE as the system prompt.  When LIMIT-RESPONSE is non-nil,
 apply the word-count-derived token limit.  Stream results into ACTION's
 reusable result buffer."
   (let ((query-text
-         (if thing
-             (or (thing-at-point thing t)
-                 (user-error "No %s at point" thing))
-           (if (use-region-p)
-               (buffer-substring-no-properties (region-beginning) (region-end))
-             (buffer-substring-no-properties (point-min) (point-max))))))
+         (cond
+          ((use-region-p)
+           (buffer-substring-no-properties (region-beginning) (region-end)))
+          (thing
+           (or (thing-at-point thing t)
+               (user-error "No %s at point" thing)))
+          (t
+           (buffer-substring-no-properties (point-min) (point-max))))))
     (when (string-empty-p query-text)
       (user-error "Buffer is empty"))
     (+gptel-quick--request query-text system-message limit-response action)))
@@ -370,13 +372,7 @@ Pi treats the text before the first slash as the provider, so
   :hook (agent-shell-mode . agent-shell-fork-tree-mode)
   :custom
   (agent-shell-fork-tree-auto-rebuild nil)
-  :bind (("C-c g f" . agent-shell-fork-tree)
-         :map agent-shell-mode-map
-         ("C-c g t" . agent-shell-fork-tree)
-         :map agent-shell-viewport-edit-mode-map
-         ("C-c g t" . agent-shell-fork-tree)
-         :map agent-shell-viewport-view-mode-map
-         ("C-c g t" . agent-shell-fork-tree)))
+  :bind (("C-c g f" . agent-shell-fork-tree)))
 
 (use-package agent-shell-btw
   :straight (:type git :host github :repo "roife/agent-shell-btw")
@@ -393,7 +389,7 @@ Pi treats the text before the first slash as the provider, so
 (use-package agent-shell-links
   :straight (:type git :host github :repo "ultronozm/agent-shell-links.el")
   :after agent-shell
-  :require-incrementally (ol t)
+  :demand t
   :config
   (agent-shell-links-bookmark-setup)
   (with-eval-after-load 'ol
@@ -405,7 +401,7 @@ Pi treats the text before the first slash as the provider, so
 (use-package agent-shell-tramp
   :straight (:type git :host github :repo "junyi-hou/agent-shell-tramp")
   :after agent-shell
-  :require-incrementally t
+  :demand t
   :init
   (setq agent-shell-tramp-transcript-directory
         (expand-file-name
@@ -430,7 +426,7 @@ Pi treats the text before the first slash as the provider, so
         agent-shell-attention-notify-function nil))
 
 (use-package agent-recall
-  :straight (:type git :host github :repo "Marx-A00/agent-recall")
+  :straight (:type git :host github :repo "mrx-xo/agent-recall")
   :hook (agent-shell-mode . agent-recall-track-sessions)
   :bind (("C-c g h" . agent-recall-browse)
          ("C-c g u" . agent-recall-resume))

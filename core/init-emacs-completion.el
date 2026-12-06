@@ -200,6 +200,11 @@
   ;; corfu-history, corfu-popupinfo and corfu-quick.  A custom :files here
   ;; made straight warn about two different recipes for the same package.
   :straight t
+  :preface
+  (defun +corfu-enable-in-minibuffer ()
+    "Enable Corfu in the minibuffer if `completion-at-point' is bound."
+    (when (where-is-internal #'completion-at-point (list (current-local-map)))
+      (corfu-mode 1)))
   :hook (((prog-mode conf-mode shell-mode eshell-mode text-mode
                      agent-shell-mode agent-shell-viewport-edit-mode) . corfu-mode)
          ((eshell-mode shell-mode) . (lambda () (setq-local corfu-auto nil)))
@@ -209,7 +214,13 @@
               ("<tab>" . corfu-complete)
               ("S-TAB" . +corfu-move-to-minibuffer)
               ("S-<tab>" . +corfu-move-to-minibuffer)
+              ("<backtab>" . +corfu-move-to-minibuffer)
               ("RET" . nil))
+  :init
+  ;; Register outside `:after corfu' so `savehist-save' keeps `corfu-history'
+  ;; even in sessions where Corfu was never loaded.
+  (with-eval-after-load 'savehist
+    (cl-pushnew 'corfu-history savehist-additional-variables))
   :config
   (setq corfu-cycle t
         ;; corfu-mode is only enabled in the modes listed in the :hook
@@ -229,20 +240,13 @@
        (let ((completion-extra-properties extras)
              completion-cycle-threshold completion-cycling)
          (consult-completion-in-region beg end table pred)))))
-  (add-to-list 'corfu-continue-commands #'+corfu-move-to-minibuffer)
-
-  (defun +corfu-enable-in-minibuffer ()
-    "Enable Corfu in the minibuffer if `completion-at-point' is bound."
-    (when (where-is-internal #'completion-at-point (list (current-local-map)))
-      (corfu-mode 1))))
+  (add-to-list 'corfu-continue-commands #'+corfu-move-to-minibuffer))
 
 (use-package corfu-history
   :after corfu
   :demand t
   :config
-  (corfu-history-mode 1)
-  (with-eval-after-load 'savehist
-    (cl-pushnew 'corfu-history savehist-additional-variables)))
+  (corfu-history-mode 1))
 
 (use-package corfu-popupinfo
   :after corfu

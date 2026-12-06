@@ -14,49 +14,74 @@ set -eu
 
 zero=0000000000000000000000000000000000000000
 failed=0
+tmpfile=$(mktemp "${TMPDIR:-/tmp}/pre-push.XXXXXX")
+trap 'rm -f "$tmpfile"' EXIT INT TERM
 
-check_range() {
-    range=$1
-    [ -n "$range" ] || return 0
+# Run `git grep` on a single commit tree and write matches to $tmpfile.
+# Exit 0 = matches found, 1 = no matches, >=2 = git error (fail closed).
+grep_tree() {
+    flags=$1
+    pattern=$2
+    rev=$3
+    shift 3
+    rc=0
+    # shellcheck disable=SC2086
+    git grep -n -I -E $flags "$pattern" "$rev" -- "$@" >"$tmpfile" || rc=$?
+    if [ "$rc" -gt 1 ]; then
+        printf '%s\n' "pre-push: git grep failed (exit $rc) on commit $rev" >&2
+        exit "$rc"
+    fi
+}
+
+check_commit() {
+    rev=$1
 
     # Real e-mail addresses, but allow the obvious placeholders.
-    hits=$(git grep -n -I -E '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}' "$range" -- \
-                ':!*.gpg' ':!*.png' ':!*.jpg' 2>/dev/null \
-            | grep -v -E 'you@|@example\.(com|org)|user@|foo@|test@|@localhost|noreply@|git@' \
-            || true)
+    grep_tree "" '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}' "$rev" \
+              ':!*.gpg' ':!*.png' ':!*.jpg'
+    hits=$(grep -v -E 'you@|@example\.(com|org)|user@|foo@|test@|@localhost|noreply@|git@' \
+                "$tmpfile" || true)
     if [ -n "$hits" ]; then
         printf '%s\n' "pre-push: refusing to publish e-mail addresses:" "$hits" "" >&2
         failed=1
     fi
 
-    # Anything that looks like a secret assignment.
-    hits=$(git grep -n -I -E '(api[_-]?key|secret|password|passwd|token)[[:space:]]*[=:][[:space:]]*["'"'"']?[A-Za-z0-9+/_=-]{12,}' "$range" -- \
-                ':!*.gpg' 2>/dev/null \
-            | grep -v -E 'REDDIT_PRIVATE_RSS_TOKEN|DEEPSEEK_API_KEY|ELFEED_HN_LLM|(lambda|magpie|example|placeholder|your-)' \
-            || true)
+    # Anything that looks like a secret assignment (case-insensitive).
+    grep_tree "-i" '(api[_-]?key|secret|password|passwd|token)[[:space:]]*[=:][[:space:]]*["'"'"']?[A-Za-z0-9+/_=-]{12,}' "$rev" \
+              ':!*.gpg'
+    hits=$(grep -v -i -E '(placeholder|your-)[A-Za-z0-9_-]*' \
+                "$tmpfile" || true)
     if [ -n "$hits" ]; then
         printf '%s\n' "pre-push: refusing to publish possible secrets:" "$hits" "" >&2
         failed=1
     fi
 
     # Absolute home paths leak the account name; scripts should use ~.
-    hits=$(git grep -n -I -E '/Users/[A-Za-z0-9._-]+/|/home/[A-Za-z0-9._-]+/' "$range" 2>/dev/null \
-            | grep -v -E '/Users/[A-Za-z0-9._-]+/\.\.\.|example' \
-            || true)
+    grep_tree "" '/Users/[A-Za-z0-9._-]+|/home/[A-Za-z0-9._-]+' "$rev"
+    hits=$(grep -v -E '/(Users|home)/(example|username|yourname)(/|$)|/(Users|home)/[A-Za-z0-9._-]+/\.\.\.' \
+                "$tmpfile" || true)
     if [ -n "$hits" ]; then
         printf '%s\n' "pre-push: refusing to publish absolute home paths:" "$hits" "" >&2
         failed=1
     fi
 }
 
+check_commits() {
+    revs=$(git rev-list "$@")
+    for rev in $revs; do
+        check_commit "$rev"
+    done
+}
+
 while read -r local_ref local_sha remote_ref remote_sha; do
     case "$local_sha" in "$zero") continue ;; esac   # deleting a branch
     if [ "$remote_sha" = "$zero" ]; then
-        range="$local_sha"                            # new branch: scan it all
+        # New branch: scan every commit not already reachable from any remote.
+        check_commits "$local_sha" --not --remotes
     else
-        range="$remote_sha..$local_sha"               # only what's new
+        # Update push: scan every new commit in the pushed range.
+        check_commits "$remote_sha..$local_sha"
     fi
-    check_range "$range"
 done
 
 if [ "$failed" -ne 0 ]; then

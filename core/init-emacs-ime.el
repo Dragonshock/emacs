@@ -79,24 +79,32 @@ Checks both Homebrew and Nix/Home Manager prefixes, giving Nix priority."
          (liberime-after-start . sis-global-context-mode)
          ;; Colored cursor
          (liberime-after-start . sis-global-cursor-color-mode))
-  :init
+  :config
   (when +liberime-available
     ;; Use rimel as default
     (sis-ism-lazyman-config nil "rimel" 'native)
     (sis-get)) ; HACK: set sis--ism
-  :config
   (defun +ime-hide-input-method-title ()
     "Do not show the Rime title at the left of the native mode line.
 `activate-input-method' fills `current-input-method-title' before this
 hook runs.  An empty title leaves input active and hides the mark."
     (setq current-input-method-title ""))
   (add-hook 'input-method-activate-hook #'+ime-hide-input-method-title)
+  (defvar +sis--last-cursor-state nil
+    "Cached (FRAME BUFFER INPUT-METHOD) to avoid redundant cursor color updates.")
   (add-hook! buffer-list-update-hook
-    (defun +sis-refresh-cursor-color ()
+    (defun +sis-refresh-cursor-color (&optional force)
       (when sis-global-cursor-color-mode
-        (with-current-buffer (window-buffer (selected-window))
-          (sis--get)
-          (sis--update-cursor-color)))))
+        (let* ((frame (selected-frame))
+               (buf (window-buffer (selected-window))))
+          (when (or (minibufferp buf)
+                    (not (string-prefix-p " " (buffer-name buf))))
+            (with-current-buffer buf
+              (let ((state (list frame buf current-input-method)))
+                (when (or force (not (equal state +sis--last-cursor-state)))
+                  (setq +sis--last-cursor-state state)
+                  (sis--get)
+                  (sis--update-cursor-color)))))))))
 
   (defun +sis--frame-cursor-color (frame)
     "Return the active theme's base cursor color for FRAME.
@@ -114,27 +122,35 @@ so `set-cursor-color' calls during input-source switches cannot overwrite it."
 
   ;; Resolve cursor colors per selected frame so mixed GUI (light) + TTY (dark)
   ;; frames under `modus-dual' never paint an invisible cursor on the other frame.
+  ;; Skip in batch (`noninteractive') so `send-string-to-terminal' does not emit
+  ;; raw OSC 12 escapes onto stdout.
   (defadvice! +sis-frame-cursor-colors-a (fn &rest args)
     :around #'sis--update-cursor-color
-    (let* ((frame (selected-frame))
-           (other-color (face-foreground 'error frame t))
-           (sis-default-cursor-color (+sis--frame-cursor-color frame))
-           (sis-other-cursor-color
-            (if (and (stringp other-color)
-                     (not (string-prefix-p "unspecified" other-color)))
-                other-color
-              sis-other-cursor-color)))
-      (apply fn args)))
+    (unless noninteractive
+      (let* ((frame (selected-frame))
+             (buf (window-buffer (selected-window)))
+             (other-color (face-foreground 'error frame t))
+             (sis-default-cursor-color (+sis--frame-cursor-color frame))
+             (sis-other-cursor-color
+              (if (and (stringp other-color)
+                       (not (string-prefix-p "unspecified" other-color)))
+                  other-color
+                sis-other-cursor-color)))
+        (setq +sis--last-cursor-state
+              (list frame buf (buffer-local-value 'current-input-method buf)))
+        (apply fn args))))
 
   (add-hook! (enable-theme-functions server-after-make-frame-hook) :unless-daemonp-call-immediately
     (defun +sis-set-cursor-color (&rest _)
       (dolist (frame (frame-list))
         (when (frame-live-p frame)
           (with-selected-frame frame
-            (+sis-refresh-cursor-color))))))
+            (+sis-refresh-cursor-color t))))))
 
-  ;; Recover the terminal cursor color when leaving Emacs (TUI only).
-  (add-hook! kill-emacs-hook #'sis--reset-tty-cursor-color)
+  ;; Recover the terminal cursor color when leaving Emacs (TUI only, skip batch).
+  (add-hook! kill-emacs-hook
+    (unless noninteractive
+      (sis--reset-tty-cursor-color)))
 
   ;; Inline-mode
   (defconst +sis-chinese-puncs "，。？！；：、（）【】「」『』“”‘’《》〈〉")

@@ -70,9 +70,11 @@ parser match, so recover the complete match from MESSAGE's parser rule."
          for type = (aref entry 1)
          for position = (aref entry 2)
          for end = (if next (aref next 2) (point-max))
+         for file = (+compilation-flymake--file location)
+         when (stringp file)
          collect
          (flymake-make-diagnostic
-          (+compilation-flymake--file location)
+          file
           (cons (or (compilation--loc->line location) 1)
                 (compilation--loc->col location))
           nil
@@ -101,37 +103,40 @@ parser match, so recover the complete match from MESSAGE's parser rule."
 Diagnostics for all files are published separately for project listings."
     (let (diagnostics)
       (dolist (cached +compilation-flymake-diagnostics)
-        (when (and buffer-file-name
-                   (file-equal-p buffer-file-name
-                                 (flymake-diagnostic-buffer cached)))
-          (when-let* ((position (flymake-diagnostic-beg cached))
-                      (region (flymake-diag-region
-                               (current-buffer)
-                               (car position) (cdr position))))
-            (push (flymake-make-diagnostic
-                   (current-buffer) (car region) (cdr region)
-                   (flymake-diagnostic-type cached)
-                   (flymake-diagnostic-message cached))
-                  diagnostics))))
+        (let ((diag-file (flymake-diagnostic-buffer cached)))
+          (when (and buffer-file-name
+                     (stringp diag-file)
+                     (file-equal-p buffer-file-name diag-file))
+            (when-let* ((position (flymake-diagnostic-beg cached))
+                        (region (flymake-diag-region
+                                 (current-buffer)
+                                 (car position) (cdr position))))
+              (push (flymake-make-diagnostic
+                     (current-buffer) (car region) (cdr region)
+                     (flymake-diagnostic-type cached)
+                     (flymake-diagnostic-message cached))
+                    diagnostics)))))
       (funcall report-fn (nreverse diagnostics))))
 
   (defun +compilation-flymake-finish-h (buffer _status)
     "Publish the parsed messages from compilation BUFFER."
-    (require 'flymake)
-    (let ((old-files (mapcar #'flymake-diagnostic-buffer
-                             +compilation-flymake-diagnostics)))
-      (setq +compilation-flymake-diagnostics
-            (with-current-buffer buffer
-              (+compilation-flymake--collect)))
-      (+compilation-flymake--publish-project-diagnostics)
-      (dolist (file (delete-dups
-                     (append old-files
-                             (mapcar #'flymake-diagnostic-buffer
-                                     +compilation-flymake-diagnostics))))
-        (when-let* ((source (find-buffer-visiting file)))
-          (with-current-buffer source
-            (when flymake-mode
-              (flymake-start)))))))
+    (when (and (buffer-live-p buffer)
+               (eq (buffer-local-value 'major-mode buffer) 'compilation-mode))
+      (require 'flymake)
+      (let ((old-files (mapcar #'flymake-diagnostic-buffer
+                               +compilation-flymake-diagnostics)))
+        (setq +compilation-flymake-diagnostics
+              (with-current-buffer buffer
+                (+compilation-flymake--collect)))
+        (+compilation-flymake--publish-project-diagnostics)
+        (dolist (file (delete-dups
+                       (append old-files
+                               (mapcar #'flymake-diagnostic-buffer
+                                       +compilation-flymake-diagnostics))))
+          (when-let* ((source (and (stringp file) (find-buffer-visiting file))))
+            (with-current-buffer source
+              (when flymake-mode
+                (flymake-start))))))))
 
   :config
   (setq compilation-always-kill t       ; kill compilation process before starting another
@@ -198,8 +203,8 @@ Diagnostics for all files are published separately for project listings."
 
   ;; LSP server settings
   (setq-default eglot-workspace-configuration
-                `((:pyls . (:plugins (:jedi_completion (:fuzzy t))))
-                  (:rust-analyzer . (:cargo (:allFeatures t :allTargets t :features "full")
+                `((:pylsp . (:plugins (:jedi_completion (:fuzzy t))))
+                  (:rust-analyzer . (:cargo (:allTargets t :features "all")
                                             :checkOnSave :json-false
                                             :completion (:termSearch (:enable t)
                                                                      :fullFunctionSignatures (:enable t))
@@ -208,7 +213,7 @@ Diagnostics for all files are published separately for project listings."
                                                                   :documentation (:keywords (:enable :json-false)))
                                             :inlayHints (:lifetimeElisionHints (:enable "skip_trivial" :useParameterNames t)
                                                                                :closureReturnTypeHints (:enable "always")
-                                                                               :discriminantHints (:enable t)
+                                                                               :discriminantHints (:enable "fieldless")
                                                                                :genericParameterHints (:lifetime (:enable t)))
                                             :semanticHighlighting (:operator (:specialization (:enable t))
                                                                              :punctuation (:enable t :specialization (:enable t)))
@@ -219,8 +224,9 @@ Diagnostics for all files are published separately for project listings."
                                             :lru (:capacity 1024)
                                             :diagnostics (:enable :json-false)))
                   (:typescript . (:preferences (:importModuleSpecifierPreference "non-relative")))
-                  (:java . (:configuration
-                            (:runtimes [(:name "JavaSE-21" :path ,(getenv "JAVA21_HOME") :default t)])
+                  (:java . (,@(when-let* ((java21 (getenv "JAVA21_HOME")))
+                                `(:configuration
+                                  (:runtimes [(:name "JavaSE-21" :path ,java21 :default t)])))
                             :import (:gradle (:enabled t
                                                        :wrapper (:enabled t)))
                             :autobuild (:enabled :json-false)
@@ -229,12 +235,15 @@ Diagnostics for all files are published separately for project listings."
   ;; Java integration
   (defun +jdtls-command-contact (&optional _interactive)
     (let* ((jdtls-java-home (getenv "JDTLS_JAVA_HOME"))
-           (project-root (project-root (project-current t)))
+           (project-root (or (when-let* ((proj (project-current nil)))
+                               (project-root proj))
+                             default-directory))
            (data-dir
             (file-name-concat
              (no-littering-expand-var-file-name "lsp-cache/")
              (md5 (expand-file-name project-root)))))
-      `("env" ,(concat "JAVA_HOME=" jdtls-java-home)
+      `(,@(when (and jdtls-java-home (not (string-empty-p jdtls-java-home)))
+            (list "env" (concat "JAVA_HOME=" jdtls-java-home)))
         "jdtls" "--jvm-arg=-Xmx16G" "-data" ,data-dir)))
   (push '(java-mode . +jdtls-command-contact) eglot-server-programs)
 
@@ -248,13 +257,14 @@ Diagnostics for all files are published separately for project listings."
             ;; We call Eldoc manually while Eglot is active.
             (setq-local eldoc-documentation-strategy 'eldoc-documentation-compose-eagerly)
             (eldoc-mode -1))
-        (remove-hook 'flymake-diagnostic-functions #'eglot-flymake-backend t)
-        (when flymake-mode
-          (flymake-start))))))
+        (remove-hook 'flymake-diagnostic-functions #'eglot-flymake-backend t))
+      (when flymake-mode
+        (flymake-start)))))
 
 (use-package eglot-tempel
   :straight t
   :after (eglot tempel)
+  :demand t
   :config
   (eglot-tempel-mode 1))
 

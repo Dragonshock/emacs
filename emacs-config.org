@@ -283,7 +283,8 @@ prot 的 =early-init.el= 长在多桌面环境（bspwm/i3/GNOME）与两种 Emac
 复条目累积。
 
 同一节里把 ~vc-handled-backends~ 先置 nil（VC 后端探测留到 ~init-emacs-vcs~），再在裁剪前保存
-~load-suffixes~ 与 ~load-file-rep-suffixes~ 的原始值，于 ~before-init-hook~ 里全部恢复，保证动态
+~load-suffixes~ 与 ~load-file-rep-suffixes~ 的原始值，保留 ~module-file-suffix~ 以免阻塞动态模块加载，
+于 ~emacs-startup-hook~ 里全部恢复，让整个 ~init.el~ 与 24 个核心模块的加载都能受益，同时保证动态
 模块与 ~.gz~ 压缩文件正常加载。
 
 #+begin_src emacs-lisp :tangle early-init.el
@@ -312,19 +313,19 @@ prot 的 =early-init.el= 长在多桌面环境（bspwm/i3/GNOME）与两种 Emac
 ;; keep; probing every backend on each file is wasted work during startup.
 (setq vc-handled-backends nil)
 
-;; Trim `load-suffixes' and `load-file-rep-suffixes' during early startup, then
-;; restore their original values before loading the init file.
+;; Trim `load-suffixes' and `load-file-rep-suffixes' during startup (keeping
+;; dynamic module suffixes), then restore their original values on startup hook.
 (let ((orig-load-suffixes (copy-sequence load-suffixes))
       (orig-load-file-rep-suffixes (copy-sequence load-file-rep-suffixes)))
-  (setq load-suffixes '(".elc" ".el")
+  (setq load-suffixes (delete-dups (delq nil (list ".elc" ".el" module-file-suffix)))
         load-file-rep-suffixes '(""))
 
   (defun +restore-load-suffixes-h ()
-    "Restore original `load-suffixes' and `load-file-rep-suffixes' before init."
+    "Restore original `load-suffixes' and `load-file-rep-suffixes' after startup."
     (setq load-suffixes orig-load-suffixes
           load-file-rep-suffixes orig-load-file-rep-suffixes)))
 
-(add-hook 'before-init-hook #'+restore-load-suffixes-h 100)
+(add-hook 'emacs-startup-hook #'+restore-load-suffixes-h 100)
 #+end_src
 
 ** 帧与工具栏
@@ -360,9 +361,12 @@ echo area 被裁的问题。
       tab-bar-mode nil)
 
 ;; Avoid toolbar setup work during startup. It is unnecessary while the toolbar
-;; is disabled, and can be reconstructed if `tool-bar-mode' is enabled later.
+;; is disabled, and removing the override after init lets `tool-bar-mode'
+;; reconstruct the toolbar if enabled interactively later.
 (when (fboundp 'tool-bar-setup)
-  (advice-add #'tool-bar-setup :override #'ignore))
+  (advice-add #'tool-bar-setup :override #'ignore)
+  (add-hook 'after-init-hook
+            (lambda () (advice-remove #'tool-bar-setup #'ignore))))
 
 ;; Name the frame so it can be picked by name (select-frame-by-name, window
 ;; manager switchers, and per-frame buffer grouping).
@@ -390,15 +394,17 @@ echo area 被裁的问题。
       initial-major-mode 'fundamental-mode)
 (advice-add #'display-startup-echo-area-message :override #'ignore)
 
-;; Suppress flashing at startup
-(setq-default inhibit-redisplay t
-              inhibit-message t)
-(add-hook 'window-setup-hook
-          (lambda ()
-            (setq-default inhibit-redisplay nil
-                          inhibit-message nil)
-            (unless (daemonp)
-              (redraw-frame))))
+;; Suppress flashing at startup (keep redisplay/messages active under daemon,
+;; batch mode, or --debug-init, and restore before other window-setup hooks).
+(unless (or (daemonp) noninteractive init-file-debug)
+  (setq-default inhibit-redisplay t
+                inhibit-message t)
+  (add-hook 'window-setup-hook
+            (lambda ()
+              (setq-default inhibit-redisplay nil
+                            inhibit-message nil)
+              (redraw-frame))
+            -90))
 #+end_src
 
 ** 包系统
@@ -1087,18 +1093,20 @@ File 菜单里的子项、以及列出成 buffer 的 ~recentf-open-files~（这�
   :bind (("C-x C-r" . recentf-open-files))
   :hook (after-init . recentf-mode)
   :config
-  ;; Both :set functions install timers, and only while the mode is on.
-  ;; `setq' leaves them idle.
+  ;; Set `recentf-auto-cleanup' before `recentf-mode' executes its body so
+  ;; startup cleanup is actually skipped; `recentf-autosave-interval' needs
+  ;; `setopt' after the mode activates to arm its timer.
+  (setq recentf-auto-cleanup 'never)
   (add-hook 'recentf-mode-hook
             (defun +recentf-set-autosave-options-h ()
               (when recentf-mode
-                (setopt recentf-autosave-interval 1000
-                        recentf-auto-cleanup 'never))))
+                (setopt recentf-autosave-interval 1000))))
   (setq recentf-max-saved-items 200
-        recentf-exclude (list "\\.?cache" ".cask" "url" "COMMIT_EDITMSG\\'" "bookmarks"
-                              "\\.?ido\\.last$" "\\.revive$" "/G?TAGS$" "/.elfeed/"
-                              "^/tmp/" "^/var/folders/.+$" "^/ssh:"
+        recentf-exclude (list "/\\.cache/" "/\\.cask/" "/url/" "COMMIT_EDITMSG\\'" "/bookmarks\\'"
+                              "/\\.?ido\\.last\\'" "\\.revive\\'" "/G?TAGS\\'" "/\\.elfeed/"
+                              "^/\\(?:private/\\)?tmp/" "^/\\(?:private/\\)?var/folders/.+$" "^/ssh:"
                               (lambda (file) (file-in-directory-p file package-user-dir))
+                              (recentf-expand-file-name (expand-file-name "straight/" user-emacs-directory))
                               (recentf-expand-file-name no-littering-var-directory)
                               (recentf-expand-file-name no-littering-etc-directory)
                               (expand-file-name recentf-save-file))
@@ -1121,7 +1129,8 @@ File 菜单里的子项、以及列出成 buffer 的 ~recentf-open-files~（这�
 ~savehist~ 把 minibuffer 历史存到文件里跨 session 保留，默认只存 minibuffer 历史，其它变量要用
 ~savehist-additional-variables~ 点名。
 
-这里点名的有 ~kill-ring~、两个 search ring 与 ~global-mark-ring~；~vertico-repeat-history~ 不用手动
+这里点名的有 ~kill-ring~ 与两个 search ring（~global-mark-ring~ 存的是 marker 对象，不能被
+~savehist-printable~ 序列化，已移除）；~vertico-repeat-history~ 不用手动
 点名——vertico v2.1 起 ~vertico-repeat.el~ 加载时会自动把它注册进 ~savehist-additional-variables~，
 原先的 ~with-eval-after-load~ 追加已删除。~+savehist-clean-values-a~ 在保存前统一去掉文本属性：
 kill-ring 里带属性的字符串会显著撑大历史文件。
@@ -1136,7 +1145,6 @@ kill-ring 里带属性的字符串会显著撑大历史文件。
   :hook (after-init . savehist-mode)
   :config
   (setq savehist-additional-variables '(kill-ring
-                                        global-mark-ring
                                         search-ring
                                         regexp-search-ring))
   ;; `savehist-mode' first installs the default 300s timer.  :set replaces it;
@@ -1490,10 +1498,12 @@ inferior lisp 等都建在它上面，共享同一套交互与按键。
 README 的问题陈述是「命令在 shell 里能用，在 Emacs 里不能」：GUI 启动的 Emacs 只继承极简环境变
 量，这个包的做法是让用户的 shell 把这些变量打印出来，再复制进 Emacs。
 
-本配置的场合不是 macOS GUI 而是 Nix：shell 写死成 profile 里的 ~fish~，变量白名单也只取真正需要
-的那几个（~PATH~、~MANPATH~、~PKG_CONFIG_PATH~、两个 ~NIX_*~、几个 ~JAVA_*~）。它带着
-~:unless noninteractive~，并在 ~:init~ 里立刻调用 ~exec-path-from-shell-initialize~——理由写在注
-释里：mode hook 在启动期间就可能需要外部程序，等到 ~:config~ 就晚了。
+本配置的场合是 macOS GUI / daemon 配合 Nix：在图形帧或 daemon 下才调用
+~exec-path-from-shell-initialize~（TTY ~emacs -nw~ 已继承终端环境，不必在启动期同步起子 shell），
+并按 Nix profile / Homebrew 常见路径显式探测 ~fish~（避免 GUI 启动时极简 PATH 找不到 Nix 的
+~fish~ 而静默回退到 ~/bin/zsh~），变量白名单只取真正需要的那几个（~PATH~、~MANPATH~、
+~PKG_CONFIG_PATH~、两个 ~NIX_*~、几个 ~JAVA_*~）。不把条件写在顶层 ~:unless~ 上，是为了让
+~--batch~ 下执行 ~straight-freeze-versions~ 时依然能保留该包的锁文件条目。
 
 + 包名（MELPA）：~exec-path-from-shell~
 + Git 仓库：
@@ -1504,37 +1514,46 @@ README 的问题陈述是「命令在 shell 里能用，在 Emacs 里不能」�
 ;; [environment variables]
 (use-package exec-path-from-shell
   :straight t
-  :unless noninteractive
   :init
-  (setq exec-path-from-shell-shell-name
-        (or (executable-find "fish") (getenv "SHELL") shell-file-name)
-        exec-path-from-shell-arguments nil
-        exec-path-from-shell-variables
-        '("PATH" "MANPATH" "PKG_CONFIG_PATH"
-          "NIX_SSL_CERT_FILE" "NIX_PATH"
-          "JAVA_HOME" "JAVA21_HOME" "JAVA26_HOME" "JDTLS_JAVA_HOME"))
-  ;; External programs can be needed by mode hooks during startup, so import
-  ;; the login-shell environment before the rest of the configuration loads.
-  (exec-path-from-shell-initialize)
-  ;; AFTER `exec-path-from-shell-initialize', because it replaces PATH wholesale
-  ;; (and with `exec-path-from-shell-arguments' nil the login files never load,
-  ;; so Homebrew is missing).  gpg and pinentry live in Homebrew, and without
-  ;; gpg `epg-configuration' fails with "no usable configuration" — which
-  ;; silently breaks every authinfo.gpg lookup (mu4e's mail credentials).
-  ;; Appended, not prepended: Nix keeps priority, Homebrew is only a fallback.
-  ;; Guarded so non-Homebrew machines are unaffected.
-  (dolist (dir '("/opt/homebrew/bin" "/opt/homebrew/sbin" "/usr/local/bin"))
-    (when (and (file-directory-p dir) (not (member dir exec-path)))
-      (add-to-list 'exec-path dir t)
-      (setenv "PATH" (concat (getenv "PATH") path-separator dir))))
-  ;; ob-mermaid and mermaid-mode still need `mmdc' on PATH; etaf-md 0.3.19 no
-  ;; longer uses it (Mermaid goes through etaf-doc's native module). The Nix
-  ;; wrapper in ~/.local/share/etaf-md points at the mermaid-cli entry script,
-  ;; so that directory must come first on PATH.
-  (let ((etaf-shim (expand-file-name "~/.local/share/etaf-md/bin")))
-    (when (file-directory-p etaf-shim)
-      (add-to-list 'exec-path etaf-shim)
-      (setenv "PATH" (concat etaf-shim path-separator (getenv "PATH"))))))
+  (when (or (display-graphic-p) (daemonp))
+    (setq exec-path-from-shell-shell-name
+          (or (executable-find "fish")
+              (seq-find #'file-executable-p
+                        (list (format "/etc/profiles/per-user/%s/bin/fish" (user-login-name))
+                              (expand-file-name "~/.nix-profile/bin/fish")
+                              "/run/current-system/sw/bin/fish"
+                              "/opt/homebrew/bin/fish"
+                              "/usr/local/bin/fish"))
+              (getenv "SHELL")
+              shell-file-name)
+          exec-path-from-shell-arguments nil
+          exec-path-from-shell-variables
+          '("PATH" "MANPATH" "PKG_CONFIG_PATH"
+            "NIX_SSL_CERT_FILE" "NIX_PATH"
+            "JAVA_HOME" "JAVA21_HOME" "JAVA26_HOME" "JDTLS_JAVA_HOME"))
+    ;; External programs can be needed by mode hooks during startup, so import
+    ;; the shell environment before the rest of the configuration loads.
+    (exec-path-from-shell-initialize))
+  (unless noninteractive
+    ;; AFTER `exec-path-from-shell-initialize', because it replaces PATH wholesale
+    ;; (and with `exec-path-from-shell-arguments' nil the login files never load,
+    ;; so Homebrew is missing).  gpg and pinentry live in Homebrew, and without
+    ;; gpg `epg-configuration' fails with "no usable configuration" — which
+    ;; silently breaks every authinfo.gpg lookup (mu4e's mail credentials).
+    ;; Appended, not prepended: Nix keeps priority, Homebrew is only a fallback.
+    ;; Guarded so non-Homebrew machines are unaffected.
+    (dolist (dir '("/opt/homebrew/bin" "/opt/homebrew/sbin" "/usr/local/bin"))
+      (when (and (file-directory-p dir) (not (member dir exec-path)))
+        (add-to-list 'exec-path dir t)
+        (setenv "PATH" (concat (getenv "PATH") path-separator dir))))
+    ;; ob-mermaid and mermaid-mode still need `mmdc' on PATH; etaf-md 0.3.19 no
+    ;; longer uses it (Mermaid goes through etaf-doc's native module). The Nix
+    ;; wrapper in ~/.local/share/etaf-md points at the mermaid-cli entry script,
+    ;; so that directory must come first on PATH.
+    (let ((etaf-shim (expand-file-name "~/.local/share/etaf-md/bin")))
+      (when (file-directory-p etaf-shim)
+        (add-to-list 'exec-path etaf-shim)
+        (setenv "PATH" (concat etaf-shim path-separator (getenv "PATH")))))))
 #+end_src
 
 *** The =init-emacs-core.el= section for ~posframe~
@@ -1653,19 +1672,24 @@ If no project is found, create a temporary Eshell instance in the current direct
     (require 'eshell)
     (let* ((project (project-current))
            (dir-name (directory-file-name default-directory))
-           (root-name (if project
-                          (file-name-nondirectory (directory-file-name (project-root project))) ;; Use project name
-                        (file-name-nondirectory dir-name))) ;; Use current directory name if no project
-           (popup-buffer-name (format "%s-popup: %s" (if arg "Ghostel" "Eshell") root-name))
+           (root (if project (project-root project) default-directory))
+           (root-name (file-name-nondirectory (directory-file-name root)))
+           (remote (and arg (file-remote-p root)))
+           (remote-suffix (when remote
+                            (format "@%s" (string-trim remote "/" ":"))))
+           (popup-buffer-name (format "%s-popup: %s%s"
+                                      (if arg "Ghostel" "Eshell")
+                                      root-name
+                                      (or remote-suffix "")))
            (win (get-buffer-window popup-buffer-name)))
 
-      ;; If an argument is provided, you can add some custom behavior, like opening a GPT prompt.
-      ;; If Eshell window exists, either focus or kill it.
+      ;; If an argument is provided, toggle Ghostel instead of Eshell.
+      ;; If the popup window exists, either focus or close it.
       (if win
           (if (eq (selected-window) win)
               (ignore-errors (delete-window win)) ;; Close window if already focused
-            (select-window win)) ;; Focus the Eshell window if it exists but not selected
-        ;; If no Eshell window, create one.  `display-comint-buffer-action'
+            (select-window win)) ;; Focus the popup window if it exists but not selected
+        ;; If no popup window, create one.  `display-comint-buffer-action'
         ;; was removed in Emacs 31.  `eshell' passes `(category . comint)'
         ;; and asks for the same window; an alist entry is consulted first.
         ;; Append it so Popper's earlier rule still owns `Eshell-popup'.
@@ -1675,10 +1699,11 @@ If no project is found, create a temporary Eshell instance in the current direct
                           (display-buffer-at-bottom)
                           (inhibit-same-window . nil))))))
           (if arg
-              (with-current-buffer (ghostel-project)
-                ;; display current buffer
-                (display-buffer (current-buffer)))
-            ;; Open a eshell
+              (if project
+                  (ghostel-project)
+                (let ((ghostel-buffer-name popup-buffer-name))
+                  (ghostel)))
+            ;; Open an eshell
             (let ((eshell-buffer-name popup-buffer-name))
               (with-current-buffer (eshell)
                 (unless (string= dir-name (directory-file-name default-directory))
@@ -1751,7 +1776,8 @@ If no project is found, create a temporary Eshell instance in the current direct
           (let* ((line (string-to-number (match-string 1 (pop args))))
                  (file (pop args)))
             (+eshell-view-file file)
-            (forward-line line))
+            (goto-char (point-min))
+            (forward-line (max 0 (1- line))))
         (+eshell-view-file (pop args)))))
   (defalias 'eshell/more #'eshell/less)
 
@@ -1767,13 +1793,15 @@ If no project is found, create a temporary Eshell instance in the current direct
   ;; [bd]
   (defun eshell/bd ()
     "cd to parent directory with completions."
-    (let ((dir default-directory)
+    (let ((dir (directory-file-name (expand-file-name default-directory)))
           dirs)
-      (while (not (string-empty-p dir))
-        (push (file-name-directory dir) dirs)
-        (setq dir (substring dir 0 -1)))
-      (let ((dir (completing-read "Directory: " dirs nil t)))
-        (eshell/cd dir))))
+      (while (let ((parent (file-name-directory dir)))
+               (and parent (not (string= (directory-file-name parent) dir))))
+        (setq dir (directory-file-name (file-name-directory dir)))
+        (push (file-name-as-directory dir) dirs))
+      (when dirs
+        (let ((target (completing-read "Directory: " (nreverse dirs) nil t)))
+          (eshell/cd target)))))
 
 
   ;; view file
@@ -2231,8 +2259,8 @@ Checks both Homebrew and Nix/Home Manager prefixes, giving Nix priority."
 
 sis 在「刚要打英文或中文」的时候自动切换系统输入源：inline / context / cursor-color 三个 global
 mode 都挂在 ~liberime-after-start~ 上，启动时机交给 liberime。~:straight t~ 走 MELPA recipe，
-上游是 laishulu/emacs-smart-input-source。~:init~ 中把 ~sis-ism-lazyman-config~ 与 ~sis-get~ 守在
-~+liberime-available~ 下，确保本机缺失 librime、跳过 ~rimel~ 时不会把 ~default-input-method~ 指向
+上游是 laishulu/emacs-smart-input-source。~:config~ 中把 ~sis-ism-lazyman-config~ 与 ~sis-get~ 守在
+~+liberime-available~ 下（放到 ~:config~ 以避免启动期提前加载 ~sis~），确保本机缺失 librime、跳过 ~rimel~ 时不会把 ~default-input-method~ 指向
 未注册的输入法。
 
 本节的其余部分是按这份配置定制的收尾：隐藏 native 输入法的 mode-line 标题、按当前选中帧动态解析光标颜色（避免 ~modus-dual~ 下 GUI 亮底与 TUI 暗底共用全局 ~sis-default-cursor-color~ 导致某侧光标隐身）、退出 Emacs 时重置 TTY 光标颜色（日常 TUI 光标颜色恢复在 ~sis-cursor-color-restore-hook~ 为 nil 时已由 ~sis~ 自己发 OSC 12 处理）、inline 模式里英文两侧空格的收紧规则。
@@ -2251,24 +2279,32 @@ mode 都挂在 ~liberime-after-start~ 上，启动时机交给 liberime。~:stra
          (liberime-after-start . sis-global-context-mode)
          ;; Colored cursor
          (liberime-after-start . sis-global-cursor-color-mode))
-  :init
+  :config
   (when +liberime-available
     ;; Use rimel as default
     (sis-ism-lazyman-config nil "rimel" 'native)
     (sis-get)) ; HACK: set sis--ism
-  :config
   (defun +ime-hide-input-method-title ()
     "Do not show the Rime title at the left of the native mode line.
 `activate-input-method' fills `current-input-method-title' before this
 hook runs.  An empty title leaves input active and hides the mark."
     (setq current-input-method-title ""))
   (add-hook 'input-method-activate-hook #'+ime-hide-input-method-title)
+  (defvar +sis--last-cursor-state nil
+    "Cached (FRAME BUFFER INPUT-METHOD) to avoid redundant cursor color updates.")
   (add-hook! buffer-list-update-hook
-    (defun +sis-refresh-cursor-color ()
+    (defun +sis-refresh-cursor-color (&optional force)
       (when sis-global-cursor-color-mode
-        (with-current-buffer (window-buffer (selected-window))
-          (sis--get)
-          (sis--update-cursor-color)))))
+        (let* ((frame (selected-frame))
+               (buf (window-buffer (selected-window))))
+          (when (or (minibufferp buf)
+                    (not (string-prefix-p " " (buffer-name buf))))
+            (with-current-buffer buf
+              (let ((state (list frame buf current-input-method)))
+                (when (or force (not (equal state +sis--last-cursor-state)))
+                  (setq +sis--last-cursor-state state)
+                  (sis--get)
+                  (sis--update-cursor-color)))))))))
 
   (defun +sis--frame-cursor-color (frame)
     "Return the active theme's base cursor color for FRAME.
@@ -2286,27 +2322,35 @@ so `set-cursor-color' calls during input-source switches cannot overwrite it."
 
   ;; Resolve cursor colors per selected frame so mixed GUI (light) + TTY (dark)
   ;; frames under `modus-dual' never paint an invisible cursor on the other frame.
+  ;; Skip in batch (`noninteractive') so `send-string-to-terminal' does not emit
+  ;; raw OSC 12 escapes onto stdout.
   (defadvice! +sis-frame-cursor-colors-a (fn &rest args)
     :around #'sis--update-cursor-color
-    (let* ((frame (selected-frame))
-           (other-color (face-foreground 'error frame t))
-           (sis-default-cursor-color (+sis--frame-cursor-color frame))
-           (sis-other-cursor-color
-            (if (and (stringp other-color)
-                     (not (string-prefix-p "unspecified" other-color)))
-                other-color
-              sis-other-cursor-color)))
-      (apply fn args)))
+    (unless noninteractive
+      (let* ((frame (selected-frame))
+             (buf (window-buffer (selected-window)))
+             (other-color (face-foreground 'error frame t))
+             (sis-default-cursor-color (+sis--frame-cursor-color frame))
+             (sis-other-cursor-color
+              (if (and (stringp other-color)
+                       (not (string-prefix-p "unspecified" other-color)))
+                  other-color
+                sis-other-cursor-color)))
+        (setq +sis--last-cursor-state
+              (list frame buf (buffer-local-value 'current-input-method buf)))
+        (apply fn args))))
 
   (add-hook! (enable-theme-functions server-after-make-frame-hook) :unless-daemonp-call-immediately
     (defun +sis-set-cursor-color (&rest _)
       (dolist (frame (frame-list))
         (when (frame-live-p frame)
           (with-selected-frame frame
-            (+sis-refresh-cursor-color))))))
+            (+sis-refresh-cursor-color t))))))
 
-  ;; Recover the terminal cursor color when leaving Emacs (TUI only).
-  (add-hook! kill-emacs-hook #'sis--reset-tty-cursor-color)
+  ;; Recover the terminal cursor color when leaving Emacs (TUI only, skip batch).
+  (add-hook! kill-emacs-hook
+    (unless noninteractive
+      (sis--reset-tty-cursor-color)))
 
   ;; Inline-mode
   (defconst +sis-chinese-puncs "，。？！；：、（）【】「」『』“”‘’《》〈〉")
@@ -3456,6 +3500,7 @@ pulse face 继承 ~region~ 但去掉背景色，免得闪的那一下太抢眼�
     :after '(pop-to-mark-command pop-global-mark)
     "Recenter and pulse the region or the current line."
     (recenter)
+    (require 'xref)
     (xref-pulse-momentarily))
 
   (defadvice! +recenter-and-pulse-line (&rest _)
@@ -3636,7 +3681,8 @@ telega 段另外收窄了成本：原实现每个未读事件都 ~(telega-chats-
   :bind* (("M-t" . tab-new)
           ("M-q" . tab-close)
           ("M-<tab>" . tab-next)
-          ("M-S-<tab>" . tab-previous))
+          ("M-S-<tab>" . tab-previous)
+          ("M-<backtab>" . tab-previous))
   :config
   (setq tab-bar-separator ""
         tab-bar-new-tab-choice "*scratch*"
@@ -3689,27 +3735,28 @@ telega 段另外收窄了成本：原实现每个未读事件都 ~(telega-chats-
                telega--on-updateChatUnreadMentionCount
                telega--on-updateChatUnreadReactionCount)
       "Update the cached Telega status in the tab bar."
-      (when (and (featurep 'telega)
-                 (telega-server-live-p))
-        ;; 只读 `unread_unmuted_count'，不再为每个未读事件遍历全部 chat
-        ;; 并跑两次 `telega-filter-chats'（上游 telega-core.el 的
-        ;; `telega-chats-list' 是 hash-table-values，O(N) 分配）。
-        ;; `online-p' 可能为符号 `unknown'（`frame-focus-state' 返回值），
-        ;; 而 `:inverse-video' 只接受 t/nil，故先强制成布尔。
-        (let ((new (let* ((online-p (funcall telega-online-status-function))
+      ;; 只读 `unread_unmuted_count'，不再为每个未读事件遍历全部 chat
+      ;; 并跑两次 `telega-filter-chats'（上游 telega-core.el 的
+      ;; `telega-chats-list' 是 hash-table-values，O(N) 分配）。
+      ;; `online-p' 可能为符号 `unknown'（`frame-focus-state' 返回值），
+      ;; 而 `:inverse-video' 只接受 t/nil，故先强制成布尔。
+      ;; `telega-kill-hook' 触发时 server 已断开，此时把缓存清为 nil 以移除残留角标。
+      (let ((new (when (and (featurep 'telega)
+                            (telega-server-live-p))
+                   (let* ((online-p (funcall telega-online-status-function))
                           (count (or (plist-get telega--unread-chat-count :unread_unmuted_count) 0))
                           (text (propertize (concat " T" (unless (zerop count) (number-to-string count)) " ")
                                             'face `(:inherit font-lock-keyword-face :inverse-video ,(and online-p t)))))
                      `((tab-bar-telega menu-item ,text telega
-                                       :help "Open Telega")))))
-          ;; `equal' ignores text properties, and the online indicator
-          ;; lives only in the face (:inverse-video); compare properties
-          ;; too or online flips get skipped.  Keep the lambda in the
-          ;; cache as a data list: a closure would make `equal' degrade
-          ;; to `eq' and the guard would silently always refresh.
-          (unless (equal-including-properties new +tab-bar-telega-indicator-cache)
-            (setq +tab-bar-telega-indicator-cache new)
-            (force-mode-line-update t)))))
+                                       :help "Open Telega"))))))
+        ;; `equal' ignores text properties, and the online indicator
+        ;; lives only in the face (:inverse-video); compare properties
+        ;; too or online flips get skipped.  Keep the lambda in the
+        ;; cache as a data list: a closure would make `equal' degrade
+        ;; to `eq' and the guard would silently always refresh.
+        (unless (equal-including-properties new +tab-bar-telega-indicator-cache)
+          (setq +tab-bar-telega-indicator-cache new)
+          (force-mode-line-update t))))
 
     (add-hook! (telega-ready-hook
                 telega-chats-fetched-hook
@@ -4172,6 +4219,11 @@ README 提醒 capf 可能执行任意代码，这里接受该风险的理由写�
   ;; corfu-history, corfu-popupinfo and corfu-quick.  A custom :files here
   ;; made straight warn about two different recipes for the same package.
   :straight t
+  :preface
+  (defun +corfu-enable-in-minibuffer ()
+    "Enable Corfu in the minibuffer if `completion-at-point' is bound."
+    (when (where-is-internal #'completion-at-point (list (current-local-map)))
+      (corfu-mode 1)))
   :hook (((prog-mode conf-mode shell-mode eshell-mode text-mode
                      agent-shell-mode agent-shell-viewport-edit-mode) . corfu-mode)
          ((eshell-mode shell-mode) . (lambda () (setq-local corfu-auto nil)))
@@ -4181,7 +4233,13 @@ README 提醒 capf 可能执行任意代码，这里接受该风险的理由写�
               ("<tab>" . corfu-complete)
               ("S-TAB" . +corfu-move-to-minibuffer)
               ("S-<tab>" . +corfu-move-to-minibuffer)
+              ("<backtab>" . +corfu-move-to-minibuffer)
               ("RET" . nil))
+  :init
+  ;; Register outside `:after corfu' so `savehist-save' keeps `corfu-history'
+  ;; even in sessions where Corfu was never loaded.
+  (with-eval-after-load 'savehist
+    (cl-pushnew 'corfu-history savehist-additional-variables))
   :config
   (setq corfu-cycle t
         ;; corfu-mode is only enabled in the modes listed in the :hook
@@ -4201,12 +4259,7 @@ README 提醒 capf 可能执行任意代码，这里接受该风险的理由写�
        (let ((completion-extra-properties extras)
              completion-cycle-threshold completion-cycling)
          (consult-completion-in-region beg end table pred)))))
-  (add-to-list 'corfu-continue-commands #'+corfu-move-to-minibuffer)
-
-  (defun +corfu-enable-in-minibuffer ()
-    "Enable Corfu in the minibuffer if `completion-at-point' is bound."
-    (when (where-is-internal #'completion-at-point (list (current-local-map)))
-      (corfu-mode 1))))
+  (add-to-list 'corfu-continue-commands #'+corfu-move-to-minibuffer))
 #+end_src
 
 *** The =init-emacs-completion.el= section for ~corfu-history~
@@ -4216,9 +4269,9 @@ corfu 仓库 =extensions/= 下的扩展。README 说它记住选过的候选并�
 
 本配置用 ~:after corfu :demand t~ 在 ~corfu~ 载入后立刻加载并开启 ~corfu-history-mode~（在
 ~use-package-always-defer~ 启用的非 daemon 会话下，若缺 ~:demand t~，仅有 ~:after~ + ~:config~
-会退化成无人触发的嵌套 ~eval-after-load~，同时加上它也不会提前加载 ~corfu~），并在 ~savehist~
-载入后把 ~corfu-history~ 变量加入 ~savehist-additional-variables~，历史因此跨会话保留。用
-~with-eval-after-load~ 是因为这个变量只有 savehist 存在时才有人读。
+会退化成无人触发的嵌套 ~eval-after-load~，同时加上它也不会提前加载 ~corfu~）；~corfu-history~
+已在上一节 ~corfu~ 的 ~:init~ 中提前注册进 ~savehist-additional-variables~（避免挂在 ~:after corfu~
+内时因会话未触发补全而被 ~savehist-save~ 覆盖清空历史）。
 
 + 包名（MELPA）：~corfu-history~
 + Git 仓库：
@@ -4229,9 +4282,7 @@ corfu 仓库 =extensions/= 下的扩展。README 说它记住选过的候选并�
   :after corfu
   :demand t
   :config
-  (corfu-history-mode 1)
-  (with-eval-after-load 'savehist
-    (cl-pushnew 'corfu-history savehist-additional-variables)))
+  (corfu-history-mode 1))
 #+end_src
 
 *** The =init-emacs-completion.el= section for ~corfu-popupinfo~
@@ -4605,16 +4656,25 @@ GUI client 不受影响，仍照常合并。
       (let ((auto-revert-mode t))
         (auto-revert-handler))))
 
-  (defun +auto-revert-window-buffer-h (window &rest _)
-    "Auto revert WINDOW's buffer when it is stale."
-    (when (window-live-p window)
-      (with-current-buffer (window-buffer window)
-        (+auto-revert-buffer-h))))
+  (defun +auto-revert-window-buffer-h (frame-or-window &rest _)
+    "Auto revert buffer(s) affected by `window-buffer-change-functions'.
+Global `window-buffer-change-functions' receives a frame; buffer-local hooks
+receive a window."
+    (cond
+     ((window-live-p frame-or-window)
+      (with-current-buffer (window-buffer frame-or-window)
+        (+auto-revert-buffer-h)))
+     ((frame-live-p frame-or-window)
+      (dolist (win (window-list frame-or-window 'no-minibuf))
+        (with-current-buffer (window-buffer win)
+          (+auto-revert-buffer-h))))))
 
   (defun +auto-revert-selected-window-h (&optional frame)
     "Auto revert the selected window's buffer in FRAME."
-    (+auto-revert-window-buffer-h
-     (frame-selected-window (or frame (selected-frame)))))
+    (let ((win (frame-selected-window (or frame (selected-frame)))))
+      (when (window-live-p win)
+        (with-current-buffer (window-buffer win)
+          (+auto-revert-buffer-h)))))
 
   (defun +auto-revert-visible-buffers-h (&rest _)
     "Auto revert visible stale buffers."
@@ -4622,12 +4682,19 @@ GUI client 不受影响，仍照常合并。
       (with-current-buffer buffer
         (+auto-revert-buffer-h))))
 
+  (defun +auto-revert-after-focus-h (&rest _)
+    "Auto revert visible stale buffers when any frame gains focus."
+    (when (seq-some #'frame-focus-state (frame-list))
+      (+auto-revert-visible-buffers-h)))
+
   (define-minor-mode +auto-revert-mode
     "A lazy alternative to `global-auto-revert-mode'."
     :global t
     :group 'editing
     (when global-auto-revert-mode
       (setq +auto-revert-mode nil))
+    (when +auto-revert-mode
+      (remove-hook 'find-file-hook #'+auto-revert-mode))
     (let ((fn (if +auto-revert-mode #'add-hook #'remove-hook)))
       (funcall fn 'window-buffer-change-functions #'+auto-revert-window-buffer-h)
       (funcall fn 'window-selection-change-functions #'+auto-revert-selected-window-h)
@@ -4640,9 +4707,9 @@ GUI client 不受影响，仍照常合并。
     ;; there before.
     (if +auto-revert-mode
         (add-function :after after-focus-change-function
-                      #'+auto-revert-visible-buffers-h)
+                      #'+auto-revert-after-focus-h)
       (remove-function after-focus-change-function
-                       #'+auto-revert-visible-buffers-h))))
+                       #'+auto-revert-after-focus-h))))
 #+end_src
 
 *** The =init-emacs-edit.el= section for ~ws-butler~
@@ -4736,7 +4803,7 @@ Markdown 是反引号代码、代码块、模板插值（~{{…}}~）与数学�
     (dolist (pair '((org-property-drawer-re)
                     ("~" "~") ("=" "=")
                     ("^#\\+BEGIN_SRC" "^#\\+END_SRC")
-                    ("\\\\(" "\\\\)") ("\\[" "\\]")
+                    ("\\\\(" "\\\\)") ("\\\\\\[" "\\\\\\]")
                     ("^\\\\begin{[^}]+}" "^\\\\end{[^}]+}")))
       (add-to-list 'ispell-skip-region-alist pair)))
 
@@ -4746,13 +4813,14 @@ Markdown 是反引号代码、代码块、模板插值（~{{…}}~）与数学�
     (dolist (pair '(("`" "`")
                     ("^```" "^```")
                     ("{{" "}}")
-                    ("\\\\(" "\\\\)") ("\\[" "\\]")
+                    ("\\\\(" "\\\\)") ("\\\\\\[" "\\\\\\]")
                     ("^\\\\begin{[^}]+}" "^\\\\end{[^}]+}")))
       (add-to-list 'ispell-skip-region-alist pair)))
 
   (setopt ispell-program-name "aspell")
   (setq ispell-dictionary "en_US"
-        ispell-personal-dictionary (no-littering-expand-var-file-name "ispell/.pws")))
+        ispell-personal-dictionary (no-littering-expand-var-file-name "ispell/.pws"))
+  (make-directory (file-name-directory ispell-personal-dictionary) t))
 #+end_src
 
 *** The =init-emacs-edit.el= section for ~flyspell~
@@ -4826,20 +4894,20 @@ buffer 少两行提示，~flyspell-use-meta-tab nil~ 把 ~M-TAB~ 让给别处，
 #+begin_src emacs-lisp :tangle core/init-emacs-edit.el :mkdirp yes
 ;; [ediff] Diff & patch
 (use-package ediff
-  :hook ((ediff-before-setup . +ediff-save-window-config)
-         ((ediff-quit ediff-suspend) . +ediff-restore-window-config))
+  :hook (ediff-before-setup . +ediff-save-window-config)
   :config
   ;; unfold outlines when using ediff
   (with-eval-after-load 'outline
     (add-hook! ediff-prepare-buffer-hook #'outline-show-all))
 
-  ;; Restore window config after quitting ediff
+  ;; Restore window config after quitting ediff (run after `ediff-cleanup-mess').
   (defvar +ediff-saved-window-config nil)
   (defun +ediff-save-window-config ()
     (setq +ediff-saved-window-config (current-window-configuration)))
   (defun +ediff-restore-window-config ()
     (when (window-configuration-p +ediff-saved-window-config)
       (set-window-configuration +ediff-saved-window-config)))
+  (add-hook! (ediff-quit-hook ediff-suspend-hook) :depth 90 #'+ediff-restore-window-config)
 
   (setq ediff-window-setup-function 'ediff-setup-windows-plain
         ediff-split-window-function 'split-window-horizontally
@@ -4853,7 +4921,8 @@ buffer 少两行提示，~flyspell-use-meta-tab nil~ 把 ~M-TAB~ 让给别处，
 ~elec-pair~ 是内置的自动配对插入：打左括号补右括号，删除时成对删除。
 
 本配置把 ~prog-mode~、~conf-mode~、~yaml-ts-mode~、~org-mode~、~markdown-ts-mode~、~minibuffer-mode~、
-~comint-mode~ 与 ~eshell-mode~ 统一挂到 ~electric-pair-mode~。
+~comint-mode~ 与 ~eshell-mode~ 统一挂到局部的 ~electric-pair-local-mode~（避免全局
+~electric-pair-mode~ 渗透到 ~ghostel~、~telega~、~dired~ 等非编辑 buffer）。
 
 + 包名（Emacs 内置）：~elec-pair~
 + Git 仓库：
@@ -4864,7 +4933,7 @@ buffer 少两行提示，~flyspell-use-meta-tab nil~ 把 ~M-TAB~ 让给别处，
 (use-package elec-pair
   :hook ((prog-mode conf-mode yaml-ts-mode org-mode markdown-ts-mode
                     minibuffer-mode comint-mode eshell-mode)
-         . electric-pair-mode))
+         . electric-pair-local-mode))
 #+end_src
 
 *** The =init-emacs-edit.el= section for ~mwim~
@@ -4978,9 +5047,9 @@ buffer 少两行提示，~flyspell-use-meta-tab nil~ 把 ~M-TAB~ 让给别处，
 ~sudo-edit~ 用 TRAMP 的 sudo 方法重新打开当前文件，从而以 root 身份编辑需要权限的文件。README 只
 有一句 "Utilities for opening files with sudo"。
 
-本配置通过 ~after-init~ hook 开启 ~sudo-edit-indicator-mode~：以 root 打开的 buffer 在 header-line 上
-留一个标记，免得忘了自己正以 root 写文件。它与 ~embark~ 的 ~embark-file-map~ 里那个 ~s~ 动作是同一个
-入口的两个面。
+本配置在 ~tramp~ 载入后开启 ~sudo-edit-indicator-mode~：以 root 打开的 buffer 在 header-line 上
+留一个标记，免得忘了自己正以 root 写文件；同时避免在 ~after-init~ 提前同步加载 TRAMP（~sudo-edit.el~
+顶层直接 ~(require 'tramp)~）。它与 ~embark~ 的 ~embark-file-map~ 里那个 ~s~ 动作是同一个入口的两个面。
 
 + 包名（MELPA）：~sudo-edit~
 + Git 仓库：
@@ -4990,7 +5059,9 @@ buffer 少两行提示，~flyspell-use-meta-tab nil~ 把 ~M-TAB~ 让给别处，
 ;; [sudo-edit] edit file with su permissions
 (use-package sudo-edit
   :straight t
-  :hook (after-init . sudo-edit-indicator-mode))
+  :init
+  (with-eval-after-load 'tramp
+    (sudo-edit-indicator-mode 1)))
 #+end_src
 
 *** The =init-emacs-edit.el= section for ~puni~
@@ -5355,7 +5426,7 @@ GNU ELPA 上的选窗包。README 把它定位成 ~other-window~ 与 ~windmove-l
 
 标签字符用的是默认的数字（~aw-keys~ 默认就是 1–9），所以除了「调 ~ace-window~ 再按标签」这条路，这里额外用 ~C-1~ … ~C-9~ 直接选第 N 个窗口：~+aw--select-window~ 在 ~aw-window-list~ 里按 ~ace-window-path~ 窗口参数反查，找不到就只发一条 message，不报错。
 
-三条设置里 ~aw-scope 'global~ 是默认值的显式复述，另两条是改动：~aw-background nil~ 关掉「选窗时把其他窗口暂时变暗」（docstring：默认 t 会 dim out），~aw-ignore-current t~ 让当前窗口不出标签。face 是唯一改外观的地方——~aw-leading-char-face~ 放大到 3.0 倍并继承 ~font-lock-keyword-face~（上游只给了前景色，没有高度），minibuffer 里那个保持 1.0 倍，否则它会撑破 minibuffer 高度。~aw-update~ 挂在 ~window-configuration-change~ 上，是为了让 modeline 里显示窗口路径的那一段跟着布局刷新。
+三条设置里 ~aw-scope 'global~ 是默认值的显式复述，另两条是改动：~aw-background nil~ 关掉「选窗时把其他窗口暂时变暗」（docstring：默认 t 会 dim out），~aw-ignore-current t~ 让当前窗口不出标签。face 是唯一改外观的地方——~aw-leading-char-face~ 放大到 3.0 倍并继承 ~font-lock-keyword-face~（上游只给了前景色，没有高度），minibuffer 里那个保持 1.0 倍，否则它会撑破 minibuffer 高度。本配置不在 modeline 展示窗口编号，因此不把 ~aw-update~ 挂到 ~window-configuration-change~（避免启动期就提前加载 ~ace-window~ 与 ~avy~），而是仅在按 ~C-1~…~C-9~ 时按需刷新并跳转（按当前窗口编号则静默无操作）。
 
 + 包名（MELPA）：~ace-window~
 + Git 仓库：
@@ -5368,26 +5439,33 @@ GNU ELPA 上的选窗包。README 把它定位成 ~other-window~ 与 ~windmove-l
   :custom-face
   (aw-leading-char-face ((t (:inherit font-lock-keyword-face :bold t :height 3.0))))
   (aw-minibuffer-leading-char-face ((t (:inherit font-lock-keyword-face :bold t :height 1.0))))
-  :hook ((window-configuration-change . aw-update)) ;; For modeline
+  :preface
+  (defun +aw--select-window (number)
+    "Select the window labeled NUMBER."
+    (require 'ace-window)
+    (aw-update)
+    (let* ((aw-ignore-on nil)
+           (aw-ignore-current nil)
+           (ignore-window-parameters t)
+           (win (seq-find (lambda (win)
+                            (equal (window-parameter win 'ace-window-path)
+                                   (number-to-string number)))
+                          (aw-window-list))))
+      (cond
+       ((eq win (selected-window)) nil)
+       (win (aw-switch-to-window win))
+       (t (message "No specified window: %d" number)))))
+  :init
+  (dotimes (n 9)
+    (let ((num (1+ n)))
+      (bind-key (format "C-%d" num)
+                (lambda ()
+                  (interactive)
+                  (+aw--select-window num)))))
   :config
   (setq aw-scope 'global
         aw-background nil
-        aw-ignore-current t)
-
-  (defun +aw--select-window (number)
-    "Select the window labeled NUMBER."
-    (if-let* ((win (seq-find (lambda (win)
-                               (equal (window-parameter win 'ace-window-path)
-                                      (number-to-string number)))
-                             (aw-window-list))))
-        (aw-switch-to-window win)
-      (message "No specified window: %d" number)))
-
-  (dotimes (n 9)
-    (bind-key (format "C-%d" (1+ n))
-              (lambda ()
-                (interactive)
-                (+aw--select-window (1+ n))))))
+        aw-ignore-current t))
 #+end_src
 
 *** The =init-emacs-window.el= section for ~winner~
@@ -5504,15 +5582,20 @@ README 的说法是「a minor-mode to tame the flood of ephemeral windows Emacs 
   ;; Enable indicator in minibuffer
   (popper-echo-mode 1)
 
-  ;; HACK: close popper with `C-g'
+  ;; HACK: close popper in the selected frame with `C-g'
   (defadvice! +popper-close-window-hack (&rest _)
     :before #'keyboard-quit
     (when (and (called-interactively-p 'interactive)
                (not (region-active-p))
                popper-open-popup-alist)
-      (let ((window (caar popper-open-popup-alist)))
-        (when (window-live-p window)
-          (delete-window window)))))
+      (when-let* ((entry (seq-find
+                          (lambda (pair)
+                            (and (window-live-p (car pair))
+                                 (eq (window-frame (car pair)) (selected-frame))))
+                          popper-open-popup-alist))
+                  (window (car entry)))
+        (unless (one-window-p t)
+          (ignore-errors (delete-window window))))))
 
   ;; Display popups below, selecting them unless in `+popper-reference-buffers-no-select'.
   (defun +popper-smart-popup (buffer &optional alist)
@@ -5521,7 +5604,8 @@ README 的说法是「a minor-mode to tame the flood of ephemeral windows Emacs 
                        buffer
                        (append alist '((direction . below)
                                        (window-height . 0.5)))))))
-      (unless (buffer-match-p `(or ,@+popper-reference-buffers-no-select) buffer)
+      (when (and (window-live-p window)
+                 (not (buffer-match-p `(or ,@+popper-reference-buffers-no-select) buffer)))
         (select-window window))
       window))
   (setq popper-display-function #'+popper-smart-popup))
@@ -5593,7 +5677,9 @@ point 在组名上时它对整个组生效，组由下面 ~ibuffer-project~ 动�
   (defun +ibuffer-visit-buffer ()
     "Visit the buffer at point, closing a popup Ibuffer window first."
     (interactive)
-    (if (window-parameter nil 'window-side)
+    (if (and (or (window-parameter nil 'window-side)
+                 (memq (bound-and-true-p popper-popup-status) '(popup user-popup)))
+             (not (one-window-p t)))
         (let ((buffer (ibuffer-current-buffer t))
               (window (selected-window)))
           (delete-window window)
@@ -5917,7 +6003,9 @@ README：「Provide a dired-mode interface for fd's result. Same functionality a
   :after dired
   :bind (:map dired-mode-map
               ("TAB" . dired-subtree-toggle)
-              ("S-TAB" . dired-subtree-remove))
+              ("S-TAB" . dired-subtree-remove)
+              ("S-<tab>" . dired-subtree-remove)
+              ("<backtab>" . dired-subtree-remove))
   ;; No depth backgrounds: the depth faces are hardcoded dark greens
   ;; (#252e30 ...) that ignore the theme.  The line prefix still nests.
   :custom
@@ -6088,9 +6176,11 @@ parser match, so recover the complete match from MESSAGE's parser rule."
          for type = (aref entry 1)
          for position = (aref entry 2)
          for end = (if next (aref next 2) (point-max))
+         for file = (+compilation-flymake--file location)
+         when (stringp file)
          collect
          (flymake-make-diagnostic
-          (+compilation-flymake--file location)
+          file
           (cons (or (compilation--loc->line location) 1)
                 (compilation--loc->col location))
           nil
@@ -6119,37 +6209,40 @@ parser match, so recover the complete match from MESSAGE's parser rule."
 Diagnostics for all files are published separately for project listings."
     (let (diagnostics)
       (dolist (cached +compilation-flymake-diagnostics)
-        (when (and buffer-file-name
-                   (file-equal-p buffer-file-name
-                                 (flymake-diagnostic-buffer cached)))
-          (when-let* ((position (flymake-diagnostic-beg cached))
-                      (region (flymake-diag-region
-                               (current-buffer)
-                               (car position) (cdr position))))
-            (push (flymake-make-diagnostic
-                   (current-buffer) (car region) (cdr region)
-                   (flymake-diagnostic-type cached)
-                   (flymake-diagnostic-message cached))
-                  diagnostics))))
+        (let ((diag-file (flymake-diagnostic-buffer cached)))
+          (when (and buffer-file-name
+                     (stringp diag-file)
+                     (file-equal-p buffer-file-name diag-file))
+            (when-let* ((position (flymake-diagnostic-beg cached))
+                        (region (flymake-diag-region
+                                 (current-buffer)
+                                 (car position) (cdr position))))
+              (push (flymake-make-diagnostic
+                     (current-buffer) (car region) (cdr region)
+                     (flymake-diagnostic-type cached)
+                     (flymake-diagnostic-message cached))
+                    diagnostics)))))
       (funcall report-fn (nreverse diagnostics))))
 
   (defun +compilation-flymake-finish-h (buffer _status)
     "Publish the parsed messages from compilation BUFFER."
-    (require 'flymake)
-    (let ((old-files (mapcar #'flymake-diagnostic-buffer
-                             +compilation-flymake-diagnostics)))
-      (setq +compilation-flymake-diagnostics
-            (with-current-buffer buffer
-              (+compilation-flymake--collect)))
-      (+compilation-flymake--publish-project-diagnostics)
-      (dolist (file (delete-dups
-                     (append old-files
-                             (mapcar #'flymake-diagnostic-buffer
-                                     +compilation-flymake-diagnostics))))
-        (when-let* ((source (find-buffer-visiting file)))
-          (with-current-buffer source
-            (when flymake-mode
-              (flymake-start)))))))
+    (when (and (buffer-live-p buffer)
+               (eq (buffer-local-value 'major-mode buffer) 'compilation-mode))
+      (require 'flymake)
+      (let ((old-files (mapcar #'flymake-diagnostic-buffer
+                               +compilation-flymake-diagnostics)))
+        (setq +compilation-flymake-diagnostics
+              (with-current-buffer buffer
+                (+compilation-flymake--collect)))
+        (+compilation-flymake--publish-project-diagnostics)
+        (dolist (file (delete-dups
+                       (append old-files
+                               (mapcar #'flymake-diagnostic-buffer
+                                       +compilation-flymake-diagnostics))))
+          (when-let* ((source (and (stringp file) (find-buffer-visiting file))))
+            (with-current-buffer source
+              (when flymake-mode
+                (flymake-start))))))))
 
   :config
   (setq compilation-always-kill t       ; kill compilation process before starting another
@@ -6254,8 +6347,8 @@ Diagnostics for all files are published separately for project listings."
 
   ;; LSP server settings
   (setq-default eglot-workspace-configuration
-                `((:pyls . (:plugins (:jedi_completion (:fuzzy t))))
-                  (:rust-analyzer . (:cargo (:allFeatures t :allTargets t :features "full")
+                `((:pylsp . (:plugins (:jedi_completion (:fuzzy t))))
+                  (:rust-analyzer . (:cargo (:allTargets t :features "all")
                                             :checkOnSave :json-false
                                             :completion (:termSearch (:enable t)
                                                                      :fullFunctionSignatures (:enable t))
@@ -6264,7 +6357,7 @@ Diagnostics for all files are published separately for project listings."
                                                                   :documentation (:keywords (:enable :json-false)))
                                             :inlayHints (:lifetimeElisionHints (:enable "skip_trivial" :useParameterNames t)
                                                                                :closureReturnTypeHints (:enable "always")
-                                                                               :discriminantHints (:enable t)
+                                                                               :discriminantHints (:enable "fieldless")
                                                                                :genericParameterHints (:lifetime (:enable t)))
                                             :semanticHighlighting (:operator (:specialization (:enable t))
                                                                              :punctuation (:enable t :specialization (:enable t)))
@@ -6275,8 +6368,9 @@ Diagnostics for all files are published separately for project listings."
                                             :lru (:capacity 1024)
                                             :diagnostics (:enable :json-false)))
                   (:typescript . (:preferences (:importModuleSpecifierPreference "non-relative")))
-                  (:java . (:configuration
-                            (:runtimes [(:name "JavaSE-21" :path ,(getenv "JAVA21_HOME") :default t)])
+                  (:java . (,@(when-let* ((java21 (getenv "JAVA21_HOME")))
+                                `(:configuration
+                                  (:runtimes [(:name "JavaSE-21" :path ,java21 :default t)])))
                             :import (:gradle (:enabled t
                                                        :wrapper (:enabled t)))
                             :autobuild (:enabled :json-false)
@@ -6285,12 +6379,15 @@ Diagnostics for all files are published separately for project listings."
   ;; Java integration
   (defun +jdtls-command-contact (&optional _interactive)
     (let* ((jdtls-java-home (getenv "JDTLS_JAVA_HOME"))
-           (project-root (project-root (project-current t)))
+           (project-root (or (when-let* ((proj (project-current nil)))
+                               (project-root proj))
+                             default-directory))
            (data-dir
             (file-name-concat
              (no-littering-expand-var-file-name "lsp-cache/")
              (md5 (expand-file-name project-root)))))
-      `("env" ,(concat "JAVA_HOME=" jdtls-java-home)
+      `(,@(when (and jdtls-java-home (not (string-empty-p jdtls-java-home)))
+            (list "env" (concat "JAVA_HOME=" jdtls-java-home)))
         "jdtls" "--jvm-arg=-Xmx16G" "-data" ,data-dir)))
   (push '(java-mode . +jdtls-command-contact) eglot-server-programs)
 
@@ -6304,9 +6401,9 @@ Diagnostics for all files are published separately for project listings."
             ;; We call Eldoc manually while Eglot is active.
             (setq-local eldoc-documentation-strategy 'eldoc-documentation-compose-eagerly)
             (eldoc-mode -1))
-        (remove-hook 'flymake-diagnostic-functions #'eglot-flymake-backend t)
-        (when flymake-mode
-          (flymake-start))))))
+        (remove-hook 'flymake-diagnostic-functions #'eglot-flymake-backend t))
+      (when flymake-mode
+        (flymake-start)))))
 #+end_src
 
 *** The =init-emacs-prog.el= section for ~eglot-tempel~
@@ -6323,6 +6420,7 @@ README：「Simple shim adapter to use the tempel templating library with eglot,
 (use-package eglot-tempel
   :straight t
   :after (eglot tempel)
+  :demand t
   :config
   (eglot-tempel-mode 1))
 #+end_src
@@ -6876,10 +6974,14 @@ Emacs 31 自带的 Markdown major mode，基于 tree-sitter（解析两个语法
 
   ;; markdown-ts-mode gives all 6 heading levels the same face; inherit the
   ;; Org level faces instead so they differ and follow the current theme.
-  (dotimes (i 6)
-    (set-face-attribute (intern (format "markdown-ts-heading-%d" (1+ i))) nil
-                        :inherit (intern (format "org-level-%d" (1+ i)))
-                        :weight 'unspecified)))
+  ;; Load `org-faces' first so `org-level-1..6' exist even before Org loads,
+  ;; and apply via `custom-set-faces' so interactive theme reloads keep them.
+  (require 'org-faces)
+  (apply #'custom-set-faces
+         (cl-loop for i from 1 to 6
+                  collect `(,(intern (format "markdown-ts-heading-%d" i))
+                            ((t (:inherit ,(intern (format "org-level-%d" i))
+                                          :weight unspecified)))))))
 #+end_src
 
 *** The =init-emacs-writing.el= section for ~etaf-md~
@@ -7560,7 +7662,22 @@ README.org：用与 ~org-latex-preview~ 相同的界面渲染原生 Typst 公式
         (setq-local org-archive-location
                     (format "archives/%s-%s.org::* Archived"
                             (file-name-base buffer-file-name)
-                            (format-time-string "%Y")))))))
+                            (format-time-string "%Y"))))))
+
+  (defadvice! +org-archive-ensure-directory-a (&rest _)
+    :before #'org-archive-subtree
+    "Ensure the target directory for `org-archive-location' exists."
+    (when (and (stringp org-archive-location)
+               (string-match "\\`\\(.*\\)::" org-archive-location))
+      (let* ((raw (match-string 1 org-archive-location))
+             (file (if buffer-file-name
+                       (replace-regexp-in-string
+                        "%s" (file-name-nondirectory buffer-file-name) raw t t)
+                     raw))
+             (dir (and (not (string-empty-p file))
+                       (file-name-directory (expand-file-name file)))))
+        (when dir
+          (make-directory dir t))))))
 #+end_src
 
 *** The =init-emacs-agenda.el= section for ~org-refile~
@@ -7682,7 +7799,7 @@ SCHEDULED: %(let ((time (org-read-date t t nil \"First occurrence: \")))
 入口是自定义命令里的 ~d~（Dashboard）：一个 agenda 块 + 「本周到期的习惯」+ 按状态分组的 todo
 （Doing/Next/TODO/Waiting/Someday），另有五个单状态命令 ~g~/~n~/~w~/~p~/~s~。两个 skip 函数是它的
 配套：~+agenda-skip-habit~ 把重复任务从普通块里排除；~+agenda-skip-unless-habit-due-this-week~
-反过来只收「今天到本周日」到期的习惯，区间重复（如 =.+2d/4d=）取最晚那个到期日。两者都靠
+反过来只收「截至本周日（含已逾期）」到期的习惯，区间重复（如 =.+2d/4d=）取最晚那个到期日。两者都靠
 ~(save-excursion (outline-next-heading) (point))~ 返回跳过终点，这是 ~org-agenda-skip-function~ 的约定。
 
 ~+agenda-show-breadcrumbs~ 挂在 ~org-agenda-finalize~ 上，给每行标题后追加「文件名 ▸ 父标题」
@@ -7747,19 +7864,21 @@ scheduled/deadline、todo/tags/search 块不缩进；过滤上 ~org-agenda-dim-b
       (save-excursion (outline-next-heading) (point))))
 
   (defun +agenda-skip-unless-habit-due-this-week ()
-    "Keep repeating tasks due from today through Sunday, inclusive."
+    "Keep repeating tasks due on or before Sunday (including overdue ones)."
     (let* ((today (org-today))
            (repeat (org-get-repeat))
            (deadline (org-get-deadline-time (point)))
+           (scheduled (org-entry-get nil "SCHEDULED"))
            (due (cond ((not repeat) nil)
                       (deadline (time-to-days deadline))
-                      (t (+ (org-time-string-to-absolute (org-entry-get nil "SCHEDULED"))
-                            ;; Use the latest due date of ranges like .+2d/4d.
-                            (if (string-match "/" repeat)
-                                (- (org-habit-duration-to-days (substring repeat (match-end 0)))
-                                   (org-habit-duration-to-days repeat))
-                              0))))))
-      (unless (and due (<= today due (calendar-dayname-on-or-before 0 (+ today 6))))
+                      (scheduled
+                       (+ (org-time-string-to-absolute scheduled)
+                          ;; Use the latest due date of ranges like .+2d/4d.
+                          (if (string-match "/" repeat)
+                              (- (org-habit-duration-to-days (substring repeat (match-end 0)))
+                                 (org-habit-duration-to-days repeat))
+                            0))))))
+      (unless (and due (<= due (calendar-dayname-on-or-before 0 (+ today 6))))
         (save-excursion (outline-next-heading) (point)))))
   :config
   (require 'org-habit)
@@ -7852,7 +7971,7 @@ diary 格式。
 calfw 的 readme 说它是 Emacs 里的日历框架：把各种来源的日程画在 buffer 里，自带 month、1week、
 2week、day 四种视图；~calfw-org~、~calfw-ical~ 是往这个框架里塞数据的两个源。
 
-三个包都来自 =haji-ali/emacs-calfw=（同一个仓库的 fork），所以 recipe 用 ~:files~ 精确到
+三个包都来自官方 =kiwanami/emacs-calfw=（原 =haji-ali= fork 的改动已全部合入上游），所以 recipe 用 ~:files~ 精确到
 =calfw.el= / =calfw-org.el= / =calfw-ical.el=。~+agenda-calendar~ 把在 agenda 里选中的那一天带进
 calfw（用 ~get-text-property 'day~ 取日期），内容源两个：Org 与订阅的
 ~chinese-days~ 节假日 ics（"中国放假"），键位用 ~calfw-org-schedule-map~。~:config~ 里四件事：
@@ -7862,14 +7981,14 @@ calfw（用 ~get-text-property 'day~ 取日期），内容源两个：Org 与订
 ~+enable-conservative-scrolling~（来自 ~init-emacs-util~）。~calfw-org~ 与 ~calfw-ical~ 各自只写
 ~:after calfw~，没有设置。
 
-+ 包名（GitHub haji-ali/emacs-calfw）：~calfw~
++ 包名（GitHub kiwanami/emacs-calfw）：~calfw~
 + Git 仓库：
-  - GitHub：<https://github.com/haji-ali/emacs-calfw>
+  - GitHub：<https://github.com/kiwanami/emacs-calfw>
 
 #+begin_src emacs-lisp :tangle core/init-emacs-agenda.el :mkdirp yes
 ;; [calfw] One calendar view for Org entries and subscribed days off/workdays.
 (use-package calfw
-  :straight (:host github :repo "haji-ali/emacs-calfw")
+  :straight (:host github :repo "kiwanami/emacs-calfw")
   :preface
   (defun +agenda-calendar (&optional view)
     "Open Org and China holidays, keeping the date selected in Agenda."
@@ -7898,14 +8017,14 @@ calfw（用 ~get-text-property 'day~ 取日期），内容源两个：Org 与订
 
 #+begin_src emacs-lisp :tangle core/init-emacs-agenda.el :mkdirp yes
 (use-package calfw-org
-  :straight (:host github :repo "haji-ali/emacs-calfw"
+  :straight (:host github :repo "kiwanami/emacs-calfw"
                    :files ("calfw-org.el"))
   :after calfw)
 #+end_src
 
 #+begin_src emacs-lisp :tangle core/init-emacs-agenda.el :mkdirp yes
 (use-package calfw-ical
-  :straight (:host github :repo "haji-ali/emacs-calfw"
+  :straight (:host github :repo "kiwanami/emacs-calfw"
                    :files ("calfw-ical.el"))
   :after calfw)
 #+end_src
@@ -8047,14 +8166,19 @@ Org 的计时模块（源文件 Commentary：Org mode 的 clocking 代码）。�
         appt-disp-window-function
         (lambda (minutes _current-time message)
           (org-show-notification
-           (format "%s min · %s"
-                   (string-join (ensure-list minutes) "\n")
-                   (string-join (ensure-list message) "\n")))))
+           (string-join
+            (cl-mapcar (lambda (m msg) (format "%s min · %s" m msg))
+                       (ensure-list minutes)
+                       (ensure-list message))
+            "\n"))))
 
   (add-hook 'after-save-hook
             (lambda ()
               (when (and (derived-mode-p 'org-mode)
-                         (member buffer-file-name org-agenda-files))
+                         buffer-file-name
+                         (if (fboundp 'org-agenda-file-p)
+                             (org-agenda-file-p buffer-file-name)
+                           (member buffer-file-name org-agenda-files)))
                 (+appt-refresh))))
 
   (appt-activate 1)
@@ -8210,14 +8334,15 @@ advice ~ws-butler-after-save~（保存后 ~ws-butler~ 会把 buffer 恢复成「
   ;; HACK: Update after vc-state refreshed
   (advice-add #'vc-refresh-state :after #'diff-hl-update)
 
-  ;; Update after focus change for different mode.
+  ;; Update after focus-in for different modes.
   (defun +diff-hl-update-after-focus-change ()
-    (cond ((bound-and-true-p diff-hl-mode)
-           (diff-hl-update))
-          ((bound-and-true-p diff-hl-dir-mode)
-           (diff-hl-dir-update))
-          ((bound-and-true-p diff-hl-dired-mode)
-           (diff-hl-dired-update))))
+    (when (seq-some #'frame-focus-state (frame-list))
+      (cond ((bound-and-true-p diff-hl-mode)
+             (diff-hl-update))
+            ((bound-and-true-p diff-hl-dir-mode)
+             (diff-hl-dir-update))
+            ((bound-and-true-p diff-hl-dired-mode)
+             (diff-hl-dired-update)))))
   (add-function :after after-focus-change-function
                 #'+diff-hl-update-after-focus-change))
 #+end_src
@@ -8359,14 +8484,20 @@ forge 为 ~nil~/~github~ 时改道，其它 forge 交给原函数——因为这
         (let ((gh (or (executable-find "gh")
                       (user-error "GitHub CLI executable not found"))))
           (with-temp-buffer
-            (call-process gh nil t nil "auth" "token" "--hostname" "github.com")
-            (setq +ghub-gh-token-cache (string-trim (buffer-string)))))))
+            (let ((status (call-process gh nil '(t nil) nil
+                                        "auth" "token" "--hostname" "github.com"))
+                  (token (string-trim (buffer-string))))
+              (unless (and (eql status 0) (not (string-empty-p token)))
+                (user-error "Failed to retrieve GitHub CLI token (exit %s); run `gh auth login'" status))
+              (setq +ghub-gh-token-cache token))))))
   :config
   (defadvice! +ghub-token-from-gh-cli-a (fn host username package
                                             &optional nocreate forge)
     :around #'ghub--token
-    "Use `gh auth token' directly for GitHub; otherwise call FN."
-    (if (memq forge '(nil github))
+    "Use `gh auth token' directly for github.com; otherwise call FN."
+    (if (and (memq forge '(nil github))
+             (or (null host)
+                 (member host '("api.github.com" "github.com"))))
         (+ghub--token-from-gh-cli)
       (funcall fn host username package nocreate forge))))
 #+end_src
@@ -8688,14 +8819,14 @@ djcb/mu——这就是本模块不出现 ~:straight~ 的原因。
 *** The =init-emacs-mail.el= section for ~+mu4e-apply~
 
 ~+mu4e-apply~ 是「一遍把所有设置做掉」的地方。它被收成一个可重复调用的函数，是因为 =private.el=
-改过之后重调它就行，不需要重启 Emacs；函数体里 ~require~ 了 ~message~ 与 ~smtpmail~，因为它要设
-发信相关的变量。
+改过之后重调它就行，不需要重启 Emacs；函数体里 ~require~ 了 ~message~，因为它要设发信相关的变量
+（发信走 ~msmtp~ / ~sendmail~，无需 ~smtpmail~）。
 
 四个 helper 各有分工：~+mu4e-address-p~ 判「非空字符串」；~+mu4e-program~ 找不到可执行文件时退回
 名字本身，于是 ~setopt~ 不会因为路径是 ~nil~ 而报错；~+set-msmtp-account~ 挂在
-~message-send-mail-hook~ 上，按 From 头挑 msmtp 账户（~-a gmail~ / ~-a qq~），保证「这封信从哪个
-地址发」和「用哪个账号发」永远一致；~+mu4e-make-context~ 造一个 ~mu4e-context~，~match-func~ 按
-收件人匹配。再一个是显示层的 ~+mu4e-split-view-sensibly~，按 ~split-width-threshold~ 在左右/上下之间
+~message-send-mail-hook~ 上，按 From 头以 buffer-local 方式挑 msmtp 账户（~-a gmail~ / ~-a qq~），
+保证「这封信从哪个地址发」和「用哪个账号发」永远一致且不会跨邮件泄漏；~+mu4e-make-context~ 造一个
+~mu4e-context~，~match-func~ 按 ~:any~（收件/抄送/发件人）匹配。再一个是显示层的 ~+mu4e-split-view-sensibly~，按 ~split-width-threshold~ 在左右/上下之间
 选（竖向时标题在左）。
 
 设置本身有两处值得单独看。文件夹名必须写死成 IMAP 上的真名（Gmail 的 =[Gmail]/Sent Mail= 即使 web
@@ -8713,9 +8844,10 @@ UI 是中文也不变），因为 mu4e 是按路径同步的；~mu4e-context-pol
   (or (executable-find name) name))
 
 (defun +set-msmtp-account ()
-  "Select the msmtp account from the From header."
+  "Select the msmtp account buffer-locally from the From header."
   (when (message-mail-p)
-    (let* ((from (save-restriction
+    (let* ((case-fold-search t)
+           (from (save-restriction
                    (message-narrow-to-headers)
                    (message-fetch-field "from")))
            (account (cond
@@ -8727,8 +8859,8 @@ UI 是中文也不变），因为 mu4e 是按路径同步的；~mu4e-context-pol
                            from
                            (string-match-p (regexp-quote +mu4e-qq-address) from))
                       "qq"))))
-      (when account
-        (setq message-sendmail-extra-arguments (list "-a" account))))))
+      (setq-local message-sendmail-extra-arguments
+                  (when account (list "-a" account))))))
 
 (defun +mu4e-make-context (name address vars)
   "Build a mu4e context named NAME for ADDRESS with extra VARS."
@@ -8738,7 +8870,7 @@ UI 是中文也不变），因为 mu4e 是按路径同步的；~mu4e-context-pol
    :leave-func (lambda () (mu4e-message "Leave %s context" name))
    :match-func (lambda (msg)
                  (when msg
-                   (mu4e-message-contact-field-matches msg :to address)))
+                   (mu4e-message-contact-field-matches msg :any address)))
    :vars (append `((user-mail-address . ,address)
                    (user-full-name . ,(or +mu4e-full-name "")))
                  vars)))
@@ -8757,7 +8889,6 @@ Emacs default."
 (defun +mu4e-apply ()
   "Apply the local mu4e settings. Safe to call again after private.el changes."
   (require 'message)
-  (require 'smtpmail)
   (setopt mu4e-mu-binary (+mu4e-program "mu")
           mu4e-get-mail-command (format "%s -a" (+mu4e-program "mbsync"))
           mu4e-update-interval 300
@@ -9251,14 +9382,7 @@ of spawning a process that can only fail."
   (add-hook 'elfeed-new-entry-hook #'+elfeed-tag-promo-entry)
   (add-hook 'elfeed-new-entry-hook #'+elfeed-dedup-ithome-entry)
 
-  (make-directory elfeed-enclosure-default-dir t)
-
-  ;; Exclude db + enclosure trees from recentf (predicate: path-safe).
-  (add-to-list 'recentf-exclude
-               (lambda (file)
-                 (or (file-in-directory-p file elfeed-db-directory)
-                     (file-in-directory-p file elfeed-enclosure-default-dir))))
-  )
+  (make-directory elfeed-enclosure-default-dir t))
 #+end_src
 
 *** The =init-emacs-web.el= section for ~telega~
@@ -9413,8 +9537,7 @@ text properties are invalid."
               (telega--sendMessage
                (telega-chat-me t)
                (list :@type "inputMessageDocument"
-                     :document (list :@type "inputDocument"
-                                     :document ifile)
+                     :document ifile
                      :caption (telega-fmt-text "#copyleft")))
               (message "Saved to cloud: %s" (file-name-nondirectory fpath))))))))
 
@@ -9434,6 +9557,9 @@ text properties are invalid."
   :init
   ;; Read while the other image options take their defaults.
   (setq telega-use-images nil)
+  ;; `telega-prefix-map' is autoloaded by `telega-autoloads.el', so bind C-c t
+  ;; eagerly instead of waiting for incremental loading to finish.
+  (keymap-global-set "C-c t" telega-prefix-map)
   :custom-face
   (telega-msg-heading ((t (:inherit hl-line :background unspecified))))
   (telega-msg-inline-reply ((t (:inherit (hl-line font-lock-function-name-face)))))
@@ -9671,7 +9797,6 @@ Falls back to `+macos-open-and-raise' / `open' when `qlmanage' is unavailable."
         (org-open-file file))
        (t
         (call-process "open" nil 0 nil file)))))
-  (keymap-global-set "C-c t" telega-prefix-map)
   ;; `telega-autoplay-mode'/`telega-notifications-mode' 是 global minor
   ;; mode：只 `setq' 变量不会安装 hook（上游 telega-modes.el /
   ;; telega-notifications.el），TUI 下也不需要，故不再设置。
@@ -10132,17 +10257,19 @@ Optional prefix argument COUNT overrides `+gptel-quick-word-count'."
      t 'quick count)))
 
 (defun +gptel-quick-region-or-buffer (system-message &optional limit-response thing action)
-  "Run a quick `gptel-request' on THING, the active region, or the buffer.
+  "Run a quick `gptel-request' on the active region, THING, or the buffer.
 Send SYSTEM-MESSAGE as the system prompt.  When LIMIT-RESPONSE is non-nil,
 apply the word-count-derived token limit.  Stream results into ACTION's
 reusable result buffer."
   (let ((query-text
-         (if thing
-             (or (thing-at-point thing t)
-                 (user-error "No %s at point" thing))
-           (if (use-region-p)
-               (buffer-substring-no-properties (region-beginning) (region-end))
-             (buffer-substring-no-properties (point-min) (point-max))))))
+         (cond
+          ((use-region-p)
+           (buffer-substring-no-properties (region-beginning) (region-end)))
+          (thing
+           (or (thing-at-point thing t)
+               (user-error "No %s at point" thing)))
+          (t
+           (buffer-substring-no-properties (point-min) (point-max))))))
     (when (string-empty-p query-text)
       (user-error "Buffer is empty"))
     (+gptel-quick--request query-text system-message limit-response action)))
@@ -10346,8 +10473,8 @@ Pi treats the text before the first slash as the provider, so
 TRAMP buffer 里跑，transcript 存在本地。~agent-shell-attention~ README：跟踪哪些 agent buffer 在等
 输入，在 mode line 显示一个紧凑指示（~AS:n~），busy 但未 pending 的不计数。
 
-各自的接线就一句话：fork-tree 关掉自动 rebuild、在三处键位图里绑 ~C-c g t~；btw 到处绑 ~C-c b~；
-links 调 ~agent-shell-links-bookmark-setup~ 并在 ~ol~ 加载后注册 ~agent-shell:~ 链接类型；tramp 把
+各自的接线就一句话：fork-tree 关掉自动 rebuild、全局绑 ~C-c g f~（不占全局翻译键 ~C-c g t~）；btw 到处绑 ~C-c b~；
+links（~:demand t~ 随 ~agent-shell~ 立即激活）调 ~agent-shell-links-bookmark-setup~ 并在 ~ol~ 加载后注册 ~agent-shell:~ 链接类型；tramp（~:demand t~ 随 ~agent-shell~ 立即激活）把
 transcript 目录改到 =var/agent-shell/remote-transcripts/= 后开 mode；attention 等到第一次进入
 ~agent-shell-mode~ 才启 global mode，并明确不要零计数、不发系统通知。
 
@@ -10371,13 +10498,7 @@ transcript 目录改到 =var/agent-shell/remote-transcripts/= 后开 mode；atte
   :hook (agent-shell-mode . agent-shell-fork-tree-mode)
   :custom
   (agent-shell-fork-tree-auto-rebuild nil)
-  :bind (("C-c g f" . agent-shell-fork-tree)
-         :map agent-shell-mode-map
-         ("C-c g t" . agent-shell-fork-tree)
-         :map agent-shell-viewport-edit-mode-map
-         ("C-c g t" . agent-shell-fork-tree)
-         :map agent-shell-viewport-view-mode-map
-         ("C-c g t" . agent-shell-fork-tree)))
+  :bind (("C-c g f" . agent-shell-fork-tree)))
 #+end_src
 
 #+begin_src emacs-lisp :tangle core/init-emacs-ai.el :mkdirp yes
@@ -10398,7 +10519,7 @@ transcript 目录改到 =var/agent-shell/remote-transcripts/= 后开 mode；atte
 (use-package agent-shell-links
   :straight (:type git :host github :repo "ultronozm/agent-shell-links.el")
   :after agent-shell
-  :require-incrementally (ol t)
+  :demand t
   :config
   (agent-shell-links-bookmark-setup)
   (with-eval-after-load 'ol
@@ -10412,7 +10533,7 @@ transcript 目录改到 =var/agent-shell/remote-transcripts/= 后开 mode；atte
 (use-package agent-shell-tramp
   :straight (:type git :host github :repo "junyi-hou/agent-shell-tramp")
   :after agent-shell
-  :require-incrementally t
+  :demand t
   :init
   (setq agent-shell-tramp-transcript-directory
         (expand-file-name
@@ -10451,13 +10572,13 @@ README：~agent-shell~ 会自动把完整对话 transcript 存成 Markdown 或 O
 ~agent-recall-consult~ 是同一个仓库里的 consult 前端，这里只绑 =C-c g /= 并把
 ~agent-recall-consult-resumable-only~ 设成 ~nil~——搜索结果里也保留不能恢复的条目，方便只读查历史。
 
-+ 包名（GitHub Marx-A00/agent-recall）：~agent-recall~
++ 包名（GitHub mrx-xo/agent-recall）：~agent-recall~
 + Git 仓库：
-  - GitHub：<https://github.com/Marx-A00/agent-recall>
+  - GitHub：<https://github.com/mrx-xo/agent-recall>
 
 #+begin_src emacs-lisp :tangle core/init-emacs-ai.el :mkdirp yes
 (use-package agent-recall
-  :straight (:type git :host github :repo "Marx-A00/agent-recall")
+  :straight (:type git :host github :repo "mrx-xo/agent-recall")
   :hook (agent-shell-mode . agent-recall-track-sessions)
   :bind (("C-c g h" . agent-recall-browse)
          ("C-c g u" . agent-recall-resume))

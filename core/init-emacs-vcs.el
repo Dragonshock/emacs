@@ -55,14 +55,15 @@
   ;; HACK: Update after vc-state refreshed
   (advice-add #'vc-refresh-state :after #'diff-hl-update)
 
-  ;; Update after focus change for different mode.
+  ;; Update after focus-in for different modes.
   (defun +diff-hl-update-after-focus-change ()
-    (cond ((bound-and-true-p diff-hl-mode)
-           (diff-hl-update))
-          ((bound-and-true-p diff-hl-dir-mode)
-           (diff-hl-dir-update))
-          ((bound-and-true-p diff-hl-dired-mode)
-           (diff-hl-dired-update))))
+    (when (seq-some #'frame-focus-state (frame-list))
+      (cond ((bound-and-true-p diff-hl-mode)
+             (diff-hl-update))
+            ((bound-and-true-p diff-hl-dir-mode)
+             (diff-hl-dir-update))
+            ((bound-and-true-p diff-hl-dired-mode)
+             (diff-hl-dired-update)))))
   (add-function :after after-focus-change-function
                 #'+diff-hl-update-after-focus-change))
 
@@ -144,14 +145,20 @@ checking afterwards would test the wrong buffer and never kill."
         (let ((gh (or (executable-find "gh")
                       (user-error "GitHub CLI executable not found"))))
           (with-temp-buffer
-            (call-process gh nil t nil "auth" "token" "--hostname" "github.com")
-            (setq +ghub-gh-token-cache (string-trim (buffer-string)))))))
+            (let ((status (call-process gh nil '(t nil) nil
+                                        "auth" "token" "--hostname" "github.com"))
+                  (token (string-trim (buffer-string))))
+              (unless (and (eql status 0) (not (string-empty-p token)))
+                (user-error "Failed to retrieve GitHub CLI token (exit %s); run `gh auth login'" status))
+              (setq +ghub-gh-token-cache token))))))
   :config
   (defadvice! +ghub-token-from-gh-cli-a (fn host username package
                                             &optional nocreate forge)
     :around #'ghub--token
-    "Use `gh auth token' directly for GitHub; otherwise call FN."
-    (if (memq forge '(nil github))
+    "Use `gh auth token' directly for github.com; otherwise call FN."
+    (if (and (memq forge '(nil github))
+             (or (null host)
+                 (member host '("api.github.com" "github.com"))))
         (+ghub--token-from-gh-cli)
       (funcall fn host username package nocreate forge))))
 

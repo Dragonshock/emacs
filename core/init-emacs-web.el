@@ -271,14 +271,7 @@ of spawning a process that can only fail."
   (add-hook 'elfeed-new-entry-hook #'+elfeed-tag-promo-entry)
   (add-hook 'elfeed-new-entry-hook #'+elfeed-dedup-ithome-entry)
 
-  (make-directory elfeed-enclosure-default-dir t)
-
-  ;; Exclude db + enclosure trees from recentf (predicate: path-safe).
-  (add-to-list 'recentf-exclude
-               (lambda (file)
-                 (or (file-in-directory-p file elfeed-db-directory)
-                     (file-in-directory-p file elfeed-enclosure-default-dir))))
-  )
+  (make-directory elfeed-enclosure-default-dir t))
 
 (use-package telega
   :straight t
@@ -367,8 +360,7 @@ text properties are invalid."
               (telega--sendMessage
                (telega-chat-me t)
                (list :@type "inputMessageDocument"
-                     :document (list :@type "inputDocument"
-                                     :document ifile)
+                     :document ifile
                      :caption (telega-fmt-text "#copyleft")))
               (message "Saved to cloud: %s" (file-name-nondirectory fpath))))))))
 
@@ -388,6 +380,9 @@ text properties are invalid."
   :init
   ;; Read while the other image options take their defaults.
   (setq telega-use-images nil)
+  ;; `telega-prefix-map' is autoloaded by `telega-autoloads.el', so bind C-c t
+  ;; eagerly instead of waiting for incremental loading to finish.
+  (keymap-global-set "C-c t" telega-prefix-map)
   :custom-face
   (telega-msg-heading ((t (:inherit hl-line :background unspecified))))
   (telega-msg-inline-reply ((t (:inherit (hl-line font-lock-function-name-face)))))
@@ -625,7 +620,6 @@ Falls back to `+macos-open-and-raise' / `open' when `qlmanage' is unavailable."
         (org-open-file file))
        (t
         (call-process "open" nil 0 nil file)))))
-  (keymap-global-set "C-c t" telega-prefix-map)
   ;; `telega-autoplay-mode'/`telega-notifications-mode' 是 global minor
   ;; mode：只 `setq' 变量不会安装 hook（上游 telega-modes.el /
   ;; telega-notifications.el），TUI 下也不需要，故不再设置。

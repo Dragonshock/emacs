@@ -33,9 +33,10 @@
   (or (executable-find name) name))
 
 (defun +set-msmtp-account ()
-  "Select the msmtp account from the From header."
+  "Select the msmtp account buffer-locally from the From header."
   (when (message-mail-p)
-    (let* ((from (save-restriction
+    (let* ((case-fold-search t)
+           (from (save-restriction
                    (message-narrow-to-headers)
                    (message-fetch-field "from")))
            (account (cond
@@ -47,8 +48,8 @@
                            from
                            (string-match-p (regexp-quote +mu4e-qq-address) from))
                       "qq"))))
-      (when account
-        (setq message-sendmail-extra-arguments (list "-a" account))))))
+      (setq-local message-sendmail-extra-arguments
+                  (when account (list "-a" account))))))
 
 (defun +mu4e-make-context (name address vars)
   "Build a mu4e context named NAME for ADDRESS with extra VARS."
@@ -58,7 +59,7 @@
    :leave-func (lambda () (mu4e-message "Leave %s context" name))
    :match-func (lambda (msg)
                  (when msg
-                   (mu4e-message-contact-field-matches msg :to address)))
+                   (mu4e-message-contact-field-matches msg :any address)))
    :vars (append `((user-mail-address . ,address)
                    (user-full-name . ,(or +mu4e-full-name "")))
                  vars)))
@@ -77,7 +78,6 @@ Emacs default."
 (defun +mu4e-apply ()
   "Apply the local mu4e settings. Safe to call again after private.el changes."
   (require 'message)
-  (require 'smtpmail)
   (setopt mu4e-mu-binary (+mu4e-program "mu")
           mu4e-get-mail-command (format "%s -a" (+mu4e-program "mbsync"))
           mu4e-update-interval 300

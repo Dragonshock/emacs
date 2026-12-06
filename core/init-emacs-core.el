@@ -179,18 +179,20 @@
   :bind (("C-x C-r" . recentf-open-files))
   :hook (after-init . recentf-mode)
   :config
-  ;; Both :set functions install timers, and only while the mode is on.
-  ;; `setq' leaves them idle.
+  ;; Set `recentf-auto-cleanup' before `recentf-mode' executes its body so
+  ;; startup cleanup is actually skipped; `recentf-autosave-interval' needs
+  ;; `setopt' after the mode activates to arm its timer.
+  (setq recentf-auto-cleanup 'never)
   (add-hook 'recentf-mode-hook
             (defun +recentf-set-autosave-options-h ()
               (when recentf-mode
-                (setopt recentf-autosave-interval 1000
-                        recentf-auto-cleanup 'never))))
+                (setopt recentf-autosave-interval 1000))))
   (setq recentf-max-saved-items 200
-        recentf-exclude (list "\\.?cache" ".cask" "url" "COMMIT_EDITMSG\\'" "bookmarks"
-                              "\\.?ido\\.last$" "\\.revive$" "/G?TAGS$" "/.elfeed/"
-                              "^/tmp/" "^/var/folders/.+$" "^/ssh:"
+        recentf-exclude (list "/\\.cache/" "/\\.cask/" "/url/" "COMMIT_EDITMSG\\'" "/bookmarks\\'"
+                              "/\\.?ido\\.last\\'" "\\.revive\\'" "/G?TAGS\\'" "/\\.elfeed/"
+                              "^/\\(?:private/\\)?tmp/" "^/\\(?:private/\\)?var/folders/.+$" "^/ssh:"
                               (lambda (file) (file-in-directory-p file package-user-dir))
+                              (recentf-expand-file-name (expand-file-name "straight/" user-emacs-directory))
                               (recentf-expand-file-name no-littering-var-directory)
                               (recentf-expand-file-name no-littering-etc-directory)
                               (expand-file-name recentf-save-file))
@@ -212,7 +214,6 @@
   :hook (after-init . savehist-mode)
   :config
   (setq savehist-additional-variables '(kill-ring
-                                        global-mark-ring
                                         search-ring
                                         regexp-search-ring))
   ;; `savehist-mode' first installs the default 300s timer.  :set replaces it;
@@ -409,37 +410,46 @@
 ;; [environment variables]
 (use-package exec-path-from-shell
   :straight t
-  :unless noninteractive
   :init
-  (setq exec-path-from-shell-shell-name
-        (or (executable-find "fish") (getenv "SHELL") shell-file-name)
-        exec-path-from-shell-arguments nil
-        exec-path-from-shell-variables
-        '("PATH" "MANPATH" "PKG_CONFIG_PATH"
-          "NIX_SSL_CERT_FILE" "NIX_PATH"
-          "JAVA_HOME" "JAVA21_HOME" "JAVA26_HOME" "JDTLS_JAVA_HOME"))
-  ;; External programs can be needed by mode hooks during startup, so import
-  ;; the login-shell environment before the rest of the configuration loads.
-  (exec-path-from-shell-initialize)
-  ;; AFTER `exec-path-from-shell-initialize', because it replaces PATH wholesale
-  ;; (and with `exec-path-from-shell-arguments' nil the login files never load,
-  ;; so Homebrew is missing).  gpg and pinentry live in Homebrew, and without
-  ;; gpg `epg-configuration' fails with "no usable configuration" — which
-  ;; silently breaks every authinfo.gpg lookup (mu4e's mail credentials).
-  ;; Appended, not prepended: Nix keeps priority, Homebrew is only a fallback.
-  ;; Guarded so non-Homebrew machines are unaffected.
-  (dolist (dir '("/opt/homebrew/bin" "/opt/homebrew/sbin" "/usr/local/bin"))
-    (when (and (file-directory-p dir) (not (member dir exec-path)))
-      (add-to-list 'exec-path dir t)
-      (setenv "PATH" (concat (getenv "PATH") path-separator dir))))
-  ;; ob-mermaid and mermaid-mode still need `mmdc' on PATH; etaf-md 0.3.19 no
-  ;; longer uses it (Mermaid goes through etaf-doc's native module). The Nix
-  ;; wrapper in ~/.local/share/etaf-md points at the mermaid-cli entry script,
-  ;; so that directory must come first on PATH.
-  (let ((etaf-shim (expand-file-name "~/.local/share/etaf-md/bin")))
-    (when (file-directory-p etaf-shim)
-      (add-to-list 'exec-path etaf-shim)
-      (setenv "PATH" (concat etaf-shim path-separator (getenv "PATH"))))))
+  (when (or (display-graphic-p) (daemonp))
+    (setq exec-path-from-shell-shell-name
+          (or (executable-find "fish")
+              (seq-find #'file-executable-p
+                        (list (format "/etc/profiles/per-user/%s/bin/fish" (user-login-name))
+                              (expand-file-name "~/.nix-profile/bin/fish")
+                              "/run/current-system/sw/bin/fish"
+                              "/opt/homebrew/bin/fish"
+                              "/usr/local/bin/fish"))
+              (getenv "SHELL")
+              shell-file-name)
+          exec-path-from-shell-arguments nil
+          exec-path-from-shell-variables
+          '("PATH" "MANPATH" "PKG_CONFIG_PATH"
+            "NIX_SSL_CERT_FILE" "NIX_PATH"
+            "JAVA_HOME" "JAVA21_HOME" "JAVA26_HOME" "JDTLS_JAVA_HOME"))
+    ;; External programs can be needed by mode hooks during startup, so import
+    ;; the shell environment before the rest of the configuration loads.
+    (exec-path-from-shell-initialize))
+  (unless noninteractive
+    ;; AFTER `exec-path-from-shell-initialize', because it replaces PATH wholesale
+    ;; (and with `exec-path-from-shell-arguments' nil the login files never load,
+    ;; so Homebrew is missing).  gpg and pinentry live in Homebrew, and without
+    ;; gpg `epg-configuration' fails with "no usable configuration" — which
+    ;; silently breaks every authinfo.gpg lookup (mu4e's mail credentials).
+    ;; Appended, not prepended: Nix keeps priority, Homebrew is only a fallback.
+    ;; Guarded so non-Homebrew machines are unaffected.
+    (dolist (dir '("/opt/homebrew/bin" "/opt/homebrew/sbin" "/usr/local/bin"))
+      (when (and (file-directory-p dir) (not (member dir exec-path)))
+        (add-to-list 'exec-path dir t)
+        (setenv "PATH" (concat (getenv "PATH") path-separator dir))))
+    ;; ob-mermaid and mermaid-mode still need `mmdc' on PATH; etaf-md 0.3.19 no
+    ;; longer uses it (Mermaid goes through etaf-doc's native module). The Nix
+    ;; wrapper in ~/.local/share/etaf-md points at the mermaid-cli entry script,
+    ;; so that directory must come first on PATH.
+    (let ((etaf-shim (expand-file-name "~/.local/share/etaf-md/bin")))
+      (when (file-directory-p etaf-shim)
+        (add-to-list 'exec-path etaf-shim)
+        (setenv "PATH" (concat etaf-shim path-separator (getenv "PATH")))))))
 
 ;; [posframe]
 (use-package posframe :straight t)
@@ -510,19 +520,24 @@ If no project is found, create a temporary Eshell instance in the current direct
     (require 'eshell)
     (let* ((project (project-current))
            (dir-name (directory-file-name default-directory))
-           (root-name (if project
-                          (file-name-nondirectory (directory-file-name (project-root project))) ;; Use project name
-                        (file-name-nondirectory dir-name))) ;; Use current directory name if no project
-           (popup-buffer-name (format "%s-popup: %s" (if arg "Ghostel" "Eshell") root-name))
+           (root (if project (project-root project) default-directory))
+           (root-name (file-name-nondirectory (directory-file-name root)))
+           (remote (and arg (file-remote-p root)))
+           (remote-suffix (when remote
+                            (format "@%s" (string-trim remote "/" ":"))))
+           (popup-buffer-name (format "%s-popup: %s%s"
+                                      (if arg "Ghostel" "Eshell")
+                                      root-name
+                                      (or remote-suffix "")))
            (win (get-buffer-window popup-buffer-name)))
 
-      ;; If an argument is provided, you can add some custom behavior, like opening a GPT prompt.
-      ;; If Eshell window exists, either focus or kill it.
+      ;; If an argument is provided, toggle Ghostel instead of Eshell.
+      ;; If the popup window exists, either focus or close it.
       (if win
           (if (eq (selected-window) win)
               (ignore-errors (delete-window win)) ;; Close window if already focused
-            (select-window win)) ;; Focus the Eshell window if it exists but not selected
-        ;; If no Eshell window, create one.  `display-comint-buffer-action'
+            (select-window win)) ;; Focus the popup window if it exists but not selected
+        ;; If no popup window, create one.  `display-comint-buffer-action'
         ;; was removed in Emacs 31.  `eshell' passes `(category . comint)'
         ;; and asks for the same window; an alist entry is consulted first.
         ;; Append it so Popper's earlier rule still owns `Eshell-popup'.
@@ -532,10 +547,11 @@ If no project is found, create a temporary Eshell instance in the current direct
                           (display-buffer-at-bottom)
                           (inhibit-same-window . nil))))))
           (if arg
-              (with-current-buffer (ghostel-project)
-                ;; display current buffer
-                (display-buffer (current-buffer)))
-            ;; Open a eshell
+              (if project
+                  (ghostel-project)
+                (let ((ghostel-buffer-name popup-buffer-name))
+                  (ghostel)))
+            ;; Open an eshell
             (let ((eshell-buffer-name popup-buffer-name))
               (with-current-buffer (eshell)
                 (unless (string= dir-name (directory-file-name default-directory))
@@ -608,7 +624,8 @@ If no project is found, create a temporary Eshell instance in the current direct
           (let* ((line (string-to-number (match-string 1 (pop args))))
                  (file (pop args)))
             (+eshell-view-file file)
-            (forward-line line))
+            (goto-char (point-min))
+            (forward-line (max 0 (1- line))))
         (+eshell-view-file (pop args)))))
   (defalias 'eshell/more #'eshell/less)
 
@@ -624,13 +641,15 @@ If no project is found, create a temporary Eshell instance in the current direct
   ;; [bd]
   (defun eshell/bd ()
     "cd to parent directory with completions."
-    (let ((dir default-directory)
+    (let ((dir (directory-file-name (expand-file-name default-directory)))
           dirs)
-      (while (not (string-empty-p dir))
-        (push (file-name-directory dir) dirs)
-        (setq dir (substring dir 0 -1)))
-      (let ((dir (completing-read "Directory: " dirs nil t)))
-        (eshell/cd dir))))
+      (while (let ((parent (file-name-directory dir)))
+               (and parent (not (string= (directory-file-name parent) dir))))
+        (setq dir (directory-file-name (file-name-directory dir)))
+        (push (file-name-as-directory dir) dirs))
+      (when dirs
+        (let ((target (completing-read "Directory: " (nreverse dirs) nil t)))
+          (eshell/cd target)))))
 
 
   ;; view file
