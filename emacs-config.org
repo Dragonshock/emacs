@@ -479,7 +479,7 @@ echo area 被裁的问题。
 - ~init-emacs-tools~ —— 零散工具与系统集成。
 - ~init-emacs-mail~ —— 邮件。
 - ~init-emacs-web~ —— RSS、浏览器、即时通讯等网络入口。
-- ~init-emacs-ai~ —— LLM 相关的两条栈（~gptel~ 与 ~agent-shell~）。
+- ~init-emacs-ai~ —— LLM 相关的模块（~gptel~、~agent-shell~ 与 macOS 实时语音转写纠错 ~emacs-meeting~）。
 
 #+begin_src emacs-lisp :tangle init.el
 ;;; -*- lexical-binding: t -*-
@@ -10089,10 +10089,11 @@ Emacs 的 X 后端完成，不再依赖外部的 ~twitter-cli~；Chirp 只做 bu
 
 ** The =init-emacs-ai.el= module
 
-两条栈并存，因为它们回答不同的问题：~gptel~ 面向「对某段文本发一次请求」，请求、响应、渲染都在
+两条主交互栈并存，因为它们回答不同的问题：~gptel~ 面向「对某段文本发一次请求」，请求、响应、渲染都在
 当前 buffer 或一个结果 buffer 里，生命周期随请求结束；~agent-shell~ 面向「一个有状态的命令行会话」
 （ACP 协议，会话可恢复、可 fork、可 steer）。键位、数据目录、失败模式都不同，所以不是替代关系——
-~C-c g~ 下可以同时看到两组。两块共用的只有一样东西：模型 id 来自本机 Magpie 网关的 picker。
+~C-c g~ 下可以同时看到两组。这两块共用本机 Magpie 网关的 picker 模型 id。模块末尾另挂本机 macOS
+实时语音听写与句级自动纠正包 ~emacs-meeting~，它不经过 Magpie，直接通过签名 Helper 连接 ~ai.ctaigw.cn~。
 
 *** The =init-emacs-ai.el= section for ~gptel~
 
@@ -10705,6 +10706,41 @@ grok config 调 ~agent-review~——于是「评审者」固定成 Grok Build，
     (require 'agent-review)
     (require 'agent-shell-xai)
     (agent-review (agent-shell-xai-make-grok-config))))
+#+end_src
+
+*** The =init-emacs-ai.el= section for ~emacs-meeting~
+
+本地开发的 macOS 实时语音记录与自动纠正前端（单轨本地麦克风 + Core Audio Process Tap 48 kHz AEC3
+外放回声消除 + Silero VAD + ~ai.ctaigw.cn~ 实时 ASR 与句级自动纠正）。
+
+这里按三点边界接线：只在 macOS 且本地仓库目录存在时加入 ~load-path~，跨机器冷启动不报错；只设
+~:commands~ 延迟加载，不绑任何快捷键（全部通过 ~M-x~ 调用）；API 密钥保存在本机私有文件
+=~/.config/emacs-meeting/credentials.env=（~0600~），绝不写入本公开仓库。
+
++ 包名（本地仓库）：~emacs-meeting~
++ 源码路径：=~/repo/longzhen-project/Emacs-meeting/code-root/v1/emacs=
+
+#+begin_src emacs-lisp :tangle core/init-emacs-ai.el :mkdirp yes
+(let ((meeting-dir (expand-file-name
+                    "~/repo/longzhen-project/Emacs-meeting/code-root/v1/emacs")))
+  (when (and (eq system-type 'darwin)
+             (file-directory-p meeting-dir))
+    (add-to-list 'load-path meeting-dir)
+    (use-package emacs-meeting
+      :commands (emacs-meeting-toggle
+                 emacs-meeting-start
+                 emacs-meeting-stop
+                 emacs-meeting-accept-hunk
+                 emacs-meeting-reject-hunk
+                 emacs-meeting-accept-clean-hunks
+                 emacs-meeting-reject-segment
+                 emacs-meeting-next-hunk
+                 emacs-meeting-prev-hunk)
+      :init
+      (setq emacs-meeting-helper-app
+            (expand-file-name "../helper/dist/EmacsMeetingHelper.app" meeting-dir)
+            emacs-meeting-asr-model "qwen-audio-3.0-asr-flash"
+            emacs-meeting-correction-model "deepseek-v4.1-flash-1017"))))
 #+end_src
 
 *** The =init-emacs-ai.el= section to provide the feature

@@ -458,4 +458,25 @@ Pi treats the text before the first slash as the provider, so
     (require 'agent-shell-xai)
     (agent-review (agent-shell-xai-make-grok-config))))
 
+(let ((meeting-dir (expand-file-name
+                    "~/repo/longzhen-project/Emacs-meeting/code-root/v1/emacs")))
+  (when (and (eq system-type 'darwin)
+             (file-directory-p meeting-dir))
+    (add-to-list 'load-path meeting-dir)
+    (use-package emacs-meeting
+      :commands (emacs-meeting-toggle
+                 emacs-meeting-start
+                 emacs-meeting-stop
+                 emacs-meeting-accept-hunk
+                 emacs-meeting-reject-hunk
+                 emacs-meeting-accept-clean-hunks
+                 emacs-meeting-reject-segment
+                 emacs-meeting-next-hunk
+                 emacs-meeting-prev-hunk)
+      :init
+      (setq emacs-meeting-helper-app
+            (expand-file-name "../helper/dist/EmacsMeetingHelper.app" meeting-dir)
+            emacs-meeting-asr-model "qwen-audio-3.0-asr-flash"
+            emacs-meeting-correction-model "deepseek-v4.1-flash-1017"))))
+
 (provide 'init-emacs-ai)
