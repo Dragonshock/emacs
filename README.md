@@ -39,7 +39,7 @@ program skip themselves instead of failing. Install what you actually use.
 
 ### Optional, by feature
 
-- Native / IME: `librime` + `pkg-config` + `~/Library/Rime/` schema data (`liberime`/`rimel`; supports Homebrew and Nix, skipped safely if missing)
+- Native / IME: `librime` + `pkg-config` + `~/.config/emacs/rime/` schema data (`liberime`/`rimel`; isolated from macOS Squirrel's `~/Library/Rime/` to avoid LevelDB lock conflicts and Snappy compression incompatibility; static schema assets can be declaratively linked via `nix-config`'s Home Manager `rime.nix` module or placed manually; supports Homebrew and Nix, skipped safely if missing)
 - Document reader: `mupdf >= 1.26.0` + `pkg-config` (`emureader`; supports Homebrew and Nix, skipped safely if missing)
 - Markdown / ETAF: `etaf-md` renders Mermaid and MathJax through its QuickJS native module — install after startup with `M-x etaf-install-native` (verify with `M-x etaf-install-doctor`)
 - Preview: Emacs built with `--with-xwidgets` enables inline `xwidget-webkit` Org/Markdown preview (`emacs-preview`; falls back to external browser or `etaf-md` in TTY)
@@ -99,8 +99,9 @@ and/or `librime` (for `liberime`/`rimel`) via Homebrew or Nix.
      `etaf-md` (check status with `M-x etaf-install-doctor`).
    - Create `private.el` (gitignored) for personal identity settings (e.g. mail
      addresses) and `~/.authinfo.gpg` for encrypted credentials.
-   - Populate `~/Library/Rime/` (Rime schemas) or `~/org/agenda/` if used;
-     missing agenda files are skipped automatically.
+   - Populate `~/.config/emacs/rime/` (isolated Emacs Rime schemas, kept
+     separate from macOS Squirrel's `~/Library/Rime/`) or `~/org/agenda/` if
+     used; missing agenda files are skipped automatically.
 
 ## Verify
 
@@ -121,6 +122,7 @@ core/                         committed tangle output: 24 configuration modules
 scripts/                      regression tests (test-init-*.sh) and git-hooks/pre-push
 etc/                          local static snippets (gitignored except tracked templates)
 var/                          runtime data (gitignored)
+rime/                         isolated Emacs Rime data directory (gitignored, kept separate from system Squirrel)
 straight/versions/default.el  committed straight.el package lockfile
 straight/                     cloned repos and build artifacts (gitignored, rebuildable)
 ```

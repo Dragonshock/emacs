@@ -221,7 +221,7 @@ so `set-cursor-color' calls during input-source switches cannot overwrite it."
                           :pre-build ("make"))
       :require-incrementally (t)
       :init
-      (setq liberime-shared-data-dir (expand-file-name "~/Library/Rime/")
+      (setq liberime-shared-data-dir (expand-file-name "rime/" user-emacs-directory)
             liberime-user-data-dir liberime-shared-data-dir))
   (message "init-emacs-ime: librime not found; skipping liberime, liberime-regexp, and rimel"))
 
@@ -272,8 +272,6 @@ so `set-cursor-color' calls during input-source switches cannot overwrite it."
         (apply fn args)))
     (dolist (target '(rimel--show-candidates rimel--hide-candidates))
       (unless (advice-member-p #'+rimel-show-candidate-for-frame target)
-        (advice-add target :around #'+rimel-show-candidate-for-frame))))
-
-  (register-input-method "rimel" "Chinese" #'rimel-activate "中" "Rimel"))
+        (advice-add target :around #'+rimel-show-candidate-for-frame)))))
 
 (provide 'init-emacs-ime)

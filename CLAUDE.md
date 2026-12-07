@@ -27,6 +27,13 @@
   的 C bug 以及 Emacs 与 Ghostty/Herdr 的 VS16 展宽分歧（详见 `emacs-config.org` 对应章节的复核清单）。
   **用户要求:后续 Emacs 大/小版本升级时,主动复核这两个源头问题是否已在上游修复,确认双项修复后移除该 workaround。**
 
+- **Emacs Rime 目录已与鼠须管彻底隔离**（2026-12-07）：`liberime` 的共享/用户数据目录均指向
+  `~/.config/emacs/rime/`（Nix `librime 1.17.0`，含 Snappy），与鼠须管 `~/Library/Rime/`
+  （`librime 1.16.0`，无 Snappy）彻底分离；白霜拼音、语法模型、补丁及 `liberime_regexp_segment.lua`
+  等静态资产由 `nix-config` 的 Home Manager `rime.nix` 模块声明式链接。**切勿把 `liberime-user-data-dir`
+  指回 `~/Library/Rime/`，也不要用 Nix 的 `rime_dict_manager` 直接写入 `~/Library/Rime/*.userdb`**
+  （会写入 Snappy 压缩块，导致鼠须管 compaction 报错）。
+
 ## 本地密钥与凭据(排查备忘)
 
 - **GPG 加密子键会单独过期**(2026-11-28 续期过一次)。症状很有迷惑性:

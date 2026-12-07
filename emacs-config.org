@@ -2497,9 +2497,15 @@ buffer 的输入法状态，这个 advice 把 ~input-method-function~ 屏掉。
 liberime 是 librime 的 Emacs 绑定，~:pre-build~ 直接 ~make~，编译环境由本模块开头摆好。因为
 straight.el 在 ~use-package-keywords~ 里把 ~:straight~ 排在 ~:if~ 之前，所以必须在外层用
 ~(if +liberime-available ...)~ 包住整个 ~use-package~：缺少 librime 且无已编译模块时只发一条
-~message~ 跳过构建，避免打断 ~init.el~。数据目录：共享目录与用户目录都指向 ~~/Library/Rime/~
-（只指向，不写内容）；2026-11-27 macOS-only 简化后不再有 Linux 的 XDG data 回落，~xdg~ 也随之
-不再 require。
+~message~ 跳过构建，避免打断 ~init.el~。数据目录：共享目录与用户目录统一指向
+=(expand-file-name "rime/" user-emacs-directory)=（即 =~/.config/emacs/rime/=），与 Squirrel
+的 =~/Library/Rime/= 彻底隔离，避免双方并发争抢 LevelDB ~userdb~ 锁、触发 ~RepairDB()~ 导致词库
+损坏，以及 Squirrel（librime 1.16.0）与 Emacs（librime 1.17.0）互相覆写 =installation.yaml=；
+此外 Nix 侧 ~librime~ 启用 Snappy 压缩而 Squirrel 内置 ~librime~ 无 Snappy，独立目录同时避免混写
+LevelDB SSTable 引发鼠须管 compaction 报错。=~/.config/emacs/rime/= 中的白霜拼音/语法模型/补丁等
+静态资产由 =nix-config= 的 Home Manager =rime.nix= 模块声明式链接；同时该路径与
+~liberime-user-data-dir~ 的上游默认值一致，避免 byte-comp/native-comp 期间按默认路径意外双写
+产物。2026-11-27 macOS-only 简化后不再有 Linux 的 XDG data 回落，~xdg~ 也随之不再 require。
 
 + 包名（GitHub emacs-rime/liberime）：~liberime~
 + Git 仓库：
@@ -2512,7 +2518,7 @@ straight.el 在 ~use-package-keywords~ 里把 ~:straight~ 排在 ~:if~ 之前，
                           :pre-build ("make"))
       :require-incrementally (t)
       :init
-      (setq liberime-shared-data-dir (expand-file-name "~/Library/Rime/")
+      (setq liberime-shared-data-dir (expand-file-name "rime/" user-emacs-directory)
             liberime-user-data-dir liberime-shared-data-dir))
   (message "init-emacs-ime: librime not found; skipping liberime, liberime-regexp, and rimel"))
 #+end_src
@@ -2543,8 +2549,9 @@ liberime-regexp 在 librime-lua 之上提供正则候选；2026-10 重构（c106
 
 rimel 是 Rime 的 input-method 前端：图形帧用 posframe 横排候选，终端帧改用 minibuffer prompt；
 inline preedit 与一组 disable predicate 让它在代码与公式环境里自动退到英文。注意
-~default-input-method~ 在这里设为 ~"rimel"~——所有权从 core 的编码小节移交到此。小节末尾的
-~register-input-method~ 把 rimel 登记成输入法，~toggle-input-method~ 从此有法可切。整段同样守在
+~default-input-method~ 在这里设为 ~"rimel"~——所有权从 core 的编码小节移交到此。~rimel~ 自身的
+autoload（=rimel-autoloads.el=）已执行 ~register-input-method~ 将 rimel 登记成输入法，
+~toggle-input-method~ 无需重复注册即可切换。整段同样守在
 ~+liberime-available~ 下，确保无 librime 时不会传递安装 ~liberime~，也不会在空闲加载时弹出
 ~*liberime load*~ 窗口。
 
@@ -2556,11 +2563,11 @@ TTY 为什么不用 posframe（2026-11-25 复核）：posframe 1.5.4 在 Emacs 3
 ~rimel--hide-candidates~ 各加一个 ~:around~ advice，按当前选中帧把变量绑定成 ~posframe~（图形）
 或 ~prompt~（终端）。~rimel-inline-preedit t~ 仍会在光标处显示原始拼音，终端里不会失去 preedit。
 
-关于 Rime userdb 的锁（2026-11-24 体检结论）：~rime_frost_simplified.userdb/LOCK~ 曾被
-Squirrel 输入法本体（PID 966）持有，而 GUI Emacs 即使单实例也报过
-~Resource temporarily unavailable~——冲突在系统输入法侧，与是否同时开 GUI/TUI 两个 Emacs
-无关，因此不为此改配置。使用约束仍是：同一时刻只让一个 Emacs 实例初始化 Rime；在终端里用
-~emacsclient -t~ 接入同一实例，而不是另起一个独立 TUI 进程。
+关于 Rime userdb 的锁（2026-11-24 体检结论与后续隔离）：共享 =~/Library/Rime/= 期间，
+~rime_frost_simplified.userdb/LOCK~ 曾被 Squirrel 输入法本体持有，导致单实例 GUI Emacs 也报过
+~Resource temporarily unavailable~；现已通过上一节将 ~liberime~ 隔离至 =~/.config/emacs/rime/=
+消除与 Squirrel 的锁冲突。Emacs 侧的使用约束仍是：同一时刻只让一个 Emacs 实例初始化 Rime；在
+终端里用 ~emacsclient -t~ 接入同一实例，而不是另起一个独立 TUI 进程。
 
 + 包名（MELPA）：~rimel~
 + Git 仓库：
@@ -2605,9 +2612,7 @@ Squirrel 输入法本体（PID 966）持有，而 GUI Emacs 即使单实例也�
         (apply fn args)))
     (dolist (target '(rimel--show-candidates rimel--hide-candidates))
       (unless (advice-member-p #'+rimel-show-candidate-for-frame target)
-        (advice-add target :around #'+rimel-show-candidate-for-frame))))
-
-  (register-input-method "rimel" "Chinese" #'rimel-activate "中" "Rimel"))
+        (advice-add target :around #'+rimel-show-candidate-for-frame)))))
 #+end_src
 
 *** The =init-emacs-ime.el= section to provide the feature
