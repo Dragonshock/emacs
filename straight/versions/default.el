@@ -45,7 +45,7 @@
  ("emacs-calfw" . "24fa167af96a6e677aea7c6b9385f669b550ee2f")
  ("emacs-fish" . "2526b1803b58cf145bc70ff6ce2adb3f6c246f89")
  ("emacs-ibuffer-project" . "9002abd9cb4c8753fe4f6c522d9407b4d52e7873")
- ("emacs-preview" . "7a946d89b0eb80ffc8bf2a4213349dcdebe7a8f9")
+ ("emacs-preview" . "999ddcb611d312576205c54b21d3b57d141adf32")
  ("emacs-reader" . "d7735772b6469f979137edcb01f3e7dba41d42b7")
  ("emacs-reformatter" . "284a5e6df7d700082f96eac83a6cab9c2677dfa3")
  ("emacs-smart-input-source" . "e6709418acf13257a394cce9769a20dfb03b8e8f")
