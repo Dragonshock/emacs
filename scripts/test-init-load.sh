@@ -19,7 +19,8 @@ cd "$repo_dir" || exit 1
 
 emacs -Q --batch --init-directory="$repo_dir" -l early-init.el -l init.el \
       --eval '(princ "REACHED-END\n")' \
-      --eval '(princ (format "THEMES=%S\n" custom-enabled-themes))' >"$out" 2>&1
+      --eval '(princ (format "THEMES=%S\n" custom-enabled-themes))' \
+      --eval '(dolist (pkg (quote (tramp seq jsonrpc peg))) (princ (format "BUILTIN-LOC:%s=%s\n" pkg (or (locate-library (symbol-name pkg)) "nil"))))' >"$out" 2>&1
 status=$?
 
 fail=0
@@ -75,6 +76,18 @@ for pkg in corfu vertico; do
             check PASS "$pkg uses MELPA's recipe (custom :files removed)" ;;
         *)
             check FAIL "$pkg uses MELPA's recipe (got: ${recipe:-none})" ;;
+    esac
+done
+
+# Built-in packages pinned via `straight-built-in-pseudo-packages' must resolve
+# to Emacs's own lisp/ tree rather than straight/build/.
+for pkg in tramp seq jsonrpc peg; do
+    loc=$(sed -nE "s/^BUILTIN-LOC:${pkg}=//p" "$out" | head -n 1)
+    case "$loc" in
+        ""|"nil"|*"/straight/"*)
+            check FAIL "$pkg resolves to built-in Emacs library (got: ${loc:-missing})" ;;
+        *)
+            check PASS "$pkg resolves to built-in Emacs library" ;;
     esac
 done
 

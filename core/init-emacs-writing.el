@@ -72,6 +72,25 @@
   :commands (etaf-md-open etaf-md-preview)
   :custom (etaf-md-theme 'auto))
 
+;; [emacs-preview] Offline Org/Markdown preview via built-in xwidget-webkit
+(use-package emacs-preview
+  :straight (:host github :repo "Dragonshock/emacs-preview" :files (:defaults "web"))
+  :commands (emacs-preview-open
+             emacs-preview-open-in-browser
+             emacs-preview-toggle-toc
+             emacs-preview-cycle-width
+             emacs-preview-cycle-font-size
+             emacs-preview-export-pdf
+             emacs-preview-close)
+  :custom
+  (emacs-preview-theme 'auto)
+  (emacs-preview-tty-fallback
+   (lambda (buf)
+     (with-current-buffer buf
+       (if (derived-mode-p 'markdown-ts-mode 'markdown-mode)
+           (etaf-md-open)
+         (message "emacs-preview: TTY frame; use M-x emacs-preview-open-in-browser"))))))
+
 ;; [md-babel] Execute Markdown fenced blocks through Org Babel
 (use-package md-babel
   :straight (:host github :repo "roife/md-babel")

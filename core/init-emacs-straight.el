@@ -23,6 +23,14 @@
       (eval-print-last-sexp)))
   (load bootstrap-file nil 'nomessage))
 
+;; Pin Emacs 31.1 built-in packages that third-party packages otherwise pull
+;; transitively from GNU ELPA (`tramp' <- tramp-rpc; `seq' <- symbol-overlay/
+;; mwim/magit/transient; `jsonrpc' <- dape; `peg' <- eglot-tempel).
+;; Must run AFTER bootstrap so upstream defaults (`emacs' `nadvice' `python'
+;; `image-mode') are preserved.
+(dolist (pkg '(tramp seq jsonrpc peg))
+  (add-to-list 'straight-built-in-pseudo-packages pkg))
+
 ;; [use-package] config
 (setq use-package-always-demand (daemonp)
       use-package-always-defer (not (daemonp))

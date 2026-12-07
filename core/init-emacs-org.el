@@ -187,18 +187,6 @@
         org-appear-delay 0.1
         org-appear-trigger 'always))
 
-(use-package org-modern
-  :straight t
-  :require-incrementally t
-  :after org
-  :hook ((org-mode . org-modern-mode)
-         (org-agenda-finalize . org-modern-agenda))
-  :config
-  (setq org-modern-star 'replace
-        org-modern-replace-stars "◉○◈◇✳"
-        ;; Leave tables with Org's plain appearance (2026-11-22).
-        org-modern-table nil))
-
 ;; [ox]
 (use-package ox
   :config

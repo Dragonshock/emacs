@@ -445,7 +445,7 @@ echo area 被裁的问题。
 *** Foundation
 
 - ~init-emacs-util~ —— 宏地板：~add-hook!~ 与 ~defadvice!~，后面每一节都在用。
-- ~init-emacs-straight~ —— 包管理器引导与 ~use-package~ 集成。
+- ~init-emacs-straight~ —— 包管理器引导、内置伪包固定与 ~use-package~ 集成。
 - ~init-emacs-core~ —— 没有专属模块的内置行为的收容所，也是全文最长的一节。
 - ~init-emacs-ime~ —— Rime 输入法栈（sis / liberime / rimel），~default-input-method~ 的所有者。
 
@@ -469,7 +469,7 @@ echo area 被裁的问题。
 
 - ~init-emacs-prog~ —— 编程通用层：编译、Eglot、语法检查（Flymake）、跳转、调试（~dape~）与项目环境（~envrc~）等。
 - ~init-emacs-langs~ —— 各语言的专属配置。
-- ~init-emacs-writing~ —— 纯文本与写作。
+- ~init-emacs-writing~ —— 纯文本、写作与离线预览（Markdown / Typst / LaTeX / ~emacs-preview~）。
 - ~init-emacs-org~ —— Org 本体与导出/预览。
 - ~init-emacs-agenda~ —— 议程、捕获、refile，建立在 ~init-emacs-org~ 定下的目录结构上。
 
@@ -683,8 +683,10 @@ This command does the inverse of `fill-region'."
 
 ** The =init-emacs-straight.el= module
 
-这一节只做两件事：把 straight.el 引导起来，再把 ~use-package~ 的全局关键字定下来。它必须排在
-~init-emacs-util~ 之后、其它模块之前——后面每一节里出现的 ~:straight~ 都依赖这里建立的包系统。
+这一节负责整个包管理底座：引导 straight.el、把 Emacs 内置但容易被第三方包从 ELPA 重复拉取的库钉
+回内置、定下 ~use-package~ 的全局关键字，再装上增量加载工具 ~once~ 与状态总览 ~straight-overview~。
+它必须排在 ~init-emacs-util~ 之后、其它模块之前——后面每一节里出现的 ~:straight~ 都依赖这里建立的
+包系统。
 
 *** The =init-emacs-straight.el= section for bootstrapping ~straight~
 
@@ -732,6 +734,60 @@ straight.el 自称「purely functional 的包管理器」：每个包的来源�
   (load bootstrap-file nil 'nomessage))
 #+end_src
 
+*** The =init-emacs-straight.el= section for ~straight-built-in-pseudo-packages~
+
+~straight--convert-recipe~ 解析裸符号依赖时，会先查 ~straight-recipe-repositories~（含
+~gnu-elpa-mirror~ 等），查不到才回退到 ~straight--package-built-in-p~。因此只要有第三方包在
+~Package-Requires~ 里写了 Emacs 已内置、且同时在 GNU ELPA 上有镜像的包，straight 就会把它重新克隆
+并构建一份覆盖内置版。
+
+把这些包名加入 ~straight-built-in-pseudo-packages~ 是最干净的拦截方式：~straight--convert-recipe~
+在最开头先查这张列表，命中后直接返回 ~(:type built-in :package "<name>")~，既不查 ~gnu-elpa-mirror~
+也不触发 recipe inheritance，与模块加载顺序解耦，且绝不会产生 ~"Two different recipes given for ..."~
+警告；同时 ~straight-recipe-source~ 也会对其返回 ~nil~。注意两点：
+- 必须写在 ~bootstrap.el~ 加载之后并用 ~add-to-list~，保留上游 ~defcustom~ 默认值
+  ~'(emacs nadvice python image-mode)~，同时早于任何第三方包声明（~once~ 及后续所有模块）。
+- 已列入此表的包（如 ~tramp~）不要在对应的 ~use-package~ 块上再叠加 ~:straight (:type built-in)~——
+  列表形式 recipe 会绕过本快速路径并从 ~gnu-elpa-mirror~ 继承 ~:host/:repo/:files~，导致每次启动都在
+  ~straight--recipe-cache~ 里来回改写。
+
+2026-12-07 针对本机 Emacs 31.1 完成四包 AST/API 差异与 ERT 兼容性审计后，统一改用内置版本：
+- ~tramp~：内置 ~2.8.2.31.1~（原 straight ELPA 快照 ~2.8.2.5~），原由 ~tramp-rpc~（要求
+  ~>= 2.8.1.4~）传递拉入；对 ~tramp-rpc~、~agent-shell-tramp~、~sudo-edit~、~dape~、~ghostel~、
+  ~envrc~、~consult-dir~、~dumb-jump~ 等全部依赖的 161+ 符号与 ERT 套件零回归通过（ELPA ~2.8.2.5~
+  仅多出若干 ~tramp-sh~/~tramp-fuse~ 维护修复如 coreutils 9.12 ~QUOTING_STYLE=literal~，本配置默认
+  ~tramp-default-method "rpc"~ 不受影响）。
+- ~seq~：内置 ~2.24~（启动预加载，原 straight ELPA ~2.24.0.20240201.135317~），原由
+  ~symbol-overlay~（~>= 2.2~）、~mwim~/~magit-section~/~transient~/~magit~（~>= 2.24~）传递拉入；
+  内置版已合并 ~seq-25.el~ 且移除了过时宏 ~pcase--flip~，所有公开函数与 4 个宏的展开完全等价。
+- ~jsonrpc~：内置 ~1.0.29~（原 straight ELPA ~1.0.30~），原由 ~dape~（要求 ~>= 1.0.25~）传递拉入，
+  同时与内置 ~eglot~（要求 ~1.0.29~）及 ~consult-eglot~ 精确对齐；~1.0.30~ 新增内部符号与
+  ~jsonrpc-shutdown~ 第三参数未被任何依赖使用。
+- ~peg~：内置 ~1.0.1~（Emacs 31.1 源码含 ~oclosure~ ~peg-function~ 与 ~peg-syntax-classes~ 修复，
+  原 straight ELPA ~1.0.2~），原由 ~eglot-tempel~（要求 ~>= 1.0.1~）传递拉入；全部公开宏与内置规则
+  100% 兼容（切换后需重建 ~eglot-tempel~ 并清理旧 ~.eln~ 以匹配 ~oclosure~ 宏展开）。
+
+回滚方式（若日后有新包要求高于 Emacs 内置的 ELPA 版本，或需某条 ELPA ~tramp-sh~ 修复）：
+1. 从下面列表中删去对应符号，~C-c C-v C-t~ 重新 tangle 并重启 Emacs（straight 会自动从 GNU ELPA 拉取构建）。
+2. 对展开了其宏的直接依赖（如 ~tramp-rpc~、~eglot-tempel~）执行 ~M-x straight-rebuild-package~，并清理
+   =eln-cache/= 中对应的旧 ~.eln~ 缓存。
+3. 执行 ~M-x straight-freeze-versions~ 把新拉回的包写回 =straight/versions/default.el=。
+
+（另注：~straight--register-recipe~ 即使面对 ~:type built-in~ 也会把包名记进 ~straight--profile-cache~，
+因此日后再把其它包切回内置时，~straight-prune-build~ 不会自动删掉旧的 =straight/build/<pkg>=，需手动
+清理 =straight/{build,repos}/<pkg>=、=eln-cache/= 中的 straight 编译产物，以及 =straight/build-cache.el=
+与 =straight/versions/default.el= 中的旧条目。）
+
+#+begin_src emacs-lisp :tangle core/init-emacs-straight.el :mkdirp yes
+;; Pin Emacs 31.1 built-in packages that third-party packages otherwise pull
+;; transitively from GNU ELPA (`tramp' <- tramp-rpc; `seq' <- symbol-overlay/
+;; mwim/magit/transient; `jsonrpc' <- dape; `peg' <- eglot-tempel).
+;; Must run AFTER bootstrap so upstream defaults (`emacs' `nadvice' `python'
+;; `image-mode') are preserved.
+(dolist (pkg '(tramp seq jsonrpc peg))
+  (add-to-list 'straight-built-in-pseudo-packages pkg))
+#+end_src
+
 *** The =init-emacs-straight.el= section for the ~use-package~ keywords
 
 ~use-package~ 自 Emacs 29 起随 Emacs 一起发布，把「声明一个包的配置」写成 ~:init~ / ~:config~ /
@@ -739,10 +795,12 @@ straight.el 自称「purely functional 的包管理器」：每个包的来源�
 
 ~straight-use-package-by-default~ 在这里是 ~nil~，于是每个外部 ~use-package~ 都要自己写 ~:straight~。
 多打的这些字换来的是「这个包从哪来」在读的时候不用猜：MELPA 的写 ~:straight t~，GitHub 直取的写
-~:host github :repo ...~，内置包一般可省略 ~:straight~，但被外部 straight 包依赖（如 ~eglot~、
-~project~）或需向 straight 显式登记的写 ~:straight (:type built-in)~，避免 straight 重复克隆 ELPA 镜像。同理，~use-package-always-defer~ 与
-~use-package-always-demand~ 按 ~daemonp~ 二选一——daemon 下全部立即加载（反正只启动一次），普通会
-话下全部延迟，启动更快。
+~:host github :repo ...~，内置包一般可省略 ~:straight~；被外部 straight 包依赖的内置包有两种登记
+方式——无独立 ~use-package~ 或希望与加载顺序彻底解耦的（~tramp~、~seq~、~jsonrpc~、~peg~）统一放进
+上一节的 ~straight-built-in-pseudo-packages~，其余有独立 ~use-package~ 块且早于依赖出现的（如
+~project~、~eglot~、~flymake~）写 ~:straight (:type built-in)~，避免 straight 重复克隆 ELPA 镜像。
+同理，~use-package-always-defer~ 与 ~use-package-always-demand~ 按 ~daemonp~ 二选一——daemon 下全部
+立即加载（反正只启动一次），普通会话下全部延迟，启动更快。
 
 + 包名（Emacs 内置）：~use-package~
 + Git 仓库：
@@ -1415,7 +1473,15 @@ MessagePack-RPC 通信，把「多次 shell 往返」压成一次批量请求，
 ~tramp-rpc-deploy-git-build-policy 'release~ 决定远端没有预编译二进制时自动部署、且优先取 release
 构建。
 
-+ 包名（Emacs 内置）：~tramp~
+~tramp~ 使用 Emacs 31.1 内置版（~2.8.2.31.1~，满足 ~tramp-rpc~ 的 ~>= 2.8.1.4~ 依赖），已在
+=init-emacs-straight.el= 中通过 ~straight-built-in-pseudo-packages~ 提前钉死为内置包，防止
+~tramp-rpc~ 传递拉取 GNU ELPA 快照；因此这里的 ~(use-package tramp ...)~ 刻意不加
+~:straight (:type built-in)~，避免列表形式 recipe 绕过快速路径并触发 ~gnu-elpa-mirror~ 继承而改写
+~straight--recipe-cache~。若日后需要回退到 ELPA 版 Tramp，只需从 ~straight-built-in-pseudo-packages~
+移除 ~'tramp~、重新 tangle、重建 ~tramp-rpc~ 并 ~straight-freeze-versions~ 即可（详见
+=init-emacs-straight.el= 对应小节）。
+
++ 包名（Emacs 内置，经 ~straight-built-in-pseudo-packages~ 固定）：~tramp~
 + 包名（GitHub ArthurHeymans/emacs-tramp-rpc）：~tramp-rpc~
 + Git 仓库：
   - GitHub：<https://github.com/emacs-mirror/emacs>（~tramp~，源码随 Emacs 自带）
@@ -1423,6 +1489,9 @@ MessagePack-RPC 通信，把「多次 shell 往返」压成一次批量请求，
 
 #+begin_src emacs-lisp :tangle core/init-emacs-core.el :mkdirp yes
 ;; [tramp] Edit file remotely
+;; Built-in (2.8.2.31.1); pinned via `straight-built-in-pseudo-packages' in
+;; `init-emacs-straight' (do not add `:straight (:type built-in)' here, which
+;; would bypass the pseudo-package fast path and inherit from gnu-elpa-mirror).
 (use-package tramp
   :config
   (setq tramp-default-method "rpc"
@@ -6916,7 +6985,7 @@ defcustom ~:set~ 函数，导致 ~major-mode-remap-alist~ 为空；换用 ~setop
 buffer 里怎么显示、怎么折叠、怎么编译」，Org 文件自己的设置在 ~init-emacs-org~。两者共用软换行等写作习惯，
 但各写一遍比抽公共层更省事。
 
-一共 8 个块：6 个包节、一处不是包的 ~add-hook!~（软换行），最后一块是 ~provide~。
+一共 9 个块：7 个包节、一处不是包的 ~add-hook!~（软换行），最后一块是 ~provide~。
 
 *** The =init-emacs-writing.el= section for ~visual-line-mode~
 
@@ -7068,6 +7137,46 @@ mermaid 围栏与 ~$$~ 公式会保持为源码而不出图；这一条本机没
   :custom (etaf-md-theme 'auto))
 #+end_src
 
+*** The =init-emacs-writing.el= section for ~emacs-preview~
+
+自研的纯 Emacs 内置 Org-mode / Markdown 离线实时预览器（见 ~Dragonshock/emacs-preview~）。零第三方
+Elisp 依赖，仅用 Emacs 29.1+ 内置原语（~make-network-process~ 单端口回环 HTTP/1.1 + RFC 6455
+WebSocket、~ox-html~ 派生后端、内嵌 ~xwidget-webkit~ 与离线静态 ~web/~ 前端壳）实现类 Antigravity
+GUI 排印、双主题联动、Mermaid / KaTeX / 代码高亮、本地图片白名单、大纲目录、双向滚动同步与点击
+~file://#L~ 回跳源码。
+
+仓库采用根目录平铺布局，~:files (:defaults "web")~ 将 ~web/~ 离线资产一并收入 straight 构建目录
+（包内 ~emacs-preview-assets~ 亦具备穿透符号链接回溯仓内 ~web/~ 的兜底逻辑）。~emacs-preview-theme~
+设为 ~'auto~，自动跟随 ~modus-operandi~ / ~modus-vivendi~ 切换；~emacs-preview-enable-typst~ 维持
+默认 ~nil~（零外部非 Emacs 二进制调用；若要在 Org 预览中启用本机 ~typst~ 渲染 ~#(...#)~ 公式可自行
+改为 ~t~）；~emacs-preview-tty-fallback~ 在终端帧下对 Markdown 缓冲委托 ~etaf-md-open~，Org 缓冲
+则提示使用 ~M-x emacs-preview-open-in-browser~。
+
++ 包名（GitHub Dragonshock）：~emacs-preview~
++ Git 仓库：
+  - GitHub：<https://github.com/Dragonshock/emacs-preview>
+
+#+begin_src emacs-lisp :tangle core/init-emacs-writing.el :mkdirp yes
+;; [emacs-preview] Offline Org/Markdown preview via built-in xwidget-webkit
+(use-package emacs-preview
+  :straight (:host github :repo "Dragonshock/emacs-preview" :files (:defaults "web"))
+  :commands (emacs-preview-open
+             emacs-preview-open-in-browser
+             emacs-preview-toggle-toc
+             emacs-preview-cycle-width
+             emacs-preview-cycle-font-size
+             emacs-preview-export-pdf
+             emacs-preview-close)
+  :custom
+  (emacs-preview-theme 'auto)
+  (emacs-preview-tty-fallback
+   (lambda (buf)
+     (with-current-buffer buf
+       (if (derived-mode-p 'markdown-ts-mode 'markdown-mode)
+           (etaf-md-open)
+         (message "emacs-preview: TTY frame; use M-x emacs-preview-open-in-browser"))))))
+#+end_src
+
 *** The =init-emacs-writing.el= section for ~md-babel~
 
 README：在 ~markdown-ts-mode~ 的围栏代码块里执行代码，做法是把块交给已经配好的 Org Babel——
@@ -7183,8 +7292,8 @@ README：编辑 Mermaid 图的 major mode（流程图、时序图的语法高亮
 refile、capture、agenda）在 ~init-emacs-agenda~。所以这里几乎全是变量，逻辑只有几段 hook 与三个小函数。
 ~org-directory~ 定在 ==/org/= 是一个对外前提：=init-emacs-agenda~ 的文件名全部由它推出。
 
-下面 10 个块，一块一个包：~org-persist~、~org~（最大的一块）、~org-element~、~ob-mermaid~、
-~org-appear~、~org-modern~、~ox~、~htmlize~、~org-typst-preview~，最后是 ~provide~。
+下面 9 个块，一块一个包：~org-persist~、~org~（最大的一块）、~org-element~、~ob-mermaid~、
+~org-appear~、~ox~、~htmlize~、~org-typst-preview~，最后是 ~provide~。
 ~org~ 这一块自己带 ~:require-incrementally~ 的子文件清单，其余包都靠 ~:after org~ 排队。
 清单对应的是当初的加载切分，不是 org 10.0-pre 的全部库：更新的库（~org-cdlatex~ 到
 ~org-timestamp~ 这一段）由 ~org.el~ 自己急切 ~require~,不必也不该补进这份延迟清单。
@@ -7413,7 +7522,7 @@ Org 的语法解析器：把 buffer 解析成语法对象（~org-syntax.html~ �
 
 它是 Org 自带文件（不单独安装），块里用 ~:require-incrementally (org t)~
 （与 ~org~ 同一批子文件按需加载）。代码上面那句注释说明了唯一的硬性顺序——它必须有 Org 先加载好，
-因为它依赖 Org 已定义的结构；这也是本模块里唯一一处非写不可的加载顺序，其余包（~ox~、~org-modern~、
+因为它依赖 Org 已定义的结构；这也是本模块里唯一一处非写不可的加载顺序，其余包（~ox~、~org-appear~、
 ~ob-mermaid~）谁先谁后都无所谓。
 
 + 包名（GNU ELPA）：~org-element~
@@ -7488,40 +7597,6 @@ README.org：让 Org 里被隐藏的部分（强调标记、链接等）在光�
         org-appear-inside-latex t
         org-appear-delay 0.1
         org-appear-trigger 'always))
-#+end_src
-
-*** The =init-emacs-org.el= section for ~org-modern~
-
-README.org：用 font-lock 与 text properties 给 Org buffer 上「现代样式」，标题、关键字、表格、源码块
-都能单独开关（每个语法元素在 ~org-modern~ 自定义组里各有一项）。
-
-两个 hook 让它同时管 Org 与 Agenda：~org-mode~ 开 ~org-modern-mode~，~org-agenda-finalize~ 调
-~org-modern-agenda~，于是 agenda 的星号与标签样式与正文一致。样式上改两处：
-~org-modern-star 'replace~（默认 ~fold~，即用折叠指示符替代星号）+ ~org-modern-replace-stars
-"◉○◈◇✳"~，于是层级靠字符区分，而不是靠「有没有折叠」这个状态；另一处是 ~org-modern-table nil~
-（2026-11-22）——关掉它对表格的美化（竖线/横线的像素替换与 padding），表格回到 Org 原生形态。
-注意时机：表格的 font-lock 规则在 buffer 启用 ~org-modern-mode~ 时才按变量值构建（源头
-~org-modern.el~ 的 ~(when org-modern-table ...)~），所以改完变量要重启 Emacs、或在旧 buffer 里
-把 mode 关开一次，已画上去的 text properties 才会被清掉。另注：由于前面 ~org~ 一节启用了
-~org-startup-indented t~（即 ~org-indent-mode~），~org-modern~ 按上游 README 说明会自动禁用基于
-fringe 的 block 样式美化；这是已知交互，本配置接受这一行为，不额外引入 ~org-modern-indent~。
-
-+ 包名（MELPA）：~org-modern~
-+ Git 仓库：
-  - GitHub：<https://github.com/minad/org-modern>
-
-#+begin_src emacs-lisp :tangle core/init-emacs-org.el :mkdirp yes
-(use-package org-modern
-  :straight t
-  :require-incrementally t
-  :after org
-  :hook ((org-mode . org-modern-mode)
-         (org-agenda-finalize . org-modern-agenda))
-  :config
-  (setq org-modern-star 'replace
-        org-modern-replace-stars "◉○◈◇✳"
-        ;; Leave tables with Org's plain appearance (2026-11-22).
-        org-modern-table nil))
 #+end_src
 
 *** The =init-emacs-org.el= section for ~ox~

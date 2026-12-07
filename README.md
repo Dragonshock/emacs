@@ -42,6 +42,7 @@ program skip themselves instead of failing. Install what you actually use.
 - Native / IME: `librime` + `pkg-config` + `~/Library/Rime/` schema data (`liberime`/`rimel`; supports Homebrew and Nix, skipped safely if missing)
 - Document reader: `mupdf >= 1.26.0` + `pkg-config` (`emureader`; supports Homebrew and Nix, skipped safely if missing)
 - Markdown / ETAF: `etaf-md` renders Mermaid and MathJax through its QuickJS native module — install after startup with `M-x etaf-install-native` (verify with `M-x etaf-install-doctor`)
+- Preview: Emacs built with `--with-xwidgets` enables inline `xwidget-webkit` Org/Markdown preview (`emacs-preview`; falls back to external browser or `etaf-md` in TTY)
 - Mail: `mu`, `msmtp`, `mbsync` (`mu4e`)
 - Passwords: `gpg` + `pinentry` (`~/.authinfo.gpg`)
 - Writing: `typst`, a TeX distribution (`pdflatex`) + `dvisvgm` (Org LaTeX previews), `mermaid-cli` (`mmdc`)

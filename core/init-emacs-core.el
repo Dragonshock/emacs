@@ -367,6 +367,9 @@
  ("M-v" . +scroll-window-down))
 
 ;; [tramp] Edit file remotely
+;; Built-in (2.8.2.31.1); pinned via `straight-built-in-pseudo-packages' in
+;; `init-emacs-straight' (do not add `:straight (:type built-in)' here, which
+;; would bypass the pseudo-package fast path and inherit from gnu-elpa-mirror).
 (use-package tramp
   :config
   (setq tramp-default-method "rpc"
