@@ -30,7 +30,9 @@
   （`librime 1.16.0`，无 Snappy）彻底分离；白霜拼音、语法模型、补丁及 `liberime_regexp_segment.lua`
   等静态资产由 `nix-config` 的 Home Manager `rime.nix` 模块声明式链接。**切勿把 `liberime-user-data-dir`
   指回 `~/Library/Rime/`，也不要用 Nix 的 `rime_dict_manager` 直接写入 `~/Library/Rime/*.userdb`**
-  （会写入 Snappy 压缩块，导致鼠须管 compaction 报错）。
+  （会写入 Snappy 压缩块，导致鼠须管 compaction 报错）。双端词频互通统一经共享纯文本目录
+  `~/.local/share/rime-sync`（写入各自 `installation.yaml` 的 `sync_dir`），Emacs 侧使用
+  `M-x +rime-sync`（内置等待维护线程退出并触发 `Squirrel --sync`）。
 
 ## 本地密钥与凭据(排查备忘)
 

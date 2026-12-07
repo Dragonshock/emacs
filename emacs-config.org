@@ -2513,7 +2513,11 @@ straight.el 在 ~use-package-keywords~ 里把 ~:straight~ 排在 ~:if~ 之前，
 LevelDB SSTable 引发鼠须管 compaction 报错。=~/.config/emacs/rime/= 中的白霜拼音/语法模型/补丁等
 静态资产由 =nix-config= 的 Home Manager =rime.nix= 模块声明式链接；同时该路径与
 ~liberime-user-data-dir~ 的上游默认值一致，避免 byte-comp/native-comp 期间按默认路径意外双写
-产物。2026-11-27 macOS-only 简化后不再有 Linux 的 XDG data 回落，~xdg~ 也随之不再 require。
+产物。两端词频记忆通过共享纯文本目录 =~/.local/share/rime-sync=（写入各端 =installation.yaml=
+的 =sync_dir=）经 =.userdb.txt= 双向互通。由于上游 ~liberime-sync~ 调用 ~sync_user_data()~
+后未 ~join_maintenance_thread()~，这里补充同步等待封装命令 ~+rime-sync~：先等待 librime 离开
+维护态并恢复 session 与当前方案，再在 macOS 上触发 ~Squirrel --sync~ 让鼠须管即时合入。
+2026-11-27 macOS-only 简化后不再有 Linux 的 XDG data 回落，~xdg~ 也随之不再 require。
 
 + 包名（GitHub emacs-rime/liberime）：~liberime~
 + Git 仓库：
@@ -2527,7 +2531,44 @@ LevelDB SSTable 引发鼠须管 compaction 报错。=~/.config/emacs/rime/= 中�
       :require-incrementally (t)
       :init
       (setq liberime-shared-data-dir (expand-file-name "rime/" user-emacs-directory)
-            liberime-user-data-dir liberime-shared-data-dir))
+            liberime-user-data-dir liberime-shared-data-dir)
+      ;; Prevent async native-comp subprocesses (e.g. compiling rimel.el,
+      ;; which requires liberime at top level) from starting librime and
+      ;; racing on ~/.config/emacs/rime/*.userdb/LOCK.
+      (when (boundp 'native-comp-async-env-modifier-form)
+        (setq native-comp-async-env-modifier-form
+              (if native-comp-async-env-modifier-form
+                  `(progn ,native-comp-async-env-modifier-form
+                          (setq liberime-load-on-require nil))
+                '(setq liberime-load-on-require nil))))
+      (defun +rime-sync (&optional no-squirrel)
+        "Sync Emacs Rime userdb safely and trigger Squirrel sync on macOS.
+`liberime-sync' starts librime's maintenance thread asynchronously without
+joining it, so poll until the session reconnects before returning.  When
+NO-SQUIRREL is nil on macOS, also run `Squirrel --sync' afterwards so
+Squirrel merges the newly exported .userdb.txt."
+        (interactive "P")
+        (require 'liberime)
+        (let ((prev-schema (or (alist-get 'schema_id (ignore-errors (liberime-get-status)))
+                               liberime-current-schema)))
+          (liberime-sync)
+          (let ((deadline (+ (float-time) 5.0))
+                (ready nil))
+            (while (and (not ready) (< (float-time) deadline))
+              (sleep-for 0.05)
+              (setq ready (ignore-errors (and (liberime-get-status) t))))
+            (unless ready
+              (user-error "Rime sync timed out waiting for librime session")))
+          (when (and (stringp prev-schema) (not (string-empty-p prev-schema)))
+            (ignore-errors (liberime-select-schema prev-schema)))
+          (let ((squirrel "/Library/Input Methods/Squirrel.app/Contents/MacOS/Squirrel"))
+            (if (and (not no-squirrel)
+                     (eq system-type 'darwin)
+                     (file-executable-p squirrel))
+                (progn
+                  (start-process "squirrel-sync" nil squirrel "--sync")
+                  (message "Rime sync done (Emacs synced; triggered Squirrel --sync)"))
+              (message "Rime sync done (Emacs synced)"))))))
   (message "init-emacs-ime: librime not found; skipping liberime, liberime-regexp, and rimel"))
 #+end_src
 
@@ -2577,6 +2618,13 @@ TTY 为什么不用 posframe（2026-11-25 复核）：posframe 1.5.4 在 Emacs 3
 消除与 Squirrel 的锁冲突。Emacs 侧的使用约束仍是：同一时刻只让一个 Emacs 实例初始化 Rime；在
 终端里用 ~emacsclient -t~ 接入同一实例，而不是另起一个独立 TUI 进程。
 
+组合态快捷键对齐（2026-12-08）：~rimel-keymap~ 默认只把 ~C-k~ 映射到 ~S-<delete>~，直接按
+~Shift+Delete~ / ~Control+Delete~、~Shift+Tab~（macOS GUI/TTY 下常产生 ~<backtab>~）、
+~M-<left>~ / ~M-<right>~ 或 ~S-<return>~ 会落入未处理分支而清空组合。这里在 ~:config~ 幂等补齐
+这组映射（其中 ~M-<left>~ / ~M-<right>~ 转为 ~A-<left>~ / ~A-<right>~ 以发出 Rime 的
+~Alt+Left~ / ~Alt+Right~），配合 =default.custom.yaml= 补回 ~has_menu~ 下的 ~Control+k~，
+让删词与音节导航在 Squirrel 与 Emacs 两端保持一致。
+
 + 包名（MELPA）：~rimel~
 + Git 仓库：
   - GitHub：<https://github.com/emacs-rime/rimel>
@@ -2620,7 +2668,19 @@ TTY 为什么不用 posframe（2026-11-25 复核）：posframe 1.5.4 在 Emacs 3
         (apply fn args)))
     (dolist (target '(rimel--show-candidates rimel--hide-candidates))
       (unless (advice-member-p #'+rimel-show-candidate-for-frame target)
-        (advice-add target :around #'+rimel-show-candidate-for-frame)))))
+        (advice-add target :around #'+rimel-show-candidate-for-frame)))
+    ;; Align composing keybindings with Squirrel / default.custom.yaml:
+    ;; deletion (S-<delete>, C-<delete> alongside built-in C-k), syllable
+    ;; navigation (S-<tab>/<backtab>, M-<left>/<right> -> Alt), and S-<return>.
+    (dolist (binding '(("S-<delete>" . "S-<delete>")
+                       ("C-<delete>" . "C-<delete>")
+                       ("S-<tab>"    . "S-<tab>")
+                       ("<backtab>"  . "S-<tab>")
+                       ("M-<left>"   . "A-<left>")
+                       ("M-<right>"  . "A-<right>")
+                       ("S-<return>" . "S-<return>")))
+      (unless (assoc (car binding) rimel-keymap)
+        (setq rimel-keymap (append rimel-keymap (list binding)))))))
 #+end_src
 
 *** The =init-emacs-ime.el= section to provide the feature

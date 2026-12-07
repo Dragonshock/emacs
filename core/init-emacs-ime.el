@@ -222,7 +222,44 @@ so `set-cursor-color' calls during input-source switches cannot overwrite it."
       :require-incrementally (t)
       :init
       (setq liberime-shared-data-dir (expand-file-name "rime/" user-emacs-directory)
-            liberime-user-data-dir liberime-shared-data-dir))
+            liberime-user-data-dir liberime-shared-data-dir)
+      ;; Prevent async native-comp subprocesses (e.g. compiling rimel.el,
+      ;; which requires liberime at top level) from starting librime and
+      ;; racing on ~/.config/emacs/rime/*.userdb/LOCK.
+      (when (boundp 'native-comp-async-env-modifier-form)
+        (setq native-comp-async-env-modifier-form
+              (if native-comp-async-env-modifier-form
+                  `(progn ,native-comp-async-env-modifier-form
+                          (setq liberime-load-on-require nil))
+                '(setq liberime-load-on-require nil))))
+      (defun +rime-sync (&optional no-squirrel)
+        "Sync Emacs Rime userdb safely and trigger Squirrel sync on macOS.
+`liberime-sync' starts librime's maintenance thread asynchronously without
+joining it, so poll until the session reconnects before returning.  When
+NO-SQUIRREL is nil on macOS, also run `Squirrel --sync' afterwards so
+Squirrel merges the newly exported .userdb.txt."
+        (interactive "P")
+        (require 'liberime)
+        (let ((prev-schema (or (alist-get 'schema_id (ignore-errors (liberime-get-status)))
+                               liberime-current-schema)))
+          (liberime-sync)
+          (let ((deadline (+ (float-time) 5.0))
+                (ready nil))
+            (while (and (not ready) (< (float-time) deadline))
+              (sleep-for 0.05)
+              (setq ready (ignore-errors (and (liberime-get-status) t))))
+            (unless ready
+              (user-error "Rime sync timed out waiting for librime session")))
+          (when (and (stringp prev-schema) (not (string-empty-p prev-schema)))
+            (ignore-errors (liberime-select-schema prev-schema)))
+          (let ((squirrel "/Library/Input Methods/Squirrel.app/Contents/MacOS/Squirrel"))
+            (if (and (not no-squirrel)
+                     (eq system-type 'darwin)
+                     (file-executable-p squirrel))
+                (progn
+                  (start-process "squirrel-sync" nil squirrel "--sync")
+                  (message "Rime sync done (Emacs synced; triggered Squirrel --sync)"))
+              (message "Rime sync done (Emacs synced)"))))))
   (message "init-emacs-ime: librime not found; skipping liberime, liberime-regexp, and rimel"))
 
 (when +liberime-available
@@ -272,6 +309,18 @@ so `set-cursor-color' calls during input-source switches cannot overwrite it."
         (apply fn args)))
     (dolist (target '(rimel--show-candidates rimel--hide-candidates))
       (unless (advice-member-p #'+rimel-show-candidate-for-frame target)
-        (advice-add target :around #'+rimel-show-candidate-for-frame)))))
+        (advice-add target :around #'+rimel-show-candidate-for-frame)))
+    ;; Align composing keybindings with Squirrel / default.custom.yaml:
+    ;; deletion (S-<delete>, C-<delete> alongside built-in C-k), syllable
+    ;; navigation (S-<tab>/<backtab>, M-<left>/<right> -> Alt), and S-<return>.
+    (dolist (binding '(("S-<delete>" . "S-<delete>")
+                       ("C-<delete>" . "C-<delete>")
+                       ("S-<tab>"    . "S-<tab>")
+                       ("<backtab>"  . "S-<tab>")
+                       ("M-<left>"   . "A-<left>")
+                       ("M-<right>"  . "A-<right>")
+                       ("S-<return>" . "S-<return>")))
+      (unless (assoc (car binding) rimel-keymap)
+        (setq rimel-keymap (append rimel-keymap (list binding)))))))
 
 (provide 'init-emacs-ime)

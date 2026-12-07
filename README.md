@@ -39,7 +39,7 @@ program skip themselves instead of failing. Install what you actually use.
 
 ### Optional, by feature
 
-- Native / IME: `librime` + `pkg-config` + `~/.config/emacs/rime/` schema data (`liberime`/`rimel`; isolated from macOS Squirrel's `~/Library/Rime/` to avoid LevelDB lock conflicts and Snappy compression incompatibility; static schema assets can be declaratively linked via `nix-config`'s Home Manager `rime.nix` module or placed manually; supports Homebrew and Nix, skipped safely if missing)
+- Native / IME: `librime` + `pkg-config` + `~/.config/emacs/rime/` schema data (`liberime`/`rimel`; isolated from macOS Squirrel's `~/Library/Rime/` to avoid LevelDB lock conflicts and Snappy compression incompatibility; static schema assets can be declaratively linked via `nix-config`'s Home Manager `rime.nix` module or placed manually, with optional plain-text userdb sync via `~/.local/share/rime-sync` and `M-x +rime-sync`; supports Homebrew and Nix, skipped safely if missing)
 - Document reader: `mupdf >= 1.26.0` + `pkg-config` (`emureader`; supports Homebrew and Nix, skipped safely if missing)
 - Preview: Emacs built with `--with-xwidgets` enables inline `xwidget-webkit` Org/Markdown/Mermaid (`.mmd`) preview (`emacs-preview`; falls back to external browser in TTY via `M-x emacs-preview-open-in-browser`)
 - Mail: `mu`, `msmtp`, `mbsync` (`mu4e`)
