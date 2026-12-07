@@ -7,6 +7,13 @@
   :straight (:type built-in)
   :mode (("\\.md\\'" . markdown-ts-mode)
          ("\\.markdown\\'" . markdown-ts-mode))
+  :init
+  ;; Third-party `markdown-mode' is pulled in as a transitive dependency and its
+  ;; autoloads prepend `markdown-mode' ahead of our `:mode' entries in
+  ;; `auto-mode-alist'.  Remap file-activated `markdown-mode' back to built-in
+  ;; `markdown-ts-mode' regardless of load order.
+  (when (treesit-available-p)
+    (add-to-list 'major-mode-remap-alist '(markdown-mode . markdown-ts-mode)))
   :config
   (setq-default markdown-ts-hide-markup t
                 markdown-ts-inline-images t)
@@ -31,47 +38,6 @@
                             ((t (:inherit ,(intern (format "org-level-%d" i))
                                           :weight unspecified)))))))
 
-;; [etaf-md] Markdown reading view on ETAF/Ebox
-;; Upstream's read-only projection (emacs-taf/etaf) keeps every framework
-;; package as packages/<pkg>/<pkg>.el plus packages/<pkg>/lisp/*.el, with no
-;; lisp/ at the repository root, so the default :files matches nothing. These
-;; two globs pull the entry file and its implementation files into the build
-;; root; upstream's entry files look for a lisp/ sub-directory beside them and
-;; fall back to the flattened layout when it is absent.
-;; All seven recipes share one :repo, so straight derives the same :local-repo
-;; "etaf" and clones the projection once. etaf-doc and etaf-media are hard
-;; requirements of etaf-md and must be registered and built before it.
-;; etaf-install provides the native-module installer (etaf-install-native /
-;; etaf-install-doctor); the module itself never goes through straight.  The
-;; two native/manifest.json files are copied into the build tree (the sub-list
-;; keeps the "native" directory) so the installer can discover them.
-(dolist (recipe '((ecss :type git :host github :repo "emacs-taf/etaf"
-                       :files ("packages/ecss/*.el" "packages/ecss/lisp/*.el"))
-                  (ebox :type git :host github :repo "emacs-taf/etaf"
-                        :files ("packages/ebox/*.el" "packages/ebox/lisp/*.el"))
-                  (etaf-ui :type git :host github :repo "emacs-taf/etaf"
-                           :files ("packages/etaf-ui/*.el" "packages/etaf-ui/lisp/*.el"))
-                  (etaf :type git :host github :repo "emacs-taf/etaf"
-                        :files ("packages/etaf/*.el" "packages/etaf/lisp/*.el"))
-                  (etaf-doc :type git :host github :repo "emacs-taf/etaf"
-                            :files ("packages/etaf-doc/*.el" "packages/etaf-doc/lisp/*.el"
-                                    ("native" "packages/etaf-doc/native/manifest.json")))
-                  (etaf-media :type git :host github :repo "emacs-taf/etaf"
-                              :files ("packages/etaf-media/*.el" "packages/etaf-media/lisp/*.el"
-                                      ("native" "packages/etaf-media/native/manifest.json")))
-                  (etaf-install :type git :host github :repo "emacs-taf/etaf"
-                                :files ("packages/etaf-install/*.el" "packages/etaf-install/lisp/*.el"))))
-  (straight-register-package recipe))
-(dolist (package '(ecss ebox etaf-ui etaf etaf-doc etaf-media etaf-install))
-  (straight-use-package package))
-
-(use-package etaf-md
-  ;; Upstream 0.3.19 dropped scripts/mermaid-render.mjs; Mermaid and MathJax
-  ;; now go through etaf-doc's QuickJS native module, so :defaults suffices.
-  :straight (:host github :repo "emacs-taf/etaf-md" :files (:defaults))
-  :commands (etaf-md-open etaf-md-preview)
-  :custom (etaf-md-theme 'auto))
-
 ;; [emacs-preview] Offline Org/Markdown preview via built-in xwidget-webkit
 (use-package emacs-preview
   :straight (:host github :repo "Dragonshock/emacs-preview" :files (:defaults "web"))
@@ -83,13 +49,7 @@
              emacs-preview-export-pdf
              emacs-preview-close)
   :custom
-  (emacs-preview-theme 'auto)
-  (emacs-preview-tty-fallback
-   (lambda (buf)
-     (with-current-buffer buf
-       (if (derived-mode-p 'markdown-ts-mode 'markdown-mode)
-           (etaf-md-open)
-         (message "emacs-preview: TTY frame; use M-x emacs-preview-open-in-browser"))))))
+  (emacs-preview-theme 'auto))
 
 ;; [md-babel] Execute Markdown fenced blocks through Org Babel
 (use-package md-babel

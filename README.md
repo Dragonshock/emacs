@@ -41,8 +41,7 @@ program skip themselves instead of failing. Install what you actually use.
 
 - Native / IME: `librime` + `pkg-config` + `~/.config/emacs/rime/` schema data (`liberime`/`rimel`; isolated from macOS Squirrel's `~/Library/Rime/` to avoid LevelDB lock conflicts and Snappy compression incompatibility; static schema assets can be declaratively linked via `nix-config`'s Home Manager `rime.nix` module or placed manually; supports Homebrew and Nix, skipped safely if missing)
 - Document reader: `mupdf >= 1.26.0` + `pkg-config` (`emureader`; supports Homebrew and Nix, skipped safely if missing)
-- Markdown / ETAF: `etaf-md` renders Mermaid and MathJax through its QuickJS native module — install after startup with `M-x etaf-install-native` (verify with `M-x etaf-install-doctor`)
-- Preview: Emacs built with `--with-xwidgets` enables inline `xwidget-webkit` Org/Markdown preview (`emacs-preview`; falls back to external browser or `etaf-md` in TTY)
+- Preview: Emacs built with `--with-xwidgets` enables inline `xwidget-webkit` Org/Markdown/Mermaid (`.mmd`) preview (`emacs-preview`; falls back to external browser in TTY via `M-x emacs-preview-open-in-browser`)
 - Mail: `mu`, `msmtp`, `mbsync` (`mu4e`)
 - Passwords: `gpg` + `pinentry` (`~/.authinfo.gpg`)
 - Writing: `typst`, a TeX distribution (`pdflatex`) + `dvisvgm` (Org LaTeX previews), `mermaid-cli` (`mmdc`)
@@ -95,8 +94,6 @@ and/or `librime` (for `liberime`/`rimel`) via Homebrew or Nix.
    To sync an existing checkout to the lockfile later, run
    `M-x straight-thaw-versions`.
 4. Optional post-install setup (everything degrades gracefully when omitted):
-   - Run `M-x etaf-install-native` to install the QuickJS native module used by
-     `etaf-md` (check status with `M-x etaf-install-doctor`).
    - Create `private.el` (gitignored) for personal identity settings (e.g. mail
      addresses) and `~/.authinfo.gpg` for encrypted credentials.
    - Populate `~/.config/emacs/rime/` (isolated Emacs Rime schemas, kept

@@ -1630,15 +1630,7 @@ README 的问题陈述是「命令在 shell 里能用，在 Emacs 里不能」�
     (dolist (dir '("/opt/homebrew/bin" "/opt/homebrew/sbin" "/usr/local/bin"))
       (when (and (file-directory-p dir) (not (member dir exec-path)))
         (add-to-list 'exec-path dir t)
-        (setenv "PATH" (concat (getenv "PATH") path-separator dir))))
-    ;; ob-mermaid and mermaid-mode still need `mmdc' on PATH; etaf-md 0.3.19 no
-    ;; longer uses it (Mermaid goes through etaf-doc's native module). The Nix
-    ;; wrapper in ~/.local/share/etaf-md points at the mermaid-cli entry script,
-    ;; so that directory must come first on PATH.
-    (let ((etaf-shim (expand-file-name "~/.local/share/etaf-md/bin")))
-      (when (file-directory-p etaf-shim)
-        (add-to-list 'exec-path etaf-shim)
-        (setenv "PATH" (concat etaf-shim path-separator (getenv "PATH")))))))
+        (setenv "PATH" (concat (getenv "PATH") path-separator dir))))))
 #+end_src
 
 *** The =init-emacs-core.el= section for ~posframe~
@@ -2726,7 +2718,7 @@ GUI 帧恒用亮色 ~modus-operandi~，TUI 帧恒用暗色 ~modus-vivendi~，同
 - ~hl-todo-keyword-faces~：~init-emacs-highlight~ 已改用随帧自适应的 face 符号，避免单主题十六进制色值在另一侧帧上失对比。
 
 终端帧的底色保留 ~modus-vivendi~ 标准的 ~#000000~（不改成 ~unspecified~）：它与 Ghostty 的不透明
-~Modus Vivendi~ 主题完全一致，同时保证 Emacs 的 ~frame--current-background-mode~ 与 ~etaf-md~ 都能准确识别
+~Modus Vivendi~ 主题完全一致，同时保证 Emacs 的 ~frame--current-background-mode~ 能准确识别
 暗色背景。
 
 性能与手动切主题：~modus-dual~ 只在首次加载（或手动 ~M-x +reload-dual-modus-theme~）时构建一次，重建前先
@@ -2868,8 +2860,9 @@ fontification（docstring 说它类似 ~fast-but-imprecise-scrolling~，但只�
 
 全局打开之后要有例外，做法是在那些 major mode 的 hook 里显式调
 ~(display-line-numbers-mode -1)~。它的语义不是「开了再关」——被全局化模式这样关过的 buffer 会被
-永久跳过（Emacs ≥ 24.1 的行为），所以这一条表达的是「这些 mode 里永不出现行号」。名单里是 telega、
-elfeed、mu4e 与 ghostel 的十几个 mode：都是流式内容，行号没有意义，还会随刷新抖动。
+永久跳过（Emacs ≥ 24.1 的行为），所以这一条表达的是「这些 mode 里永不出现行号」。名单里包含
+telega、elfeed、mu4e 与 ghostel 等流式/阅读界面（行号没有意义，还会随刷新抖动），以及
+~org-mode~、~markdown-ts-mode~、~markdown-mode~ 写作缓冲（正文档按视觉折行阅读，不需要左侧行号）。
 
 #+begin_src emacs-lisp :tangle core/init-emacs-ui.el :mkdirp yes
 ;; [Line & column numbers] relative line numbers, plus column number in mode-line
@@ -2877,9 +2870,10 @@ elfeed、mu4e 与 ghostel 的十几个 mode：都是流式内容，行号没有�
 (global-display-line-numbers-mode 1)
 (column-number-mode 1)
 
-;; Reading/chat UIs get no line numbers.  An explicit (display-line-numbers-mode -1)
-;; in a major mode's hook makes the globalized mode skip that buffer for good
-;; (Emacs >= 24.1), so this reads as "never on" rather than "on, then off".
+;; Reading/chat UIs and prose writing buffers (Org/Markdown) get no line numbers.
+;; An explicit (display-line-numbers-mode -1) in a major mode's hook makes the
+;; globalized mode skip that buffer for good (Emacs >= 24.1), so this reads as
+;; "never on" rather than "on, then off".
 (defun +line-numbers-off-h ()
   "Turn off display-line-numbers-mode in the current buffer."
   (display-line-numbers-mode -1))
@@ -2888,7 +2882,8 @@ elfeed、mu4e 与 ghostel 的十几个 mode：都是流式内容，行号没有�
                                   telega-webpage-mode-hook elfeed-search-mode-hook elfeed-show-mode-hook
                                   elfeed-tree-mode-hook mu4e-main-mode-hook mu4e-headers-mode-hook
                                   mu4e-view-mode-hook mu4e-compose-mode-hook mu4e-raw-view-mode-hook
-                                  ghostel-mode-hook)
+                                  ghostel-mode-hook org-mode-hook markdown-ts-mode-hook
+                                  markdown-mode-hook)
   #'+line-numbers-off-h)
 #+end_src
 
@@ -7029,6 +7024,13 @@ buffer 里怎么显示、怎么折叠、怎么编译」，Org 文件自己的设
 Emacs 31 自带的 Markdown major mode，基于 tree-sitter（解析两个语法：~markdown~ 与
 ~markdown-inline~），直接使用内置实现。
 
+由于其它包的传递依赖会在 ~straight~ 中带入第三方 ~markdown-mode~，其自动生成的
+~markdown-mode-autoloads.el~ 会在 ~init-emacs-writing~ 之后把 ~markdown-mode~ 插到
+~auto-mode-alist~ 头部，覆盖这里的 ~:mode~ 绑定。因此在 ~:init~ 里通过
+~major-mode-remap-alist~ 把文件打开路径上的 ~markdown-mode~ 重映射到 ~markdown-ts-mode~，确保所有
+=.md= / =.markdown= 文件稳定进入原生 tree-sitter 实现，同时不影响第三方包在代码里显式调用
+~(markdown-mode)~。
+
 配置分两类。四个开关对应 Org 用户的四种期待：~markdown-ts-default-folding 'fold-headings~
 （默认 ~show-all~，改动：打开时折起正文、六级标题全留着）、~markdown-ts-fontify-code-blocks-natively t~
 （默认即 t，代码块按内嵌语言上色）、~markdown-ts-enable-code-block-context-mode t~（默认即 t，
@@ -7049,6 +7051,13 @@ Emacs 31 自带的 Markdown major mode，基于 tree-sitter（解析两个语法
   :straight (:type built-in)
   :mode (("\\.md\\'" . markdown-ts-mode)
          ("\\.markdown\\'" . markdown-ts-mode))
+  :init
+  ;; Third-party `markdown-mode' is pulled in as a transitive dependency and its
+  ;; autoloads prepend `markdown-mode' ahead of our `:mode' entries in
+  ;; `auto-mode-alist'.  Remap file-activated `markdown-mode' back to built-in
+  ;; `markdown-ts-mode' regardless of load order.
+  (when (treesit-available-p)
+    (add-to-list 'major-mode-remap-alist '(markdown-mode . markdown-ts-mode)))
   :config
   (setq-default markdown-ts-hide-markup t
                 markdown-ts-inline-images t)
@@ -7074,93 +7083,10 @@ Emacs 31 自带的 Markdown major mode，基于 tree-sitter（解析两个语法
                                           :weight unspecified)))))))
 #+end_src
 
-*** The =init-emacs-writing.el= section for ~etaf-md~
-
-ETAF Markdown Preview：把本地 Markdown 文档在普通 buffer 里渲染成现代阅读视图——居中版心、
-标题层级、表格、callout、带语言标签和复制按钮的代码块、mermaid 图、KaTeX 公式、图片/视频卡片。
-编辑源文件时预览逐块刷新（~etaf-md-preview~ 分屏边写边看），页面本身只读。系统级的外部程序
-（ffmpeg、qrencode、Chrome）本机均已就绪，无需额外配置；Mermaid 与公式的渲染路径在 0.3.19
-变了，见下文的升级记录。
-
-上游以源码分发（官方另有 package.el archive，本配置不用），全走 straight 的 GitHub recipe：本体 ~etaf-md~ 依赖 ETAF UI / ETAF / Ebox /
-ECSS / ETAF Doc / ETAF Media 六个框架包。这六个包**同住一个仓库**：原来的
-=emacs-taf/ecss=、=ebox=、=etaf-ui= 三个仓库已被上游归档（2026-11-28），内容并入了只读投影仓库
-=emacs-taf/etaf= 的 =packages/<包名>/= 下；只有 ~etaf~ 本体是这个仓库一开始就有的。straight 的
-recipe 不声明包间依赖，所以先把这些 recipe 全部登记，再逐个安装，最后装本体。六个框架包之外，
-上游的 ~etaf-install~ 也一并登记：它提供 ~etaf-install-native~ 与 ~etaf-install-doctor~ 两个
-命令，负责下载与检查原生模块。
-
-**升级记录（2026-12-03）**：投影仓库里每个包都是「入口文件 =packages/<包名>/<包名>.el= +
-=packages/<包名>/lisp/*.el=」，仓库根目录没有 ~lisp/~，所以 recipe 必须显式写 ~:files~——
-不写的话默认规则一个文件都匹配不到，构建目录会是空的。~:files~ 用两条通配把入口文件与实现
-文件一起压平到构建根目录；上游入口文件里的 ~lisp/~ 引导逻辑在找不到该子目录时会直接跳过，
-依赖的正是这种压平布局。七个 recipe 的 ~:repo~ 相同，straight 会自动只克隆一份并共享。
-
-新版 ~etaf-md~ 硬性要求 ~etaf-doc~ 与 ~etaf-media~，所以这两个包必须一起登记安装；只升级
-~etaf~ 与 ~etaf-md~ 而不补这两个包，加载时会报 =Could not find package etaf-media=。
-另外新版不再带 =scripts/mermaid-render.mjs=，Mermaid 与公式改由 ~etaf-doc~ 的原生模块渲染，
-所以 ~etaf-md~ 的 ~:files~ 只留 ~:defaults~。原生模块不经过 straight，安装器来自上面登记的
-~etaf-install~ 包：首次使用时执行一次 =M-x etaf-install-native= 下载模块，
-=M-x etaf-install-doctor= 可检查状态。~etaf-doc~ 与 ~etaf-media~ 的 recipe 把各自的
-=native/manifest.json= 一并放进构建目录，安装器靠它确定要下载哪个模块。按上游源码，模块缺席时
-mermaid 围栏与 ~$$~ 公式会保持为源码而不出图；这一条本机没有实测。早先的待办记录见
-~dev-docs/notes/051-etaf-upgrade-todo.md~。
-
-+ 包名（GitHub emacs-taf）：~etaf-md~ 及其六个框架依赖
-+ Git 仓库：
-  - GitHub：<https://github.com/emacs-taf/etaf-md>（README 与 docs/ 文档）
-  - GitHub：<https://github.com/emacs-taf/etaf>（六个框架包所在的只读投影仓库）
-
-预览配色用上游默认的 ~auto~：从当前帧的 face 取色、不画页面底色，自动跟随任何 Emacs 主题
-（modus-operandi 亮、modus-vivendi 暗都无需额外配置）。这是 README/manual 的推荐路径，也最省维护。
-具名 ~light~/~dark~/~sepia~ 仍可在预览里按 ~t~ 临时轮换，或 ~etaf-md-set-theme~ 钉住某一套固定页面。
-
-#+begin_src emacs-lisp :tangle core/init-emacs-writing.el :mkdirp yes
-;; [etaf-md] Markdown reading view on ETAF/Ebox
-;; Upstream's read-only projection (emacs-taf/etaf) keeps every framework
-;; package as packages/<pkg>/<pkg>.el plus packages/<pkg>/lisp/*.el, with no
-;; lisp/ at the repository root, so the default :files matches nothing. These
-;; two globs pull the entry file and its implementation files into the build
-;; root; upstream's entry files look for a lisp/ sub-directory beside them and
-;; fall back to the flattened layout when it is absent.
-;; All seven recipes share one :repo, so straight derives the same :local-repo
-;; "etaf" and clones the projection once. etaf-doc and etaf-media are hard
-;; requirements of etaf-md and must be registered and built before it.
-;; etaf-install provides the native-module installer (etaf-install-native /
-;; etaf-install-doctor); the module itself never goes through straight.  The
-;; two native/manifest.json files are copied into the build tree (the sub-list
-;; keeps the "native" directory) so the installer can discover them.
-(dolist (recipe '((ecss :type git :host github :repo "emacs-taf/etaf"
-                       :files ("packages/ecss/*.el" "packages/ecss/lisp/*.el"))
-                  (ebox :type git :host github :repo "emacs-taf/etaf"
-                        :files ("packages/ebox/*.el" "packages/ebox/lisp/*.el"))
-                  (etaf-ui :type git :host github :repo "emacs-taf/etaf"
-                           :files ("packages/etaf-ui/*.el" "packages/etaf-ui/lisp/*.el"))
-                  (etaf :type git :host github :repo "emacs-taf/etaf"
-                        :files ("packages/etaf/*.el" "packages/etaf/lisp/*.el"))
-                  (etaf-doc :type git :host github :repo "emacs-taf/etaf"
-                            :files ("packages/etaf-doc/*.el" "packages/etaf-doc/lisp/*.el"
-                                    ("native" "packages/etaf-doc/native/manifest.json")))
-                  (etaf-media :type git :host github :repo "emacs-taf/etaf"
-                              :files ("packages/etaf-media/*.el" "packages/etaf-media/lisp/*.el"
-                                      ("native" "packages/etaf-media/native/manifest.json")))
-                  (etaf-install :type git :host github :repo "emacs-taf/etaf"
-                                :files ("packages/etaf-install/*.el" "packages/etaf-install/lisp/*.el"))))
-  (straight-register-package recipe))
-(dolist (package '(ecss ebox etaf-ui etaf etaf-doc etaf-media etaf-install))
-  (straight-use-package package))
-
-(use-package etaf-md
-  ;; Upstream 0.3.19 dropped scripts/mermaid-render.mjs; Mermaid and MathJax
-  ;; now go through etaf-doc's QuickJS native module, so :defaults suffices.
-  :straight (:host github :repo "emacs-taf/etaf-md" :files (:defaults))
-  :commands (etaf-md-open etaf-md-preview)
-  :custom (etaf-md-theme 'auto))
-#+end_src
-
 *** The =init-emacs-writing.el= section for ~emacs-preview~
 
-自研的纯 Emacs 内置 Org-mode / Markdown 离线实时预览器（见 ~Dragonshock/emacs-preview~）。零第三方
+自研的纯 Emacs 内置 Org-mode / Markdown / 独立 Mermaid（=.mmd= / ~mermaid-mode~）离线实时预览器
+（见 ~Dragonshock/emacs-preview~）。零第三方
 Elisp 依赖，仅用 Emacs 29.1+ 内置原语（~make-network-process~ 单端口回环 HTTP/1.1 + RFC 6455
 WebSocket、~ox-html~ 派生后端、内嵌 ~xwidget-webkit~ 与离线静态 ~web/~ 前端壳）实现类 Antigravity
 GUI 排印、双主题联动、Mermaid / KaTeX / 代码高亮、本地图片白名单、大纲目录、双向滚动同步与点击
@@ -7181,8 +7107,8 @@ GUI 排印、双主题联动、Mermaid / KaTeX / 代码高亮、本地图片白�
 （包内 ~emacs-preview-assets~ 亦具备穿透符号链接回溯仓内 ~web/~ 的兜底逻辑）。~emacs-preview-theme~
 设为 ~'auto~，自动跟随 ~modus-operandi~ / ~modus-vivendi~ 切换；~emacs-preview-enable-typst~ 维持
 默认 ~nil~（零外部非 Emacs 二进制调用；若要在 Org 预览中启用本机 ~typst~ 渲染 ~#(...#)~ 公式可自行
-改为 ~t~）；~emacs-preview-tty-fallback~ 在终端帧下对 Markdown 缓冲委托 ~etaf-md-open~，Org 缓冲
-则提示使用 ~M-x emacs-preview-open-in-browser~。
+改为 ~t~）；~emacs-preview-tty-fallback~ 保持默认 ~nil~，终端帧下自动提示改用
+~M-x emacs-preview-open-in-browser~。
 
 + 包名（GitHub Dragonshock）：~emacs-preview~
 + Git 仓库：
@@ -7200,13 +7126,7 @@ GUI 排印、双主题联动、Mermaid / KaTeX / 代码高亮、本地图片白�
              emacs-preview-export-pdf
              emacs-preview-close)
   :custom
-  (emacs-preview-theme 'auto)
-  (emacs-preview-tty-fallback
-   (lambda (buf)
-     (with-current-buffer buf
-       (if (derived-mode-p 'markdown-ts-mode 'markdown-mode)
-           (etaf-md-open)
-         (message "emacs-preview: TTY frame; use M-x emacs-preview-open-in-browser"))))))
+  (emacs-preview-theme 'auto))
 #+end_src
 
 *** The =init-emacs-writing.el= section for ~md-babel~
@@ -7297,7 +7217,8 @@ README：编辑 Mermaid 图的 major mode（流程图、时序图的语法高亮
 （mermaid-cli）在 Emacs 里把图编出来。
 
 只设 ~mermaid-output-format ".svg"~（默认 ~.png~，改动）：SVG 在 Org 里直接可看、缩放不糊。
-它与 ~init-emacs-org~ 的 ~ob-mermaid~ 是两条路——这里编辑独立的 ~.mmd~ 文件，那边执行 Org 源码块。
+它与 ~init-emacs-org~ 的 ~ob-mermaid~ 互为补充——这里编辑独立的 ~.mmd~ 文件（也可用
+~M-x emacs-preview-open~ 直接离线实时预览），那边执行 Org / Markdown 源码块。
 
 + 包名（MELPA）：~mermaid-mode~
 + Git 仓库：
