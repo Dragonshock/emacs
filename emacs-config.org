@@ -1441,14 +1441,30 @@ buffer-local 的 ~hl-line-mode~，所以下面同时 advice ~global-hl-line-high
 ~+scroll-other-window~ 滚另一个窗口。
 
 键位用 ~bind-keys*~ 而不是 ~bind-keys~：前者写进 ~override-global-map~，不会被其它 mode 的同名键
-位盖掉——这正是滚动键需要的行为。
+位盖掉——这正是滚动键需要的行为。同时 ~+scroll-window~ / ~+scroll-window-down~ 通过
+~command-remapping~ 优先派发当前 mode 对 ~scroll-up-command~ / ~scroll-down-command~ 的重映射（如
+~emacs-preview-view-mode~、~emureader-mode~），未重映射时再回退到内置 ~scroll-up~ / ~scroll-down~；
+~+scroll-other-window~ / ~+scroll-other-window-down~ 调用的内置 ~scroll-other-window*~ 本身就会走
+相同的 remapping 路径。
 
 #+begin_src emacs-lisp :tangle core/init-emacs-core.el :mkdirp yes
 (defvar +scrolling-lines 10)
 (defun +scroll-other-window () (interactive) (scroll-other-window +scrolling-lines))
 (defun +scroll-other-window-down () (interactive) (scroll-other-window-down +scrolling-lines))
-(defun +scroll-window () (interactive) (scroll-up +scrolling-lines))
-(defun +scroll-window-down () (interactive) (scroll-down +scrolling-lines))
+(defun +scroll-window ()
+  (interactive)
+  (let ((cmd (command-remapping 'scroll-up-command)))
+    (if cmd
+        (let ((current-prefix-arg +scrolling-lines))
+          (call-interactively cmd))
+      (scroll-up +scrolling-lines))))
+(defun +scroll-window-down ()
+  (interactive)
+  (let ((cmd (command-remapping 'scroll-down-command)))
+    (if cmd
+        (let ((current-prefix-arg +scrolling-lines))
+          (call-interactively cmd))
+      (scroll-down +scrolling-lines))))
 (bind-keys*
  ("C-M-v" . +scroll-other-window)
  ("M-<down>" . +scroll-other-window)
@@ -7149,6 +7165,17 @@ Elisp 依赖，仅用 Emacs 29.1+ 内置原语（~make-network-process~ 单端�
 WebSocket、~ox-html~ 派生后端、内嵌 ~xwidget-webkit~ 与离线静态 ~web/~ 前端壳）实现类 Antigravity
 GUI 排印、双主题联动、Mermaid / KaTeX / 代码高亮、本地图片白名单、大纲目录、双向滚动同步与点击
 ~file://#L~ 回跳源码。
+
+预览窗 ~emacs-preview-view-mode~ 内置类 Emacs 原生自适应字宽块光标与无鼠标键盘交互，全部通过
+~<remap>~ 复用已有键位而不引入额外自定义键：光标移动（~C-f/b/n/p~、~M-f/b~、~C-a/e~、~M-{/}~、
+~M-</>~、~C-l~）与选区复制（~C-SPC~、~C-x C-x~、~C-x h~、~M-w~、~C-g~，复制公式时保留 TeX 源码）；
+~C-s~ / ~C-r~ / ~M-s M-l~（~consult-line~）提供 minibuffer 实时候选跳转并按
+~isearch-open-invisible-temporary~ 语义临时展开/复原折叠块；~M-s M-i~ / ~M-g i~（~consult-imenu~）
+与 ~M-g g~（~consult-goto-line~）分别跳转标题与源码行；~C-, j~ / ~C-, c~（~link-hint~）直接触发页面
+链接与交互元素 Hint；~TAB~ / ~S-TAB~ / ~RET~ 切换并激活按钮、链接或折叠块，~e~ / ~o~ 回跳源码。
+滚动键 ~C-v~ / ~M-v~ 通过 =init-emacs-core.el= 中 ~+scroll-window~ / ~+scroll-window-down~ 的
+~command-remapping~ 派发至预览窗，源码窗侧的 ~C-M-v~ / ~C-M-S-v~（~M-<down>~ / ~M-<up>~）则经
+~other-window-scroll-default~ 直接驱动预览滚动。
 
 仓库采用根目录平铺布局，~:files (:defaults "web")~ 将 ~web/~ 离线资产一并收入 straight 构建目录
 （包内 ~emacs-preview-assets~ 亦具备穿透符号链接回溯仓内 ~web/~ 的兜底逻辑）。~emacs-preview-theme~

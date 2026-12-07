@@ -354,8 +354,20 @@
 (defvar +scrolling-lines 10)
 (defun +scroll-other-window () (interactive) (scroll-other-window +scrolling-lines))
 (defun +scroll-other-window-down () (interactive) (scroll-other-window-down +scrolling-lines))
-(defun +scroll-window () (interactive) (scroll-up +scrolling-lines))
-(defun +scroll-window-down () (interactive) (scroll-down +scrolling-lines))
+(defun +scroll-window ()
+  (interactive)
+  (let ((cmd (command-remapping 'scroll-up-command)))
+    (if cmd
+        (let ((current-prefix-arg +scrolling-lines))
+          (call-interactively cmd))
+      (scroll-up +scrolling-lines))))
+(defun +scroll-window-down ()
+  (interactive)
+  (let ((cmd (command-remapping 'scroll-down-command)))
+    (if cmd
+        (let ((current-prefix-arg +scrolling-lines))
+          (call-interactively cmd))
+      (scroll-down +scrolling-lines))))
 (bind-keys*
  ("C-M-v" . +scroll-other-window)
  ("M-<down>" . +scroll-other-window)
