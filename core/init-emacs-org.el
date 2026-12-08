@@ -38,9 +38,10 @@
    org-startup-indented t
    ;; Respect #+startup visibility, archived trees, drawers, and hidden blocks.
    org-startup-folded nil
-   org-pretty-entities t
+   org-pretty-entities nil
    org-ellipsis "…"
-   org-hide-emphasis-markers t
+   org-hide-emphasis-markers nil
+   org-link-descriptive nil
    ;; Sparse trees should filter visibility without making every match look
    ;; like an active region.
    org-highlight-sparse-tree-matches nil
@@ -177,15 +178,34 @@
 ;; `init-modal' is not loaded, so this does not depend on Meow.
 (use-package org-appear
   :straight t
-  :require-incrementally t
-  :hook (org-mode . org-appear-mode)
+  :commands (org-appear-mode)
   :config
   (setq org-appear-autosubmarkers t
         org-appear-autoentities t
         org-appear-autokeywords t
         org-appear-inside-latex t
         org-appear-delay 0.1
-        org-appear-trigger 'always))
+        org-appear-trigger 'always)
+
+  ;; Default Org buffers show raw markup; conceal emphasis/entities/links only
+  ;; while `org-appear-mode' is active in the buffer.
+  (defadvice! +org-appear-sync-conceal-a (fn &rest args)
+    :around #'org-appear-mode
+    (let* ((arg (car args))
+           (enable (if (or (null arg) (eq arg 'toggle))
+                       (not org-appear-mode)
+                     (> (prefix-numeric-value arg) 0))))
+      ;; Must be set BEFORE `org-appear-mode' calls `org-appear--set-elements'.
+      (setq-local org-hide-emphasis-markers enable
+                  org-pretty-entities enable
+                  org-link-descriptive enable)
+      (prog1 (apply fn args)
+        (when (derived-mode-p 'org-mode)
+          (org-restart-font-lock)
+          (unless enable
+            (save-restriction
+              (widen)
+              (decompose-region (point-min) (point-max)))))))))
 
 ;; [ox]
 (use-package ox

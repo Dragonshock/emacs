@@ -7588,7 +7588,9 @@ major mode，用纯文本」。本配置用的是 straight 从 =emacs-straight/o
 ~:config~ 里 30 多条变量按主题分成五组，逐组说要点。外观：~org-startup-folded nil~（默认
 ~showeverything~，即强制全展开；nil 表示听 ~#+STARTUP~ 与文件自己的可见性）、
 ~org-highlight-sparse-tree-matches nil~（默认 t，否则 sparse tree 会把每个匹配整行画成选区）、
-~org-ellipsis "…"~、~org-hide-emphasis-markers t~、~org-image-actual-width nil~（图片按原宽）、
+~org-ellipsis "…"~、~org-hide-emphasis-markers nil~ / ~org-pretty-entities nil~ /
+~org-link-descriptive nil~（默认全部显示 Org 原文标记；需要隐藏并配合光标悬停展开时按需开启
+~M-x org-appear-mode~ 即可，见下节）、~org-image-actual-width nil~（图片按原宽）、
 ~org-priority-faces~ 用主题里的 error/warning/shadow。编辑：~org-auto-align-tags nil~（默认 t）、
 ~org-tags-column 0~（默认 -77，即右对齐到第 77 列；0 让 tags 紧跟标题）、
 ~org-M-RET-may-split-line nil~、~org-insert-heading-respect-content t~。源码块：最重要的一条是
@@ -7649,9 +7651,10 @@ org-link-frame-setup) #'find-file)~ 让 file 链接原地打开；~+org-file-lin
    org-startup-indented t
    ;; Respect #+startup visibility, archived trees, drawers, and hidden blocks.
    org-startup-folded nil
-   org-pretty-entities t
+   org-pretty-entities nil
    org-ellipsis "…"
-   org-hide-emphasis-markers t
+   org-hide-emphasis-markers nil
+   org-link-descriptive nil
    ;; Sparse trees should filter visibility without making every match look
    ;; like an active region.
    org-highlight-sparse-tree-matches nil
@@ -7827,8 +7830,15 @@ README.org：让 Org 里被隐藏的部分（强调标记、链接等）在光�
 三个默认关闭的开关全打开了：~org-appear-autosubmarkers~（下标/上标标记）、~org-appear-autoentities~
 （实体）、~org-appear-autokeywords~（关键字），外加 ~org-appear-inside-latex~；~org-appear-delay~
 从默认 0.0 改成 0.1，进入元素后等一下再显示，光标快速扫过时不会闪；~org-appear-trigger 'always~
-是默认值，写明是因为它决定了「只要光标在里面就显示」而不是只在编辑命令后显示。代码注释还说明：
-~init-modal~ 没有加载，所以这段与 Meow 无关。
+是默认值，写明是因为它决定了「只要光标在里面就显示」而不是只在编辑命令后显示。
+
+本配置默认在 ~org~ 中将 ~org-hide-emphasis-markers~、~org-pretty-entities~、~org-link-descriptive~
+设为 ~nil~（打开 Org 文件默认显示完整原文，不自动挂 ~org-mode-hook~），而是通过
+~+org-appear-sync-conceal-a~（~:around #'org-appear-mode~）把隐藏与 ~org-appear-mode~ 绑定：
+- 激活 ~M-x org-appear-mode~ 时，先在当前 buffer 局部启用上述三项隐藏（确保 ~org-appear--set-elements~
+  能正确注册所有元素类型），再刷新 font-lock；
+- 关闭 ~M-x org-appear-mode~ 时，将三项恢复为 ~nil~ 并重新展开字体锁与实体组合，回到全文原文显示。
+代码注释还说明：~init-modal~ 没有加载，所以这段与 Meow 无关。
 
 + 包名（MELPA）：~org-appear~
 + Git 仓库：
@@ -7839,15 +7849,34 @@ README.org：让 Org 里被隐藏的部分（强调标记、链接等）在光�
 ;; `init-modal' is not loaded, so this does not depend on Meow.
 (use-package org-appear
   :straight t
-  :require-incrementally t
-  :hook (org-mode . org-appear-mode)
+  :commands (org-appear-mode)
   :config
   (setq org-appear-autosubmarkers t
         org-appear-autoentities t
         org-appear-autokeywords t
         org-appear-inside-latex t
         org-appear-delay 0.1
-        org-appear-trigger 'always))
+        org-appear-trigger 'always)
+
+  ;; Default Org buffers show raw markup; conceal emphasis/entities/links only
+  ;; while `org-appear-mode' is active in the buffer.
+  (defadvice! +org-appear-sync-conceal-a (fn &rest args)
+    :around #'org-appear-mode
+    (let* ((arg (car args))
+           (enable (if (or (null arg) (eq arg 'toggle))
+                       (not org-appear-mode)
+                     (> (prefix-numeric-value arg) 0))))
+      ;; Must be set BEFORE `org-appear-mode' calls `org-appear--set-elements'.
+      (setq-local org-hide-emphasis-markers enable
+                  org-pretty-entities enable
+                  org-link-descriptive enable)
+      (prog1 (apply fn args)
+        (when (derived-mode-p 'org-mode)
+          (org-restart-font-lock)
+          (unless enable
+            (save-restriction
+              (widen)
+              (decompose-region (point-min) (point-max)))))))))
 #+end_src
 
 *** The =init-emacs-org.el= section for ~ox~
