@@ -459,40 +459,28 @@ Pi treats the text before the first slash as the provider, so
     (agent-review (agent-shell-xai-make-grok-config))))
 
 (when (eq system-type 'darwin)
-  (use-package emacs-speech-install
-    :straight (emacs-speech
-               :type git
+  (use-package stenel
+    :straight (:type git
                :host github
-               :repo "Dragonshock/emacs-speech"
+               :repo "Dragonshock/stenel"
                :files (:defaults "scripts" "bundle" "assets.sha256"))
-    :commands (emacs-speech-install
-               emacs-speech-build-from-source
-               emacs-speech-doctor)
+    :commands (stenel-mic
+               stenel-audio
+               stenel-app
+               stenel-stop
+               stenel-toggle
+               stenel-accept-hunk
+               stenel-reject-hunk
+               stenel-accept-clean-hunks
+               stenel-reject-segment
+               stenel-next-hunk
+               stenel-prev-hunk
+               stenel-install
+               stenel-build-from-source
+               stenel-doctor)
     :init
-    (setq emacs-speech-asr-model "qwen-audio-3.0-asr-flash"
-          emacs-speech-meeting-correction-model "deepseek-v4.1-flash-1017"
-          emacs-speech-voice-correction-model "deepseek-v4.1-flash-1017"))
-
-  (use-package emacs-speech-merge
-    :straight nil
-    :commands (emacs-speech-accept-hunk
-               emacs-speech-reject-hunk
-               emacs-speech-accept-clean-hunks
-               emacs-speech-reject-segment
-               emacs-speech-next-hunk
-               emacs-speech-prev-hunk))
-
-  (use-package emacs-voice
-    :straight nil
-    :commands (emacs-voice-start
-               emacs-voice-start-for-app
-               emacs-voice-stop
-               emacs-voice-toggle))
-
-  (use-package emacs-meeting
-    :straight nil
-    :commands (emacs-meeting-start
-               emacs-meeting-stop
-               emacs-meeting-toggle)))
+    (setq stenel-asr-model "qwen-audio-3.0-asr-flash"
+          stenel-mic-correction-model "deepseek-v4.1-flash-1017"
+          stenel-audio-correction-model "deepseek-v4.1-flash-1017")))
 
 (provide 'init-emacs-ai)
