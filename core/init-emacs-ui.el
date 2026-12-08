@@ -16,7 +16,7 @@
 (blink-cursor-mode -1)
 
 ;; [Line & column numbers] relative line numbers, plus column number in mode-line
-(setopt display-line-numbers-type 'relative)
+(+setopt! display-line-numbers-type 'relative)
 (global-display-line-numbers-mode 1)
 (column-number-mode 1)
 
@@ -78,28 +78,38 @@
       use-dialog-box nil)
 
 
-;; Disable menu/tool/scroll bars in daemon/client frames
+;; Disable menu/tool/scroll bars in daemon/client frames (no-op if already off)
 (add-hook! after-make-frame-functions
   (defun +disable-frame-chrome (&optional frame)
     "Keep daemon/client frames from restoring menu/tool/scroll bars."
     (let ((frame (or frame (selected-frame))))
       (when (frame-live-p frame)
-        (set-frame-parameter frame 'menu-bar-lines 0)
-        (set-frame-parameter frame 'tool-bar-lines 0)
-        (set-frame-parameter frame 'vertical-scroll-bars nil)))))
+        (unless (eql (frame-parameter frame 'menu-bar-lines) 0)
+          (set-frame-parameter frame 'menu-bar-lines 0))
+        (when (display-graphic-p frame)
+          (unless (eql (frame-parameter frame 'tool-bar-lines) 0)
+            (set-frame-parameter frame 'tool-bar-lines 0))
+          (when (frame-parameter frame 'vertical-scroll-bars)
+            (set-frame-parameter frame 'vertical-scroll-bars nil)))))))
 
 ;; [Minibuffer]
 ;; Allow minibuffer commands while in the minibuffer.
 (setq enable-recursive-minibuffers t
       echo-keystrokes 0.02)
 (use-package mb-depth
-  :hook (after-init . minibuffer-depth-indicate-mode))
+  :init
+  (defun +mb-depth-enable-once ()
+    (remove-hook 'minibuffer-setup-hook #'+mb-depth-enable-once)
+    (unless (bound-and-true-p minibuffer-depth-indicate-mode)
+      (minibuffer-depth-indicate-mode 1)))
+  (add-hook 'minibuffer-setup-hook #'+mb-depth-enable-once -90)
+  (run-with-idle-timer 1.0 nil #'+mb-depth-enable-once))
 ;; Keep the cursor out of the read-only portions of the minibuffer.
-;; `setopt' triggers `minibuffer-prompt-properties--setter', which installs
-;; `cursor-intangible-mode' on `minibuffer-setup-hook'.
-(setopt minibuffer-prompt-properties '(read-only t
-                                       cursor-intangible t
-                                       face minibuffer-prompt))
+;; `+setopt!' triggers `minibuffer-prompt-properties--setter', which installs
+;; `cursor-intangible-mode' on `minibuffer-setup-hook' without loading `cus-edit'.
+(+setopt! minibuffer-prompt-properties '(read-only t
+                                         cursor-intangible t
+                                         face minibuffer-prompt))
 ;; Allow emacs to query passphrase through minibuffer
 (setq epg-pinentry-mode 'loopback)
 
@@ -118,21 +128,27 @@
                       :weight 'unspecified
                       :slant 'unspecified))
 
+(defvar +org-font-available 'unchecked
+  "Cached result of checking whether `+org-font' is installed.")
+
 (add-hook! org-mode-hook
   (defun +org-set-buffer-font ()
     "Set this Org buffer's face to `+org-font' when available."
-    (when (and (display-graphic-p)
-               (find-font (font-spec :family "PragmataPro Liga")))
-      (let ((face 'org-mode-font-face))
-        (unless (facep face)
-          (make-face face))
-        (set-face-attribute face nil :font +org-font)
-        (buffer-face-set face)))))
+    (when (display-graphic-p)
+      (when (eq +org-font-available 'unchecked)
+        (setq +org-font-available
+              (not (null (find-font (font-spec :family "PragmataPro Liga"))))))
+      (when +org-font-available
+        (let ((face 'org-mode-font-face))
+          (unless (facep face)
+            (make-face face)
+            (set-face-attribute face nil :font +org-font))
+          (buffer-face-set face))))))
 
 (add-hook! server-after-make-frame-hook :unless-daemonp-call-immediately
   (defun +setup-fonts ()
-    "Setup fonts, falling back cleanly when preferred fonts are not installed."
-    (when (display-graphic-p)
+    "Setup global GUI fonts once, falling back cleanly when preferred fonts are absent."
+    (when (and (display-graphic-p) (not +default-fontset-configured-p))
       (when-let* ((font (seq-find (lambda (name)
                                     (find-font (font-spec :name name)))
                                   (list +default-font "SF Mono 14" "Menlo 14"))))
@@ -144,27 +160,24 @@
         (dolist (charset '(han kana hangul cjk-misc bopomofo))
           (set-fontset-font t charset (font-spec :family "LXGW WenKai"))))
 
-      ;; Symbol and emoji entries are prepended. Repeating that on every
-      ;; frame would stack the same fallbacks.
-      (unless +default-fontset-configured-p
-        (setq use-default-font-for-symbols nil)
-        (let (chosen)
-          (dolist (family '("PragmataPro" "Apple Symbols"))
-            (when (and (not chosen)
-                       (find-font (font-spec :family family)))
-              (set-fontset-font t 'symbol (font-spec :family family) nil 'prepend)
-              (setq chosen t))))
-        (when (find-font (font-spec :family "Apple Color Emoji"))
-          (let ((spec (font-spec :family "Apple Color Emoji")))
-            ;; Also cover EYE and CARD INDEX DIVIDERS, which macOS otherwise
-            ;; draws as text. Do not use the `unicode' charset: that overrides
-            ;; the Latin font.
-            (dolist (target '(emoji #x1F441 #x1F5C2))
-              (set-fontset-font t target spec))))
-        (setq +default-fontset-configured-p t)))))
+      (setq use-default-font-for-symbols nil)
+      (let (chosen)
+        (dolist (family '("PragmataPro" "Apple Symbols"))
+          (when (and (not chosen)
+                     (find-font (font-spec :family family)))
+            (set-fontset-font t 'symbol (font-spec :family family) nil 'prepend)
+            (setq chosen t))))
+      (when (find-font (font-spec :family "Apple Color Emoji"))
+        (let ((spec (font-spec :family "Apple Color Emoji")))
+          ;; Also cover EYE and CARD INDEX DIVIDERS, which macOS otherwise
+          ;; draws as text. Do not use the `unicode' charset: that overrides
+          ;; the Latin font.
+          (dolist (target '(emoji #x1F441 #x1F5C2))
+            (set-fontset-font t target spec))))
+      (setq +default-fontset-configured-p t))))
 
 ;; Smooth Scroll (less "jumpy" than defaults)
-(setopt mouse-wheel-scroll-amount '(2 ((shift) . hscroll)))
+(+setopt! mouse-wheel-scroll-amount '(2 ((shift) . hscroll)))
 (setq mouse-wheel-scroll-amount-horizontal 1
       mouse-wheel-progressive-speed nil)
 
@@ -185,8 +198,14 @@
   ;; Org hides emphasis delimiters with text properties.  Font ligatures can
   ;; still shape those invisible delimiters together with visible content
   ;; (for example, the final `*=' in `=path/**='), leaking part of the hidden
-  ;; delimiter into the rendered glyph.  Keep ligatures out of Org buffers.
-  :hook (prog-mode . ligature-mode)
+  ;; delimiter into the rendered glyph.  Keep ligatures out of Org buffers, and
+  ;; skip TTY frames where font ligatures cannot render.
+  :preface
+  (defun +ligature-mode-maybe ()
+    "Enable `ligature-mode' only on graphical frames."
+    (when (display-graphic-p)
+      (ligature-mode 1)))
+  :hook (prog-mode . +ligature-mode-maybe)
   :config
   ;; Enable MonoLisaCode ligatures in programming modes
   (ligature-set-ligatures '(prog-mode)

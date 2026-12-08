@@ -51,10 +51,10 @@
         tab-bar-new-tab-choice "*scratch*"
         tab-bar-tab-name-truncated-max 20
         tab-bar-auto-width nil)
-  (setopt tab-bar-close-button-show nil
-          tab-bar-tab-hints t
-          tab-bar-show 1
-          tab-bar-select-tab-modifiers '(meta))
+  (+setopt! tab-bar-close-button-show nil
+            tab-bar-tab-hints t
+            tab-bar-show 1
+            tab-bar-select-tab-modifiers '(meta))
 
   ;; truncate for [tab name] and add count
   (setq tab-bar-tab-name-format-functions
@@ -66,9 +66,9 @@
   (defvar +tab-bar-telega-indicator-cache nil)
   (defvar +tab-bar-org-agenda-indicator-cache nil)
 
-  (setopt tab-bar-format '((lambda () +tab-bar-org-agenda-indicator-cache)
-                           (lambda () +tab-bar-telega-indicator-cache)
-                           tab-bar-format-tabs))
+  (+setopt! tab-bar-format '((lambda () +tab-bar-org-agenda-indicator-cache)
+                             (lambda () +tab-bar-telega-indicator-cache)
+                             tab-bar-format-tabs))
 
   (with-eval-after-load 'agent-shell-attention
     (add-to-list 'tab-bar-format 'agent-shell-attention-tab-bar-format))
@@ -127,10 +127,10 @@
                 telega-online-status-hook)
       #'+tab-bar-telega-indicator-update))
 
-  ;; WORKAROUND: fresh tab-bar for daemon
+  ;; WORKAROUND: fresh tab-bar for daemon/client frames (scoped to selected frame)
   (add-hook! (server-after-make-frame-hook window-setup-hook) :call-immediately
     (defun +refresh-tab-bar (&rest _)
-      (tab-bar--update-tab-bar-lines)
+      (tab-bar--update-tab-bar-lines (list (selected-frame)))
       (force-mode-line-update))))
 
 (provide 'init-emacs-modeline)

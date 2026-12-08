@@ -359,6 +359,25 @@ separate argument, although the command accepts only one."
 ;; [direnv] Buffer-local project environments
 (use-package envrc
   :straight t
-  :hook (emacs-startup . envrc-global-mode))
+  :init
+  (defun +envrc-enable-once ()
+    ;; Respect `emacs-call' cold-open suppression (`vc-handled-backends' nil);
+    ;; hydration activates `envrc-mode' asynchronously right after.
+    (when (or vc-handled-backends (not buffer-file-name))
+      (remove-hook 'find-file-hook #'+envrc-enable-once)
+      (remove-hook 'dired-mode-hook #'+envrc-enable-once)
+      (remove-hook 'eshell-mode-hook #'+envrc-enable-once)
+      (unless (bound-and-true-p envrc-global-mode)
+        (envrc-global-mode 1))
+      (when (and (or buffer-file-name (derived-mode-p 'dired-mode 'eshell-mode))
+                 (not (bound-and-true-p envrc-mode)))
+        (envrc-mode 1))))
+  (add-hook 'find-file-hook #'+envrc-enable-once -90)
+  (add-hook 'dired-mode-hook #'+envrc-enable-once -90)
+  (add-hook 'eshell-mode-hook #'+envrc-enable-once -90)
+  (run-with-idle-timer 0.5 nil
+                       (lambda ()
+                         (unless (bound-and-true-p envrc-global-mode)
+                           (envrc-global-mode 1)))))
 
 (provide 'init-emacs-prog)

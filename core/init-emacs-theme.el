@@ -68,13 +68,19 @@
     (when vars (apply #'custom-theme-set-variables 'modus-dual (nreverse vars)))
     (provide-theme 'modus-dual)))
 
-(defun +modus-dual--sync-bg (&optional frame)
-  "Sync FRAME's `background-mode' for `modus-dual' (resistant to OSC 11)."
-  (let* ((f (or frame (selected-frame))) (gui (display-graphic-p f))
+(defun +modus-dual--sync-bg (&optional frame keep-face-specs)
+  "Sync FRAME's `background-mode' for `modus-dual' (resistant to OSC 11).
+When KEEP-FACE-SPECS is non-nil (during `tty-setup-hook'), skip eager face
+recalculation because `face-set-after-frame-default' runs right after."
+  (let* ((f (or frame (selected-frame)))
+         (gui (display-graphic-p f))
          (mode (or (get 'modus-dual (if gui 'graphic 'tty)) (if gui 'light 'dark))))
-    (setq frame-background-mode nil)
-    (set-terminal-parameter f 'background-mode mode)
-    (frame-set-background-mode f)))
+    (unless (and (null frame-background-mode)
+                 (eq (terminal-parameter f 'background-mode) mode)
+                 (eq (frame-parameter f 'background-mode) mode))
+      (setq frame-background-mode nil)
+      (set-terminal-parameter f 'background-mode mode)
+      (frame-set-background-mode f keep-face-specs))))
 
 (add-hook! enable-theme-functions :depth -50
   (defun +modus-dual--on-enable (theme)
@@ -101,13 +107,19 @@
   (interactive)
   (+load-theme 'modus-dual t))
 
+(defun +load-theme-for-tty ()
+  "Pre-set `background-mode' during `tty-setup-hook' before face defaults run."
+  (cond ((null custom-enabled-themes) (+load-theme))
+        ((memq 'modus-dual custom-enabled-themes)
+         (+modus-dual--sync-bg (selected-frame) t))))
+
 (defun +load-theme-for-frame (&optional frame)
   "Ensure default theme on startup and sync `modus-dual' `background-mode'."
   (with-selected-frame (or frame (selected-frame))
     (cond ((null custom-enabled-themes) (+load-theme))
           ((memq 'modus-dual custom-enabled-themes) (+modus-dual--sync-bg)))))
 
-(add-hook! tty-setup-hook :depth 90 :unless-daemonp-call-immediately #'+load-theme-for-frame)
-(add-hook! after-make-frame-functions #'+load-theme-for-frame)
+(add-hook! tty-setup-hook :depth 90 #'+load-theme-for-tty)
+(add-hook! after-make-frame-functions :unless-daemonp-call-immediately #'+load-theme-for-frame)
 
 (provide 'init-emacs-theme)

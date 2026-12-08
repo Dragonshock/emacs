@@ -2,6 +2,7 @@
 
 (use-package gptel
   :straight t
+  :require-incrementally t
   :init
   (setq gptel-model 'auto/deepseek-flash
         gptel-default-mode 'org-mode)

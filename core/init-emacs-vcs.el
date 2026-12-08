@@ -20,8 +20,22 @@
 ;; [diff-hl] Highlight uncommitted changes using VC
 (use-package diff-hl
   :straight t
-  :hook ((after-init . global-diff-hl-mode)
-         (vc-dir-mode  . diff-hl-dir-mode)
+  :init
+  (defun +diff-hl-enable-once ()
+    ;; Defer `global-diff-hl-mode' (~53-82ms at startup) until the first real
+    ;; file visit or idle; skip while `emacs-call' suppresses `vc-handled-backends'.
+    (when vc-handled-backends
+      (remove-hook 'find-file-hook #'+diff-hl-enable-once)
+      (unless (bound-and-true-p global-diff-hl-mode)
+        (global-diff-hl-mode 1))
+      (when (and buffer-file-name (not (bound-and-true-p diff-hl-mode)))
+        (diff-hl-mode 1))))
+  (add-hook 'find-file-hook #'+diff-hl-enable-once -90)
+  (run-with-idle-timer 1.5 nil
+                       (lambda ()
+                         (unless (bound-and-true-p global-diff-hl-mode)
+                           (global-diff-hl-mode 1))))
+  :hook ((vc-dir-mode  . diff-hl-dir-mode)
          (dired-mode   . diff-hl-dired-mode))
   :bind (:map diff-hl-mode-map
               ("C-c v v" . diff-hl-show-hunk)
@@ -226,6 +240,7 @@ checking afterwards would test the wrong buffer and never kill."
 
   (defun +smerge-try-smerge ()
     (when (and buffer-file-name
+               (< (buffer-size) (* 1024 1024))
                (save-excursion
                  (goto-char (point-min))
                  (re-search-forward "^<<<<<<< " nil t))

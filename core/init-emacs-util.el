@@ -75,6 +75,17 @@ DOCSTRING and BODY are as in `defun'.
          (dolist (target (cdr targets))
            (advice-add target (car targets) #',symbol))))))
 
+(defmacro +setopt! (&rest pairs)
+  "Set custom variables PAIRS via their `:set' handler without loading `cus-edit'."
+  (let (forms)
+    (while pairs
+      (let ((var (pop pairs))
+            (val (pop pairs)))
+        (push `(funcall (or (get ',var 'custom-set) #'set-default)
+                        ',var ,val)
+              forms)))
+    `(progn ,@(nreverse forms))))
+
 (defun +unfill-region (start end)
   "Replace newline chars in region from START to END by single spaces.
 This command does the inverse of `fill-region'."

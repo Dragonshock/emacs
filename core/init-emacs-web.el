@@ -98,6 +98,7 @@ Shell gate remains ELFEED_HN_LLM (see scripts/update-elfeed-feeds).")
 ;; [elfeed] Read rss within Emacs
 (use-package elfeed
   :straight t
+  :require-incrementally t
   :init
   ;; Local generators rewrite Atom files, then the original update fetches
   ;; file:// + remote feeds.  All local atoms live under var/rss/ (no-littering).
@@ -275,14 +276,9 @@ of spawning a process that can only fail."
 
 (use-package telega
   :straight t
-  :require-incrementally
-  (password-cache cl-lib find-func emacsbug
-                  telega-customize telega-server telega-root telega-ins
-                  telega-match telega-filter telega-chat telega-folders
-                  telega-user telega-info telega-media telega-sticker
-                  telega-util telega-vvnote telega-webpage telega-notifications
-                  telega-modes telega-i18n telega-story telega-completions
-                  telega-tdlib telega-tdlib-events t)
+  ;; Removed `:require-incrementally': loading telega eagerly on idle spawns
+  ;; two synchronous `ffmpeg' subshells (~230ms main-thread stall) even when
+  ;; Telegram is never opened.  Still loads on demand via `C-c t' / `M-x telega'.
   :preface
   (defun +telega-install-tdlib ()
     "Fetch and install telega's expected TDLib commit under ~/.local."

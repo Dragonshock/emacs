@@ -134,8 +134,8 @@ straight 的引导写在 ~init-emacs-straight~，它必须早于任何 ~:straigh
 反过来说，只想改文档却看到 =core/= 有 diff，说明误动了代码块。
 
 这份配置放在 ==/.config/emacs=，由 Nix 安装的 Emacs 31.1 读取；==/.emacs.d= 不存在，所以 Emacs
-直接走 XDG 路径。配置同时支持 daemon 与普通启动：~use-package-always-demand~ 在 daemon 下为 ~t~
-（所有包立即加载），普通启动下模块延迟加载，由 ~once~ 在空闲时增量推进。
+直接走 XDG 路径。配置同时支持 daemon 与普通启动：两者统一保持延迟加载（~use-package-always-defer t~），
+由 ~once~ 在空闲时增量推进（daemon 下缩短空闲等待到 1 秒），避免 daemon 启动期同步加载上百个包。
 
 ** 从零安装
 
@@ -289,8 +289,9 @@ prot 的 =early-init.el= 长在多桌面环境（bspwm/i3/GNOME）与两种 Emac
 
 #+begin_src emacs-lisp :tangle early-init.el
 ;; `file-name-handler-alist' is consulted on each call to `require', `load', or
-;; various file/io functions.  Clear it while starting, restore afterwards.
-(unless (or (daemonp) noninteractive init-file-debug)
+;; various file/io functions.  Clear it while starting (including daemon),
+;; restore afterwards.
+(unless (or noninteractive init-file-debug)
   (let ((old-value (default-toplevel-value 'file-name-handler-alist)))
     (put 'file-name-handler-alist 'initial-value (copy-sequence old-value))
     (set-default-toplevel-value 'file-name-handler-alist nil)
@@ -539,7 +540,7 @@ echo area 被裁的问题。
 
 ** The =init-emacs-util.el= module
 
-这一节是整份配置的宏地板：里面没有一个功能，只有后面二十几节都会用到的两个宏和两个 helper。它在
+这一节是整份配置的宏地板：里面没有一个功能，只有后面二十几节都会用到的三个宏和两个 helper。它在
 ~init.el~ 里排第一不是风格问题——~add-hook!~ 与 ~defadvice!~ 在后续每个模块里都在被调用，它们没定
 义，加载就会在第一个使用者处中断。两个宏都来自 DOOM Emacs，实现与注释一并保留，方便和上游对照。
 
@@ -646,6 +647,27 @@ DOCSTRING and BODY are as in `defun'.
        (dolist (targets (list ,@(nreverse where-alist)))
          (dolist (target (cdr targets))
            (advice-add target (car targets) #',symbol))))))
+#+end_src
+
+*** The =init-emacs-util.el= section for ~+setopt!~
+
+内置 ~setopt~ 是来自 =cus-edit.el= 的 autoload 宏：启动路径上第一次展开它就会把 ~cus-edit~、
+~wid-edit~、~icons~、~cus-load~、~cus-start~、~pp~ 一并拉进来（实测约 21 ms）。但启动期已加载库
+的 ~defcustom~ 其 ~custom-set~ 属性早已挂在符号上，~+setopt!~ 直接调用符号的 ~custom-set~ 回调
+（缺省退回 ~set-default~），既保留完整的 ~:set~ 语义（如 ~word-wrap-by-category~ 加载 ~kinsoku~、
+~treesit-enabled-modes~ 填充 ~major-mode-remap-alist~），又避免把整个 Custom UI 拉进启动路径。
+
+#+begin_src emacs-lisp :tangle core/init-emacs-util.el :mkdirp yes
+(defmacro +setopt! (&rest pairs)
+  "Set custom variables PAIRS via their `:set' handler without loading `cus-edit'."
+  (let (forms)
+    (while pairs
+      (let ((var (pop pairs))
+            (val (pop pairs)))
+        (push `(funcall (or (get ',var 'custom-set) #'set-default)
+                        ',var ,val)
+              forms)))
+    `(progn ,@(nreverse forms))))
 #+end_src
 
 *** The =init-emacs-util.el= section for ~+unfill-region~ and ~+enable-conservative-scrolling~
@@ -799,8 +821,9 @@ straight.el 自称「purely functional 的包管理器」：每个包的来源�
 方式——无独立 ~use-package~ 或希望与加载顺序彻底解耦的（~tramp~、~seq~、~jsonrpc~、~peg~）统一放进
 上一节的 ~straight-built-in-pseudo-packages~，其余有独立 ~use-package~ 块且早于依赖出现的（如
 ~project~、~eglot~、~flymake~）写 ~:straight (:type built-in)~，避免 straight 重复克隆 ELPA 镜像。
-同理，~use-package-always-defer~ 与 ~use-package-always-demand~ 按 ~daemonp~ 二选一——daemon 下全部
-立即加载（反正只启动一次），普通会话下全部延迟，启动更快。
+另外，~use-package-always-defer~ 统一为 ~t~、~use-package-always-demand~ 统一为 ~nil~（无论普通会话
+还是 daemon）：此前按 ~daemonp~ 开启 ~always-demand~ 会让 daemon 在监听 socket 前同步加载上百个包并
+触发 20 个子进程（实测 >5 秒）；统一延迟后 daemon 约 0.2 秒即可就绪，再交给下面的 ~once~ 在空闲时预热。
 
 + 包名（Emacs 内置）：~use-package~
 + Git 仓库：
@@ -808,8 +831,8 @@ straight.el 自称「purely functional 的包管理器」：每个包的来源�
 
 #+begin_src emacs-lisp :tangle core/init-emacs-straight.el :mkdirp yes
 ;; [use-package] config
-(setq use-package-always-demand (daemonp)
-      use-package-always-defer (not (daemonp))
+(setq use-package-always-demand nil
+      use-package-always-defer t
       use-package-expand-minimally t
       use-package-enable-imenu-support t)
 #+end_src
@@ -823,7 +846,8 @@ straight.el 自称「purely functional 的包管理器」：每个包的来源�
 本配置用它做增量加载：把延迟加载的工作摊到启动之后的一段时间里，节奏由 ~once-idle-timer~ 与
 ~once-incremental-run-interval~ 控制；~once-use-package-keyword-aliases~ 让后续模块可以写
 ~:require-incrementally~，不必每个包都改写法。~:files~ 里多带的 =once-use-package/*.el= 就是那个
-关键字别名层。daemon 下不启用增量加载——那种会话只启动一次，没有「启动之后」可摊。
+关键字别名层。普通会话与 daemon 统一启用增量加载（daemon 下空闲 1 秒即开始后台预热，普通会话等 5 秒），
+让 daemon 秒级开放 socket 后再在后台无感预热重包。
 
 + 包名（GitHub emacs-magus/once）：~once~
 + Git 仓库：
@@ -836,13 +860,12 @@ straight.el 自称「purely functional 的包管理器」：每个包的来源�
                    :files (:defaults "once-use-package/*.el"))
   :demand t
   :init
-  (setq once-idle-timer 5.0
+  (setq once-idle-timer (if (daemonp) 1.0 5.0)
         once-incremental-run-interval 0.5
         once-use-package-keyword-aliases '(:once-require-incrementally :require-incrementally))
   :config
   (require 'once-use-package)
-  (unless (daemonp)
-    (once-enable-incremental-loading)))
+  (once-enable-incremental-loading))
 #+end_src
 
 *** The =init-emacs-straight.el= section for ~straight-overview~
@@ -1012,8 +1035,9 @@ auto-save、elpa、ispell 个人词典、tramp-rpc 与 ghostel 的缓存目录�
  read-extended-command-predicate #'command-completion-default-include-p
  )
 
-;; Better wrapping for CJK (`setopt' triggers `:set' to load `kinsoku').
-(setopt word-wrap-by-category t)
+;; Better wrapping for CJK (`+setopt!' triggers `:set' to load `kinsoku'
+;; without autoloading `cus-edit').
+(+setopt! word-wrap-by-category t)
 #+end_src
 
 *** The =init-emacs-core.el= section to enable disabled commands
@@ -1066,7 +1090,8 @@ Emacs 把几个危险或容易被误触的命令标成 disabled，第一次调�
 ~format-time-string~ 的输出，进而影响格式串解析。
 
 tty 帧单独处理：编码系统是 per-frame 的，图形帧与终端帧可以共存，所以 ~+setup-tty-coding-system~
-挂在 ~tty-setup-hook~ 与 ~server-after-make-frame-hook~ 上，进每个帧时判断它是不是终端帧。
+挂在 ~tty-setup-hook~ 上，每次创建终端帧（含 ~emacsclient -t~）执行一次，避免再叠加
+~server-after-make-frame-hook~ 重复设置。
 
 #+begin_src emacs-lisp :tangle core/init-emacs-core.el :mkdirp yes
 ;; Encoding & locale
@@ -1076,7 +1101,7 @@ tty 帧单独处理：编码系统是 per-frame 的，图形帧与终端帧可�
 ;; core no longer touches it (handoff on 2026-11-21).
 (setq system-time-locale "C")
 
-(add-hook! (tty-setup-hook server-after-make-frame-hook)
+(add-hook! tty-setup-hook
   (defun +setup-tty-coding-system (&optional frame)
     "Use UTF-8 for keyboard input and terminal output in TTY frames."
     (let ((frame (or frame (selected-frame))))
@@ -1104,14 +1129,20 @@ advice 在规范化保存路径时摘掉 TRAMP 的 autoload handler，免得为�
 ;; History
 ;;; [save-place-mode] save place lastly visited
 (use-package saveplace
-  :hook (after-init . save-place-mode)
+  :init
+  (defun +saveplace-enable-once (&rest _)
+    (advice-remove #'after-find-file #'+saveplace-enable-once)
+    (unless (bound-and-true-p save-place-mode)
+      (save-place-mode 1)))
+  (advice-add #'after-find-file :before #'+saveplace-enable-once)
+  (run-with-idle-timer 1.5 nil #'+saveplace-enable-once)
   :config
   ;; The :set function arms the timer, but only while the mode is on.
   ;; `setq' stores the number and never calls it.
   (add-hook 'save-place-mode-hook
             (defun +save-place-set-autosave-interval-h ()
               (when save-place-mode
-                (setopt save-place-autosave-interval 1000))))
+                (+setopt! save-place-autosave-interval 1000))))
 
   ;; Avoid autoloading TRAMP when normalizing saved remote paths, while keeping
   ;; other file name handlers active.
@@ -1149,16 +1180,24 @@ File 菜单里的子项、以及列出成 buffer 的 ~recentf-open-files~（这�
 ;;; [recentf] recently visited files
 (use-package recentf
   :bind (("C-x C-r" . recentf-open-files))
-  :hook (after-init . recentf-mode)
+  :init
+  (defun +recentf-enable-once (&rest _)
+    (remove-hook 'find-file-hook #'+recentf-enable-once)
+    (advice-remove #'consult-buffer #'+recentf-enable-once)
+    (unless (bound-and-true-p recentf-mode)
+      (recentf-mode 1)))
+  (add-hook 'find-file-hook #'+recentf-enable-once -90)
+  (advice-add #'consult-buffer :before #'+recentf-enable-once)
+  (run-with-idle-timer 1.0 nil #'+recentf-enable-once)
   :config
   ;; Set `recentf-auto-cleanup' before `recentf-mode' executes its body so
   ;; startup cleanup is actually skipped; `recentf-autosave-interval' needs
-  ;; `setopt' after the mode activates to arm its timer.
+  ;; `+setopt!' after the mode activates to arm its timer.
   (setq recentf-auto-cleanup 'never)
   (add-hook 'recentf-mode-hook
             (defun +recentf-set-autosave-options-h ()
               (when recentf-mode
-                (setopt recentf-autosave-interval 1000))))
+                (+setopt! recentf-autosave-interval 1000))))
   (setq recentf-max-saved-items 200
         recentf-exclude (list "/\\.cache/" "/\\.cask/" "/url/" "COMMIT_EDITMSG\\'" "/bookmarks\\'"
                               "/\\.?ido\\.last\\'" "\\.revive\\'" "/G?TAGS\\'" "/\\.elfeed/"
@@ -1200,7 +1239,13 @@ kill-ring 里带属性的字符串会显著撑大历史文件。
 #+begin_src emacs-lisp :tangle core/init-emacs-core.el :mkdirp yes
 ;;; [savehist] Save variables to file
 (use-package savehist
-  :hook (after-init . savehist-mode)
+  :init
+  (defun +savehist-enable-once (&rest _)
+    (remove-hook 'minibuffer-setup-hook #'+savehist-enable-once)
+    (unless (bound-and-true-p savehist-mode)
+      (savehist-mode 1)))
+  (add-hook 'minibuffer-setup-hook #'+savehist-enable-once -90)
+  (run-with-idle-timer 1.0 nil #'+savehist-enable-once)
   :config
   (setq savehist-additional-variables '(kill-ring
                                         search-ring
@@ -1210,7 +1255,7 @@ kill-ring 里带属性的字符串会显著撑大历史文件。
   (add-hook 'savehist-mode-hook
             (defun +savehist-set-autosave-interval-h ()
               (when savehist-mode
-                (setopt savehist-autosave-interval 1000))))
+                (+setopt! savehist-autosave-interval 1000))))
 
   (defadvice! +savehist-clean-values-a (save &rest args)
     :around #'savehist-save
@@ -1237,7 +1282,13 @@ kill-ring 里带属性的字符串会显著撑大历史文件。
 #+begin_src emacs-lisp :tangle core/init-emacs-core.el :mkdirp yes
 ;; [so-long] Workaround for long one-line file
 (use-package so-long
-  :hook ((after-init . global-so-long-mode))
+  :init
+  (defun +so-long-enable-once (&rest _)
+    (advice-remove #'after-find-file #'+so-long-enable-once)
+    (unless (bound-and-true-p global-so-long-mode)
+      (global-so-long-mode 1)))
+  (advice-add #'after-find-file :before #'+so-long-enable-once)
+  (run-with-idle-timer 1.5 nil #'+so-long-enable-once)
   :config
   (dolist (mode '(conf-mode text-mode))
     (add-to-list 'so-long-target-modes mode))
@@ -1367,7 +1418,7 @@ buffer-local 的 ~hl-line-mode~，所以下面同时 advice ~global-hl-line-high
 ;; [glyphless-display] Suppress zero-width format/variation characters on TTY.
 ;; `glyphless-char-display-control' is built-in; do NOT hook `glyphless-display-mode'
 ;; (a buffer-local mode that forces acronym boxes like "VS16"/"ZWJ").
-(setopt glyphless-char-display-control
+(+setopt! glyphless-char-display-control
         '((format-control . zero-width)
           (variation-selectors . zero-width)
           (no-font . hex-code)))
@@ -1544,7 +1595,13 @@ MessagePack-RPC 通信，把「多次 shell 往返」压成一次批量请求，
 #+begin_src emacs-lisp :tangle core/init-emacs-core.el :mkdirp yes
 ;; [minibuffer]
 (use-package minibuffer
-  :hook (after-init . minibuffer-electric-default-mode)
+  :init
+  (defun +minibuffer-eldef-enable-once ()
+    (remove-hook 'minibuffer-setup-hook #'+minibuffer-eldef-enable-once)
+    (unless (bound-and-true-p minibuffer-electric-default-mode)
+      (minibuffer-electric-default-mode 1)))
+  (add-hook 'minibuffer-setup-hook #'+minibuffer-eldef-enable-once -90)
+  (run-with-idle-timer 1.0 nil #'+minibuffer-eldef-enable-once)
   :config
   (setq minibuffer-default-prompt-format " [%s]" ; shorten " (default %s)" => " [%s]"
         ;; One frame one minibuffer.
@@ -1583,12 +1640,14 @@ inferior lisp 等都建在它上面，共享同一套交互与按键。
 README 的问题陈述是「命令在 shell 里能用，在 Emacs 里不能」：GUI 启动的 Emacs 只继承极简环境变
 量，这个包的做法是让用户的 shell 把这些变量打印出来，再复制进 Emacs。
 
-本配置的场合是 macOS GUI / daemon 配合 Nix：在图形帧或 daemon 下才调用
-~exec-path-from-shell-initialize~（TTY ~emacs -nw~ 已继承终端环境，不必在启动期同步起子 shell），
-并按 Nix profile / Homebrew 常见路径显式探测 ~fish~（避免 GUI 启动时极简 PATH 找不到 Nix 的
-~fish~ 而静默回退到 ~/bin/zsh~），变量白名单只取真正需要的那几个（~PATH~、~MANPATH~、
-~PKG_CONFIG_PATH~、两个 ~NIX_*~、几个 ~JAVA_*~）。不把条件写在顶层 ~:unless~ 上，是为了让
-~--batch~ 下执行 ~straight-freeze-versions~ 时依然能保留该包的锁文件条目。
+本配置的场合是 macOS GUI / daemon 配合 Nix：在图形帧或 daemon 下才同步 shell 环境（TTY ~emacs -nw~
+已继承终端环境，不必在启动期同步起子 shell），并按 Nix profile / Homebrew 常见路径显式探测 ~fish~（避免
+GUI 启动时极简 PATH 找不到 Nix 的 ~fish~ 而静默回退到 ~/bin/zsh~），变量白名单只取真正需要的那几个
+（~PATH~、~MANPATH~、~PKG_CONFIG_PATH~、两个 ~NIX_*~、几个 ~JAVA_*~）。为消除每次启动同步拉起子 shell
+的 ~38–46 ms 耗时，首次成功获取后会把这 9 个变量缓存到 =var/exec-path-cache.el=：之后启动直接读取缓存
+（<1 ms），并在空闲 3 秒后通过异步 ~make-process~ 后台刷新缓存（无阻塞，若 Nix 切换代际导致变量变化则
+自动更新环境并重写缓存）；随时也可手动 ~M-x +exec-path-refresh-cache~ 刷新。不把条件写在顶层 ~:unless~
+上，是为了让 ~--batch~ 下执行 ~straight-freeze-versions~ 时依然能保留该包的锁文件条目。
 
 + 包名（MELPA）：~exec-path-from-shell~
 + Git 仓库：
@@ -1600,6 +1659,92 @@ README 的问题陈述是「命令在 shell 里能用，在 Emacs 里不能」�
 (use-package exec-path-from-shell
   :straight t
   :init
+  (defconst +exec-path-cache-file
+    (no-littering-expand-var-file-name "exec-path-cache.el")
+    "Cached shell environment alist for fast GUI/daemon startup.")
+
+  (defun +exec-path--append-fallbacks ()
+    "Append Homebrew fallback dirs to `exec-path' and `PATH' without overriding Nix."
+    ;; AFTER `exec-path-from-shell-initialize', because it replaces PATH wholesale
+    ;; (and with `exec-path-from-shell-arguments' nil the login files never load,
+    ;; so Homebrew is missing).  gpg and pinentry live in Homebrew, and without
+    ;; gpg `epg-configuration' fails with "no usable configuration" — which
+    ;; silently breaks every authinfo.gpg lookup (mu4e's mail credentials).
+    ;; Appended, not prepended: Nix keeps priority, Homebrew is only a fallback.
+    ;; Guarded so non-Homebrew machines are unaffected.
+    (dolist (dir '("/opt/homebrew/bin" "/opt/homebrew/sbin" "/usr/local/bin"))
+      (when (and (file-directory-p dir) (not (member dir exec-path)))
+        (add-to-list 'exec-path dir t)
+        (setenv "PATH" (concat (getenv "PATH") path-separator dir)))))
+
+  (defun +exec-path--apply-alist (alist)
+    "Apply cached (VAR . VAL) ALIST to Emacs's environment and `exec-path'."
+    (dolist (pair alist)
+      (when (stringp (cdr pair))
+        (setenv (car pair) (cdr pair))
+        (when (string= (car pair) "PATH")
+          (setq exec-path (append (parse-colon-path (cdr pair))
+                                  (list exec-directory))))))
+    (+exec-path--append-fallbacks))
+
+  (defun +exec-path--write-cache (alist)
+    "Persist shell environment ALIST to `+exec-path-cache-file'."
+    (make-directory (file-name-directory +exec-path-cache-file) t)
+    (with-temp-file +exec-path-cache-file
+      (let ((print-length nil)
+            (print-level nil))
+        (prin1 alist (current-buffer)))))
+
+  (defun +exec-path--read-cache ()
+    "Return cached environment alist, or nil if absent/unreadable."
+    (when (file-readable-p +exec-path-cache-file)
+      (ignore-errors
+        (with-temp-buffer
+          (insert-file-contents +exec-path-cache-file)
+          (read (current-buffer))))))
+
+  (defun +exec-path-refresh-cache ()
+    "Asynchronously refresh `+exec-path-cache-file' from the configured shell."
+    (interactive)
+    (let* ((shell exec-path-from-shell-shell-name)
+           (vars exec-path-from-shell-variables)
+           (sh-script
+            (concat
+             "exec /bin/sh -c '"
+             "for v in \"$@\"; do "
+             "eval \"val=\\${$v-__EPFS_UNSET__}\"; "
+             "if [ \"$val\" != \"__EPFS_UNSET__\" ]; then "
+             "/usr/bin/printf \"%s\\037%s\\000\" \"$v\" \"$val\"; "
+             "fi; done' sh "
+             (mapconcat #'shell-quote-argument vars " ")))
+           (buf (generate-new-buffer " *exec-path-refresh*")))
+      (make-process
+       :name "exec-path-refresh"
+       :buffer buf
+       :command (list shell "-c" sh-script)
+       :connection-type 'pipe
+       :noquery t
+       :sentinel
+       (lambda (proc _event)
+         (when (eq (process-status proc) 'exit)
+           (unwind-protect
+               (when (zerop (process-exit-status proc))
+                 (let ((raw (with-current-buffer (process-buffer proc)
+                              (buffer-string)))
+                       (alist nil))
+                   (dolist (entry (split-string raw "\0" t))
+                     (let ((sep (string-search "\x1f" entry)))
+                       (when sep
+                         (push (cons (substring entry 0 sep)
+                                     (substring entry (1+ sep)))
+                               alist))))
+                   (setq alist (nreverse alist))
+                   (when (and alist (not (equal alist (+exec-path--read-cache))))
+                     (+exec-path--write-cache alist)
+                     (+exec-path--apply-alist alist))))
+             (when (buffer-live-p (process-buffer proc))
+               (kill-buffer (process-buffer proc)))))))))
+
   (when (or (display-graphic-p) (daemonp))
     (setq exec-path-from-shell-shell-name
           (or (executable-find "fish")
@@ -1616,21 +1761,20 @@ README 的问题陈述是「命令在 shell 里能用，在 Emacs 里不能」�
           '("PATH" "MANPATH" "PKG_CONFIG_PATH"
             "NIX_SSL_CERT_FILE" "NIX_PATH"
             "JAVA_HOME" "JAVA21_HOME" "JAVA26_HOME" "JDTLS_JAVA_HOME"))
-    ;; External programs can be needed by mode hooks during startup, so import
-    ;; the shell environment before the rest of the configuration loads.
-    (exec-path-from-shell-initialize))
-  (unless noninteractive
-    ;; AFTER `exec-path-from-shell-initialize', because it replaces PATH wholesale
-    ;; (and with `exec-path-from-shell-arguments' nil the login files never load,
-    ;; so Homebrew is missing).  gpg and pinentry live in Homebrew, and without
-    ;; gpg `epg-configuration' fails with "no usable configuration" — which
-    ;; silently breaks every authinfo.gpg lookup (mu4e's mail credentials).
-    ;; Appended, not prepended: Nix keeps priority, Homebrew is only a fallback.
-    ;; Guarded so non-Homebrew machines are unaffected.
-    (dolist (dir '("/opt/homebrew/bin" "/opt/homebrew/sbin" "/usr/local/bin"))
-      (when (and (file-directory-p dir) (not (member dir exec-path)))
-        (add-to-list 'exec-path dir t)
-        (setenv "PATH" (concat (getenv "PATH") path-separator dir))))))
+    (if-let* ((cached (+exec-path--read-cache)))
+        (progn
+          (+exec-path--apply-alist cached)
+          (run-with-idle-timer 3.0 nil #'+exec-path-refresh-cache))
+      ;; First launch (no cache yet): run synchronously and persist cache.
+      (exec-path-from-shell-initialize)
+      (+exec-path--write-cache
+       (delq nil (mapcar (lambda (v)
+                           (when-let* ((val (getenv v)))
+                             (cons v val)))
+                         exec-path-from-shell-variables)))
+      (+exec-path--append-fallbacks)))
+  (unless (or noninteractive (display-graphic-p) (daemonp))
+    (+exec-path--append-fallbacks)))
 #+end_src
 
 *** The =init-emacs-core.el= section for ~posframe~
@@ -2117,10 +2261,12 @@ per-keystroke 的无用转义写入；后者对 ~xterm-256color~ 默认关闭（
 秒）。=setSelection= 不受影响，kill 的内容仍会用 OSC 52 写进系统剪贴板；从系统剪贴板往
 Emacs 里粘，用终端自己的 bracketed paste（Cmd+V / 终端粘贴）即可。
 
-~xterm-query-timeout~ 在这里显式降到 0.2 秒。herdr 不转发 OSC 10/11 的回包（实测查询字符
-被原样打到屏幕上、终端没有应答），而终端初始化阶段的能力查询是同步的，每个无回包查询都要等满
-这个超时；默认的 2 秒让 `emacsclient -t` 的 attach 多等约 4 秒。0.2 秒既够正常终端回包，也让
-herdr 场景的等待可忽略。herdr 保持官方默认配置，不做任何改动。
+~xterm-query-timeout~ 在这里显式降到 0.2 秒，并同时设 ~xterm-mouse-mode-called t~。herdr 不转发
+OSC 10/11 与 XTVERSION（~\e[>0q~）查询回包：Emacs 31.1 的 ~xterm--init~ 在 ~xterm-mouse-mode-called~
+为 ~nil~ 且 ~TERM~ 不是 alacritty/contour（Herdr 为 ~xterm-256color~）时，会硬编码 0.1 秒超时同步发
+~\e[>0q~ 探测是否自动启用鼠标，导致每次 Herdr 呼叫 ~emacsclient -t~ 都在主线程白卡 100 ms；本配置本就不在
+TTY 启用 ~xterm-mouse-mode~，将 ~xterm-mouse-mode-called~ 置为 ~t~ 可彻底跳过该同步查询。herdr 保持
+官方默认配置，不做任何改动。
 
 已删除（2026-11-27）：~+xterm-report-background~ 手动查询入口（OSC 11 查终端背景色，交给
 ~xterm--set-background-mode~ 后再调 ~+load-theme~）。主题固定后它已无消费者，连同
@@ -2135,10 +2281,11 @@ herdr 场景的等待可忽略。herdr 保持官方默认配置，不做任何�
 (use-package term/xterm
   :init
   (setq xterm-extra-capabilities '(modifyOtherKeys setSelection)
-        ;; herdr 不转发 OSC 10/11 查询的回包（2026-11-25 实测：查询字符被原样
-        ;; 打到屏幕上、没有应答）。终端初始化时每个同步查询都会白等满
-        ;; `xterm-query-timeout'，默认 2 秒让 `emacsclient -t' 的 attach 多等
-        ;; 约 4 秒。0.2 秒足够接住正常终端的回包，也把无回包场景压到可忽略。
+        ;; herdr 不转发 OSC 10/11 与 XTVERSION (\e[>0q) 查询回包。
+        ;; Emacs 31.1 在 `xterm-mouse-mode-called' 为 nil 时会硬编码 0.1s 超时
+        ;; 同步发 \e[>0q，导致每次 Herdr 呼叫 `emacsclient -t' 卡顿 100ms；
+        ;; 本配置不启用 TTY 鼠标模式，设为 t 直接跳过 XTVERSION 查询。
+        xterm-mouse-mode-called t
         xterm-query-timeout 0.2))
 #+end_src
 
@@ -2216,13 +2363,16 @@ Emacs 本体，关掉最后一个帧自然退出，出问题重启的也是一�
 ;; [server] Raise the listen backlog: `:server t' means QLEN defaults to 5,
 ;; so a burst of emacsclient connections can be refused while Emacs is busy.
 ;; Only the server socket is rewritten; other network servers are untouched.
-;; Takes effect on the next `server-start' (i.e. after an Emacs restart).
-(defadvice! +server-large-backlog-a (fn &rest args)
-  :around #'make-network-process
+;; Bind `native-comp-enable-subr-trampolines' nil when installing the advice
+;; so advising the C primitive does not eagerly load `comp' (~28ms); `server-start'
+;; calls `(apply #'make-network-process ...)' indirectly and still hits it.
+(defun +server-large-backlog-a (fn &rest args)
   (if (and (eq (plist-get args :server) t)
            (equal (plist-get args :name) server-name))
       (apply fn (plist-put args :server 128))
     (apply fn args)))
+(let ((native-comp-enable-subr-trampolines nil))
+  (advice-add #'make-network-process :around #'+server-large-backlog-a))
 (unless (or (server-running-p) (daemonp))
   (server-start))
 #+end_src
@@ -2367,8 +2517,9 @@ mode 都挂在 ~liberime-after-start~ 上，启动时机交给 liberime。~:stra
 hook runs.  An empty title leaves input active and hides the mark."
     (setq current-input-method-title ""))
   (add-hook 'input-method-activate-hook #'+ime-hide-input-method-title)
-  (defvar +sis--last-cursor-state nil
-    "Cached (FRAME BUFFER INPUT-METHOD) to avoid redundant cursor color updates.")
+  ;; Cache cursor state per frame via frame parameter `+sis-cursor-state' so
+  ;; switching between GUI and Herdr TTY frames via `emacs-call' does not bust
+  ;; a single global cache and emit redundant OSC 12 escapes.
   (add-hook! buffer-list-update-hook
     (defun +sis-refresh-cursor-color (&optional force)
       (when sis-global-cursor-color-mode
@@ -2377,9 +2528,10 @@ hook runs.  An empty title leaves input active and hides the mark."
           (when (or (minibufferp buf)
                     (not (string-prefix-p " " (buffer-name buf))))
             (with-current-buffer buf
-              (let ((state (list frame buf current-input-method)))
-                (when (or force (not (equal state +sis--last-cursor-state)))
-                  (setq +sis--last-cursor-state state)
+              (let ((state (cons buf current-input-method)))
+                (when (or force
+                          (not (equal state (frame-parameter frame '+sis-cursor-state))))
+                  (set-frame-parameter frame '+sis-cursor-state state)
                   (sis--get)
                   (sis--update-cursor-color)))))))))
 
@@ -2413,16 +2565,23 @@ so `set-cursor-color' calls during input-source switches cannot overwrite it."
                        (not (string-prefix-p "unspecified" other-color)))
                   other-color
                 sis-other-cursor-color)))
-        (setq +sis--last-cursor-state
-              (list frame buf (buffer-local-value 'current-input-method buf)))
+        (set-frame-parameter frame '+sis-cursor-state
+                             (cons buf (buffer-local-value 'current-input-method buf)))
         (apply fn args))))
 
-  (add-hook! (enable-theme-functions server-after-make-frame-hook) :unless-daemonp-call-immediately
+  ;; Theme change affects every live frame; a new emacsclient frame only needs
+  ;; its own cursor initialized (avoiding cross-frame GUI cursor churn & TTY OSC 12 bursts).
+  (add-hook! enable-theme-functions :unless-daemonp-call-immediately
     (defun +sis-set-cursor-color (&rest _)
       (dolist (frame (frame-list))
         (when (frame-live-p frame)
           (with-selected-frame frame
             (+sis-refresh-cursor-color t))))))
+
+  (add-hook! server-after-make-frame-hook
+    (defun +sis-set-cursor-color-for-frame (&rest _)
+      (when (frame-live-p (selected-frame))
+        (+sis-refresh-cursor-color t))))
 
   ;; Recover the terminal cursor color when leaving Emacs (TUI only, skip batch).
   (add-hook! kill-emacs-hook
@@ -2528,7 +2687,7 @@ LevelDB SSTable 引发鼠须管 compaction 报错。=~/.config/emacs/rime/= 中�
     (use-package liberime
       :straight (liberime :type git :host github :repo "emacs-rime/liberime"
                           :pre-build ("make"))
-      :require-incrementally (t)
+      :require-incrementally t
       :init
       (setq liberime-shared-data-dir (expand-file-name "rime/" user-emacs-directory)
             liberime-user-data-dir liberime-shared-data-dir)
@@ -2823,13 +2982,19 @@ GUI 帧恒用亮色 ~modus-operandi~，TUI 帧恒用暗色 ~modus-vivendi~，同
     (when vars (apply #'custom-theme-set-variables 'modus-dual (nreverse vars)))
     (provide-theme 'modus-dual)))
 
-(defun +modus-dual--sync-bg (&optional frame)
-  "Sync FRAME's `background-mode' for `modus-dual' (resistant to OSC 11)."
-  (let* ((f (or frame (selected-frame))) (gui (display-graphic-p f))
+(defun +modus-dual--sync-bg (&optional frame keep-face-specs)
+  "Sync FRAME's `background-mode' for `modus-dual' (resistant to OSC 11).
+When KEEP-FACE-SPECS is non-nil (during `tty-setup-hook'), skip eager face
+recalculation because `face-set-after-frame-default' runs right after."
+  (let* ((f (or frame (selected-frame)))
+         (gui (display-graphic-p f))
          (mode (or (get 'modus-dual (if gui 'graphic 'tty)) (if gui 'light 'dark))))
-    (setq frame-background-mode nil)
-    (set-terminal-parameter f 'background-mode mode)
-    (frame-set-background-mode f)))
+    (unless (and (null frame-background-mode)
+                 (eq (terminal-parameter f 'background-mode) mode)
+                 (eq (frame-parameter f 'background-mode) mode))
+      (setq frame-background-mode nil)
+      (set-terminal-parameter f 'background-mode mode)
+      (frame-set-background-mode f keep-face-specs))))
 
 (add-hook! enable-theme-functions :depth -50
   (defun +modus-dual--on-enable (theme)
@@ -2856,14 +3021,20 @@ GUI 帧恒用亮色 ~modus-operandi~，TUI 帧恒用暗色 ~modus-vivendi~，同
   (interactive)
   (+load-theme 'modus-dual t))
 
+(defun +load-theme-for-tty ()
+  "Pre-set `background-mode' during `tty-setup-hook' before face defaults run."
+  (cond ((null custom-enabled-themes) (+load-theme))
+        ((memq 'modus-dual custom-enabled-themes)
+         (+modus-dual--sync-bg (selected-frame) t))))
+
 (defun +load-theme-for-frame (&optional frame)
   "Ensure default theme on startup and sync `modus-dual' `background-mode'."
   (with-selected-frame (or frame (selected-frame))
     (cond ((null custom-enabled-themes) (+load-theme))
           ((memq 'modus-dual custom-enabled-themes) (+modus-dual--sync-bg)))))
 
-(add-hook! tty-setup-hook :depth 90 :unless-daemonp-call-immediately #'+load-theme-for-frame)
-(add-hook! after-make-frame-functions #'+load-theme-for-frame)
+(add-hook! tty-setup-hook :depth 90 #'+load-theme-for-tty)
+(add-hook! after-make-frame-functions :unless-daemonp-call-immediately #'+load-theme-for-frame)
 #+end_src
 
 *** The =init-emacs-theme.el= section to provide the feature
@@ -2926,7 +3097,7 @@ telega、elfeed、mu4e 与 ghostel 等流式/阅读界面（行号没有意义�
 
 #+begin_src emacs-lisp :tangle core/init-emacs-ui.el :mkdirp yes
 ;; [Line & column numbers] relative line numbers, plus column number in mode-line
-(setopt display-line-numbers-type 'relative)
+(+setopt! display-line-numbers-type 'relative)
 (global-display-line-numbers-mode 1)
 (column-number-mode 1)
 
@@ -3012,15 +3183,19 @@ client 帧会把这些组件恢复回来，代码注释里的 workaround 就是�
       use-dialog-box nil)
 
 
-;; Disable menu/tool/scroll bars in daemon/client frames
+;; Disable menu/tool/scroll bars in daemon/client frames (no-op if already off)
 (add-hook! after-make-frame-functions
   (defun +disable-frame-chrome (&optional frame)
     "Keep daemon/client frames from restoring menu/tool/scroll bars."
     (let ((frame (or frame (selected-frame))))
       (when (frame-live-p frame)
-        (set-frame-parameter frame 'menu-bar-lines 0)
-        (set-frame-parameter frame 'tool-bar-lines 0)
-        (set-frame-parameter frame 'vertical-scroll-bars nil)))))
+        (unless (eql (frame-parameter frame 'menu-bar-lines) 0)
+          (set-frame-parameter frame 'menu-bar-lines 0))
+        (when (display-graphic-p frame)
+          (unless (eql (frame-parameter frame 'tool-bar-lines) 0)
+            (set-frame-parameter frame 'tool-bar-lines 0))
+          (when (frame-parameter frame 'vertical-scroll-bars)
+            (set-frame-parameter frame 'vertical-scroll-bars nil)))))))
 #+end_src
 
 *** The =init-emacs-ui.el= section for the minibuffer and ~mb-depth~
@@ -3046,13 +3221,19 @@ docstring 明说只有在 ~enable-recursive-minibuffers~ 非 nil 时才有用，
 (setq enable-recursive-minibuffers t
       echo-keystrokes 0.02)
 (use-package mb-depth
-  :hook (after-init . minibuffer-depth-indicate-mode))
+  :init
+  (defun +mb-depth-enable-once ()
+    (remove-hook 'minibuffer-setup-hook #'+mb-depth-enable-once)
+    (unless (bound-and-true-p minibuffer-depth-indicate-mode)
+      (minibuffer-depth-indicate-mode 1)))
+  (add-hook 'minibuffer-setup-hook #'+mb-depth-enable-once -90)
+  (run-with-idle-timer 1.0 nil #'+mb-depth-enable-once))
 ;; Keep the cursor out of the read-only portions of the minibuffer.
-;; `setopt' triggers `minibuffer-prompt-properties--setter', which installs
-;; `cursor-intangible-mode' on `minibuffer-setup-hook'.
-(setopt minibuffer-prompt-properties '(read-only t
-                                       cursor-intangible t
-                                       face minibuffer-prompt))
+;; `+setopt!' triggers `minibuffer-prompt-properties--setter', which installs
+;; `cursor-intangible-mode' on `minibuffer-setup-hook' without loading `cus-edit'.
+(+setopt! minibuffer-prompt-properties '(read-only t
+                                         cursor-intangible t
+                                         face minibuffer-prompt))
 ;; Allow emacs to query passphrase through minibuffer
 (setq epg-pinentry-mode 'loopback)
 #+end_src
@@ -3092,21 +3273,27 @@ charset 会把 Latin 字体一起顶掉，所以没有那样做。
                       :weight 'unspecified
                       :slant 'unspecified))
 
+(defvar +org-font-available 'unchecked
+  "Cached result of checking whether `+org-font' is installed.")
+
 (add-hook! org-mode-hook
   (defun +org-set-buffer-font ()
     "Set this Org buffer's face to `+org-font' when available."
-    (when (and (display-graphic-p)
-               (find-font (font-spec :family "PragmataPro Liga")))
-      (let ((face 'org-mode-font-face))
-        (unless (facep face)
-          (make-face face))
-        (set-face-attribute face nil :font +org-font)
-        (buffer-face-set face)))))
+    (when (display-graphic-p)
+      (when (eq +org-font-available 'unchecked)
+        (setq +org-font-available
+              (not (null (find-font (font-spec :family "PragmataPro Liga"))))))
+      (when +org-font-available
+        (let ((face 'org-mode-font-face))
+          (unless (facep face)
+            (make-face face)
+            (set-face-attribute face nil :font +org-font))
+          (buffer-face-set face))))))
 
 (add-hook! server-after-make-frame-hook :unless-daemonp-call-immediately
   (defun +setup-fonts ()
-    "Setup fonts, falling back cleanly when preferred fonts are not installed."
-    (when (display-graphic-p)
+    "Setup global GUI fonts once, falling back cleanly when preferred fonts are absent."
+    (when (and (display-graphic-p) (not +default-fontset-configured-p))
       (when-let* ((font (seq-find (lambda (name)
                                     (find-font (font-spec :name name)))
                                   (list +default-font "SF Mono 14" "Menlo 14"))))
@@ -3118,24 +3305,21 @@ charset 会把 Latin 字体一起顶掉，所以没有那样做。
         (dolist (charset '(han kana hangul cjk-misc bopomofo))
           (set-fontset-font t charset (font-spec :family "LXGW WenKai"))))
 
-      ;; Symbol and emoji entries are prepended. Repeating that on every
-      ;; frame would stack the same fallbacks.
-      (unless +default-fontset-configured-p
-        (setq use-default-font-for-symbols nil)
-        (let (chosen)
-          (dolist (family '("PragmataPro" "Apple Symbols"))
-            (when (and (not chosen)
-                       (find-font (font-spec :family family)))
-              (set-fontset-font t 'symbol (font-spec :family family) nil 'prepend)
-              (setq chosen t))))
-        (when (find-font (font-spec :family "Apple Color Emoji"))
-          (let ((spec (font-spec :family "Apple Color Emoji")))
-            ;; Also cover EYE and CARD INDEX DIVIDERS, which macOS otherwise
-            ;; draws as text. Do not use the `unicode' charset: that overrides
-            ;; the Latin font.
-            (dolist (target '(emoji #x1F441 #x1F5C2))
-              (set-fontset-font t target spec))))
-        (setq +default-fontset-configured-p t)))))
+      (setq use-default-font-for-symbols nil)
+      (let (chosen)
+        (dolist (family '("PragmataPro" "Apple Symbols"))
+          (when (and (not chosen)
+                     (find-font (font-spec :family family)))
+            (set-fontset-font t 'symbol (font-spec :family family) nil 'prepend)
+            (setq chosen t))))
+      (when (find-font (font-spec :family "Apple Color Emoji"))
+        (let ((spec (font-spec :family "Apple Color Emoji")))
+          ;; Also cover EYE and CARD INDEX DIVIDERS, which macOS otherwise
+          ;; draws as text. Do not use the `unicode' charset: that overrides
+          ;; the Latin font.
+          (dolist (target '(emoji #x1F441 #x1F5C2))
+            (set-fontset-font t target spec))))
+      (setq +default-fontset-configured-p t))))
 #+end_src
 
 *** The =init-emacs-ui.el= section for smooth scrolling
@@ -3152,7 +3336,7 @@ Emacs，终端自己的 Shift+滚轮行为照旧由终端处理，这一项在�
 
 #+begin_src emacs-lisp :tangle core/init-emacs-ui.el :mkdirp yes
 ;; Smooth Scroll (less "jumpy" than defaults)
-(setopt mouse-wheel-scroll-amount '(2 ((shift) . hscroll)))
+(+setopt! mouse-wheel-scroll-amount '(2 ((shift) . hscroll)))
 (setq mouse-wheel-scroll-amount-horizontal 1
       mouse-wheel-progressive-speed nil)
 #+end_src
@@ -3214,8 +3398,14 @@ MonoLisaCode，实际字体是 PragmataPro Liga，表没动）。Org 必须排�
   ;; Org hides emphasis delimiters with text properties.  Font ligatures can
   ;; still shape those invisible delimiters together with visible content
   ;; (for example, the final `*=' in `=path/**='), leaking part of the hidden
-  ;; delimiter into the rendered glyph.  Keep ligatures out of Org buffers.
-  :hook (prog-mode . ligature-mode)
+  ;; delimiter into the rendered glyph.  Keep ligatures out of Org buffers, and
+  ;; skip TTY frames where font ligatures cannot render.
+  :preface
+  (defun +ligature-mode-maybe ()
+    "Enable `ligature-mode' only on graphical frames."
+    (when (display-graphic-p)
+      (ligature-mode 1)))
+  :hook (prog-mode . +ligature-mode-maybe)
   :config
   ;; Enable MonoLisaCode ligatures in programming modes
   (ligature-set-ligatures '(prog-mode)
@@ -3433,7 +3623,7 @@ symbol-overlay 之类）不会被盖掉。同一处的 ~hl-line-sticky-flag nil~
   (setq show-paren-when-point-in-periphery t
         show-paren-context-when-offscreen t
         blink-matching-paren-highlight-offscreen t)
-  (setopt show-paren-delay 0.2))
+  (+setopt! show-paren-delay 0.2))
 #+end_src
 
 *** The =init-emacs-highlight.el= section for ~whitespace~
@@ -3833,10 +4023,10 @@ telega 段另外收窄了成本：原实现每个未读事件都 ~(telega-chats-
         tab-bar-new-tab-choice "*scratch*"
         tab-bar-tab-name-truncated-max 20
         tab-bar-auto-width nil)
-  (setopt tab-bar-close-button-show nil
-          tab-bar-tab-hints t
-          tab-bar-show 1
-          tab-bar-select-tab-modifiers '(meta))
+  (+setopt! tab-bar-close-button-show nil
+            tab-bar-tab-hints t
+            tab-bar-show 1
+            tab-bar-select-tab-modifiers '(meta))
 
   ;; truncate for [tab name] and add count
   (setq tab-bar-tab-name-format-functions
@@ -3848,9 +4038,9 @@ telega 段另外收窄了成本：原实现每个未读事件都 ~(telega-chats-
   (defvar +tab-bar-telega-indicator-cache nil)
   (defvar +tab-bar-org-agenda-indicator-cache nil)
 
-  (setopt tab-bar-format '((lambda () +tab-bar-org-agenda-indicator-cache)
-                           (lambda () +tab-bar-telega-indicator-cache)
-                           tab-bar-format-tabs))
+  (+setopt! tab-bar-format '((lambda () +tab-bar-org-agenda-indicator-cache)
+                             (lambda () +tab-bar-telega-indicator-cache)
+                             tab-bar-format-tabs))
 
   (with-eval-after-load 'agent-shell-attention
     (add-to-list 'tab-bar-format 'agent-shell-attention-tab-bar-format))
@@ -3909,10 +4099,10 @@ telega 段另外收窄了成本：原实现每个未读事件都 ~(telega-chats-
                 telega-online-status-hook)
       #'+tab-bar-telega-indicator-update))
 
-  ;; WORKAROUND: fresh tab-bar for daemon
+  ;; WORKAROUND: fresh tab-bar for daemon/client frames (scoped to selected frame)
   (add-hook! (server-after-make-frame-hook window-setup-hook) :call-immediately
     (defun +refresh-tab-bar (&rest _)
-      (tab-bar--update-tab-bar-lines)
+      (tab-bar--update-tab-bar-lines (list (selected-frame)))
       (force-mode-line-update))))
 #+end_src
 
@@ -4891,7 +5081,13 @@ buffer-local 变量，把「这个项目怎么排」从个人偏好里分离出�
 #+begin_src emacs-lisp :tangle core/init-emacs-edit.el :mkdirp yes
 ;; [editorconfig] Respect project-local formatting rules
 (use-package editorconfig
-  :hook (after-init . editorconfig-mode))
+  :init
+  (defun +editorconfig-enable-once (&rest _)
+    (advice-remove #'find-file-noselect #'+editorconfig-enable-once)
+    (unless (bound-and-true-p editorconfig-mode)
+      (editorconfig-mode 1)))
+  (advice-add #'find-file-noselect :before #'+editorconfig-enable-once)
+  (run-with-idle-timer 1.5 nil #'+editorconfig-enable-once))
 #+end_src
 
 *** The =init-emacs-edit.el= section for ~apheleia~
@@ -4993,9 +5189,13 @@ buffer 少两行提示，~flyspell-use-meta-tab nil~ 把 ~M-TAB~ 让给别处，
 ;; [flyspell] Spell-checking overlays for writing modes
 (use-package flyspell
   :preface
+  (defvar +flyspell-aspell-available 'unchecked
+    "Cached result of `(executable-find \"aspell\")'.")
   (defun +flyspell-mode-maybe ()
     "Enable `flyspell-mode' only when `aspell' is available."
-    (when (executable-find "aspell")
+    (when (eq +flyspell-aspell-available 'unchecked)
+      (setq +flyspell-aspell-available (not (null (executable-find "aspell")))))
+    (when +flyspell-aspell-available
       (flyspell-mode 1)))
   :hook ((org-mode markdown-mode markdown-ts-mode typst-ts-mode
                    tex-mode TeX-mode) . +flyspell-mode-maybe)
@@ -5261,7 +5461,10 @@ buffer 少两行提示，~flyspell-use-meta-tab nil~ 把 ~M-TAB~ 让给别处，
 ;; [dtdr-indent] Detect indentation size
 (use-package dtrt-indent
   :straight t
-  :hook (prog-mode . dtrt-indent-mode))
+  :hook (prog-mode . dtrt-indent-mode)
+  :config
+  ;; Cap scan depth from default 5000 lines for faster cold file opens.
+  (setq dtrt-indent-max-lines 1000))
 #+end_src
 
 *** The =init-emacs-edit.el= section for ~expreg~
@@ -5391,7 +5594,13 @@ undo/redo 历史写盘、下次打开时恢复，因而完整的 ~undo-only~ 行
 ;; [undohist] Persist undo history
 (use-package undo-fu-session
   :straight t
-  :hook (after-init . undo-fu-session-global-mode)
+  :init
+  (defun +undo-fu-session-enable-once (&rest _)
+    (advice-remove #'after-find-file #'+undo-fu-session-enable-once)
+    (unless (bound-and-true-p undo-fu-session-global-mode)
+      (undo-fu-session-global-mode 1)))
+  (advice-add #'after-find-file :before #'+undo-fu-session-enable-once)
+  (run-with-idle-timer 1.5 nil #'+undo-fu-session-enable-once)
   :config
   (setq undo-fu-session-incompatible-files '("\\.gpg$" "/COMMIT_EDITMSG\\'" "/git-rebase-todo\\'"))
 
@@ -5629,7 +5838,10 @@ GNU ELPA 上的选窗包。README 把它定位成 ~other-window~ 与 ~windmove-l
   :commands (winner-undo winner-redo)
   :init
   (setq winner-dont-bind-my-keys t)
-  :hook (after-init . winner-mode)
+  (run-with-idle-timer 0.5 nil
+                       (lambda ()
+                         (unless (bound-and-true-p winner-mode)
+                           (winner-mode 1))))
   :config
   (setq winner-boring-buffers
         '("*Completions*" "*Compile-Log*" "*inferior-lisp*" "*Fuzzy Completions*"
@@ -6179,7 +6391,13 @@ README：「~dired-collapse~-style folding for ~find-file~ completion」——�
 ;;   a/b/c/d/
 (use-package ffx
   :straight (:host github :repo "roife/ffx.el")
-  :hook (after-init . ffx-mode))
+  :init
+  (defun +ffx-enable-once ()
+    (remove-hook 'minibuffer-setup-hook #'+ffx-enable-once)
+    (unless (bound-and-true-p ffx-mode)
+      (ffx-mode 1)))
+  (add-hook 'minibuffer-setup-hook #'+ffx-enable-once -90)
+  (run-with-idle-timer 1.0 nil #'+ffx-enable-once))
 #+end_src
 
 *** The =init-emacs-dired.el= section for ~diredfl~
@@ -6759,7 +6977,26 @@ README：「A GNU Emacs library which uses the direnv tool to determine per-dire
 ;; [direnv] Buffer-local project environments
 (use-package envrc
   :straight t
-  :hook (emacs-startup . envrc-global-mode))
+  :init
+  (defun +envrc-enable-once ()
+    ;; Respect `emacs-call' cold-open suppression (`vc-handled-backends' nil);
+    ;; hydration activates `envrc-mode' asynchronously right after.
+    (when (or vc-handled-backends (not buffer-file-name))
+      (remove-hook 'find-file-hook #'+envrc-enable-once)
+      (remove-hook 'dired-mode-hook #'+envrc-enable-once)
+      (remove-hook 'eshell-mode-hook #'+envrc-enable-once)
+      (unless (bound-and-true-p envrc-global-mode)
+        (envrc-global-mode 1))
+      (when (and (or buffer-file-name (derived-mode-p 'dired-mode 'eshell-mode))
+                 (not (bound-and-true-p envrc-mode)))
+        (envrc-mode 1))))
+  (add-hook 'find-file-hook #'+envrc-enable-once -90)
+  (add-hook 'dired-mode-hook #'+envrc-enable-once -90)
+  (add-hook 'eshell-mode-hook #'+envrc-enable-once -90)
+  (run-with-idle-timer 0.5 nil
+                       (lambda ()
+                         (unless (bound-and-true-p envrc-global-mode)
+                           (envrc-global-mode 1)))))
 #+end_src
 
 *** The =init-emacs-prog.el= section to provide the feature
@@ -7040,11 +7277,12 @@ defcustom ~:set~ 函数，导致 ~major-mode-remap-alist~ 为空；换用 ~setop
   ;; type checks during startup.  Without this require, `setopt' degrades to
   ;; a plain set and `major-mode-remap-alist' stays empty.
   (require 'treesit)
-  ;; NOTE: `setopt' is load-bearing here: the `treesit-enabled-modes'
-  ;; defcustom installs the mode remappings via its :set function;
-  ;; `setq' bypasses that and leaves `major-mode-remap-alist' empty.
-  (setopt treesit-enabled-modes t
-          treesit-auto-install-grammar 'always))
+  ;; NOTE: `+setopt!' is load-bearing here: it runs the `treesit-enabled-modes'
+  ;; defcustom `:set' function (installing all mode remappings) without
+  ;; autoloading `cus-edit'; `setq' bypasses `:set' and leaves
+  ;; `major-mode-remap-alist' empty.
+  (+setopt! treesit-enabled-modes t
+            treesit-auto-install-grammar 'always))
 #+end_src
 
 *** The =init-emacs-langs.el= section to provide the feature
@@ -8387,8 +8625,22 @@ advice ~ws-butler-after-save~（保存后 ~ws-butler~ 会把 buffer 恢复成「
 ;; [diff-hl] Highlight uncommitted changes using VC
 (use-package diff-hl
   :straight t
-  :hook ((after-init . global-diff-hl-mode)
-         (vc-dir-mode  . diff-hl-dir-mode)
+  :init
+  (defun +diff-hl-enable-once ()
+    ;; Defer `global-diff-hl-mode' (~53-82ms at startup) until the first real
+    ;; file visit or idle; skip while `emacs-call' suppresses `vc-handled-backends'.
+    (when vc-handled-backends
+      (remove-hook 'find-file-hook #'+diff-hl-enable-once)
+      (unless (bound-and-true-p global-diff-hl-mode)
+        (global-diff-hl-mode 1))
+      (when (and buffer-file-name (not (bound-and-true-p diff-hl-mode)))
+        (diff-hl-mode 1))))
+  (add-hook 'find-file-hook #'+diff-hl-enable-once -90)
+  (run-with-idle-timer 1.5 nil
+                       (lambda ()
+                         (unless (bound-and-true-p global-diff-hl-mode)
+                           (global-diff-hl-mode 1))))
+  :hook ((vc-dir-mode  . diff-hl-dir-mode)
          (dired-mode   . diff-hl-dired-mode))
   :bind (:map diff-hl-mode-map
               ("C-c v v" . diff-hl-show-hunk)
@@ -8721,6 +8973,7 @@ flymake。于是冲突从「看不见的文本」变成 flymake 列表里的一�
 
   (defun +smerge-try-smerge ()
     (when (and buffer-file-name
+               (< (buffer-size) (* 1024 1024))
                (save-excursion
                  (goto-char (point-min))
                  (re-search-forward "^<<<<<<< " nil t))
@@ -8785,8 +9038,8 @@ diff 即使开了 hunk refining 也很难读，这个包只显示改动的词和
 
 ** The =init-emacs-tools.el= module
 
-这一章只保留一个不参与编辑流程的只读阅读器包 ~emureader~（PDF/EPUB 等文档阅读），所以整节只有一个
-~use-package~ 和一个 ~provide~。
+这一章收拢不直接参与正文编辑流程的独立工具与外部集成：只读文档阅读器 ~emureader~（PDF/EPUB 等）
+以及 Ghostty + Herdr 侧栏桥接服务端模块 ~emacs-call~，末尾以 ~provide~ 收束。
 
 *** The =init-emacs-tools.el= section for ~emureader~
 
@@ -8849,6 +9102,20 @@ Prefers Home Manager's `mupdf.pc', then Homebrew's `mupdf', then system
                             :files (:defaults ,(concat "emureader-dyn" module-file-suffix))
                             :pre-build ,pre-build))
   (message "init-emacs-tools: mupdf not found; skipping emureader"))
+#+end_src
+
+*** The =init-emacs-tools.el= section for ~emacs-call~
+
+Ghostty + Herdr 侧栏桥接服务端模块（~emacs-call~），负责接收 ~emacs-call~ 薄 CLI 经 Emacs server
+发来的结构化 JSON 请求（无头分析查询与右侧常驻 TTY 帧视图调度），并安装跨帧隔离 advice（保护
+GUI 帧的 ~+ediff-restore-window-config~ / ~popper~ / ~zoom~ 状态）。路径按目录存在性守卫并
+使用 ~~~ 展开，新机器未部署时静默跳过，不打断启动。
+
+#+begin_src emacs-lisp :tangle core/init-emacs-tools.el :mkdirp yes
+(let ((emacs-call-dir (expand-file-name "~/repo/local/emacs-call/code-root/v1/elisp")))
+  (when (file-directory-p emacs-call-dir)
+    (add-to-list 'load-path emacs-call-dir)
+    (require 'emacs-call nil t)))
 #+end_src
 
 *** The =init-emacs-tools.el= section to provide the feature
@@ -9297,6 +9564,7 @@ Magpie 管），脚本自身不持任何密钥；启动前用 ~GET /v1/models~ �
 ;; [elfeed] Read rss within Emacs
 (use-package elfeed
   :straight t
+  :require-incrementally t
   :init
   ;; Local generators rewrite Atom files, then the original update fetches
   ;; file:// + remote feeds.  All local atoms live under var/rss/ (no-littering).
@@ -9540,14 +9808,9 @@ root/chat auto-fill（按窗口宽自适应，TTY 同样适用），布局交还
 #+begin_src emacs-lisp :tangle core/init-emacs-web.el :mkdirp yes
 (use-package telega
   :straight t
-  :require-incrementally
-  (password-cache cl-lib find-func emacsbug
-                  telega-customize telega-server telega-root telega-ins
-                  telega-match telega-filter telega-chat telega-folders
-                  telega-user telega-info telega-media telega-sticker
-                  telega-util telega-vvnote telega-webpage telega-notifications
-                  telega-modes telega-i18n telega-story telega-completions
-                  telega-tdlib telega-tdlib-events t)
+  ;; Removed `:require-incrementally': loading telega eagerly on idle spawns
+  ;; two synchronous `ffmpeg' subshells (~230ms main-thread stall) even when
+  ;; Telegram is never opened.  Still loads on demand via `C-c t' / `M-x telega'.
   :preface
   (defun +telega-install-tdlib ()
     "Fetch and install telega's expected TDLib commit under ~/.local."
@@ -10128,6 +10391,7 @@ host 不是 ~api.openai.com~ 所以走 =/v1/chat/completions=；~:stream t~ 必�
 
 (use-package gptel
   :straight t
+  :require-incrementally t
   :init
   (setq gptel-model 'auto/deepseek-flash
         gptel-default-mode 'org-mode)

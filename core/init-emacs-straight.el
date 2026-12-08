@@ -32,8 +32,8 @@
   (add-to-list 'straight-built-in-pseudo-packages pkg))
 
 ;; [use-package] config
-(setq use-package-always-demand (daemonp)
-      use-package-always-defer (not (daemonp))
+(setq use-package-always-demand nil
+      use-package-always-defer t
       use-package-expand-minimally t
       use-package-enable-imenu-support t)
 
@@ -43,13 +43,12 @@
                    :files (:defaults "once-use-package/*.el"))
   :demand t
   :init
-  (setq once-idle-timer 5.0
+  (setq once-idle-timer (if (daemonp) 1.0 5.0)
         once-incremental-run-interval 0.5
         once-use-package-keyword-aliases '(:once-require-incrementally :require-incrementally))
   :config
   (require 'once-use-package)
-  (unless (daemonp)
-    (once-enable-incremental-loading)))
+  (once-enable-incremental-loading))
 
 ;; [straight-overview]
 (use-package straight-overview

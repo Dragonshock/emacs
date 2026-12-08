@@ -17,7 +17,7 @@
   (setq show-paren-when-point-in-periphery t
         show-paren-context-when-offscreen t
         blink-matching-paren-highlight-offscreen t)
-  (setopt show-paren-delay 0.2))
+  (+setopt! show-paren-delay 0.2))
 
 ;; [whitespace] Show visualize TAB, (HARD) SPC, newline
 (use-package whitespace

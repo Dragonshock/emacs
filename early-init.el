@@ -47,8 +47,9 @@
             100))
 
 ;; `file-name-handler-alist' is consulted on each call to `require', `load', or
-;; various file/io functions.  Clear it while starting, restore afterwards.
-(unless (or (daemonp) noninteractive init-file-debug)
+;; various file/io functions.  Clear it while starting (including daemon),
+;; restore afterwards.
+(unless (or noninteractive init-file-debug)
   (let ((old-value (default-toplevel-value 'file-name-handler-alist)))
     (put 'file-name-handler-alist 'initial-value (copy-sequence old-value))
     (set-default-toplevel-value 'file-name-handler-alist nil)

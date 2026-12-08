@@ -81,10 +81,11 @@
   ;; type checks during startup.  Without this require, `setopt' degrades to
   ;; a plain set and `major-mode-remap-alist' stays empty.
   (require 'treesit)
-  ;; NOTE: `setopt' is load-bearing here: the `treesit-enabled-modes'
-  ;; defcustom installs the mode remappings via its :set function;
-  ;; `setq' bypasses that and leaves `major-mode-remap-alist' empty.
-  (setopt treesit-enabled-modes t
-          treesit-auto-install-grammar 'always))
+  ;; NOTE: `+setopt!' is load-bearing here: it runs the `treesit-enabled-modes'
+  ;; defcustom `:set' function (installing all mode remappings) without
+  ;; autoloading `cus-edit'; `setq' bypasses `:set' and leaves
+  ;; `major-mode-remap-alist' empty.
+  (+setopt! treesit-enabled-modes t
+            treesit-auto-install-grammar 'always))
 
 (provide 'init-emacs-langs)

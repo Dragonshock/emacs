@@ -40,4 +40,9 @@ Prefers Home Manager's `mupdf.pc', then Homebrew's `mupdf', then system
                             :pre-build ,pre-build))
   (message "init-emacs-tools: mupdf not found; skipping emureader"))
 
+(let ((emacs-call-dir (expand-file-name "~/repo/local/emacs-call/code-root/v1/elisp")))
+  (when (file-directory-p emacs-call-dir)
+    (add-to-list 'load-path emacs-call-dir)
+    (require 'emacs-call nil t)))
+
 (provide 'init-emacs-tools)

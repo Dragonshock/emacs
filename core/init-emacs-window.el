@@ -49,7 +49,10 @@
   :commands (winner-undo winner-redo)
   :init
   (setq winner-dont-bind-my-keys t)
-  :hook (after-init . winner-mode)
+  (run-with-idle-timer 0.5 nil
+                       (lambda ()
+                         (unless (bound-and-true-p winner-mode)
+                           (winner-mode 1))))
   :config
   (setq winner-boring-buffers
         '("*Completions*" "*Compile-Log*" "*inferior-lisp*" "*Fuzzy Completions*"

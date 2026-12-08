@@ -102,8 +102,9 @@
  read-extended-command-predicate #'command-completion-default-include-p
  )
 
-;; Better wrapping for CJK (`setopt' triggers `:set' to load `kinsoku').
-(setopt word-wrap-by-category t)
+;; Better wrapping for CJK (`+setopt!' triggers `:set' to load `kinsoku'
+;; without autoloading `cus-edit').
+(+setopt! word-wrap-by-category t)
 
 ;; Enable [disabled cmds]
 ;; Enable the disabled narrow commands
@@ -137,7 +138,7 @@
 ;; core no longer touches it (handoff on 2026-11-21).
 (setq system-time-locale "C")
 
-(add-hook! (tty-setup-hook server-after-make-frame-hook)
+(add-hook! tty-setup-hook
   (defun +setup-tty-coding-system (&optional frame)
     "Use UTF-8 for keyboard input and terminal output in TTY frames."
     (let ((frame (or frame (selected-frame))))
@@ -148,14 +149,20 @@
 ;; History
 ;;; [save-place-mode] save place lastly visited
 (use-package saveplace
-  :hook (after-init . save-place-mode)
+  :init
+  (defun +saveplace-enable-once (&rest _)
+    (advice-remove #'after-find-file #'+saveplace-enable-once)
+    (unless (bound-and-true-p save-place-mode)
+      (save-place-mode 1)))
+  (advice-add #'after-find-file :before #'+saveplace-enable-once)
+  (run-with-idle-timer 1.5 nil #'+saveplace-enable-once)
   :config
   ;; The :set function arms the timer, but only while the mode is on.
   ;; `setq' stores the number and never calls it.
   (add-hook 'save-place-mode-hook
             (defun +save-place-set-autosave-interval-h ()
               (when save-place-mode
-                (setopt save-place-autosave-interval 1000))))
+                (+setopt! save-place-autosave-interval 1000))))
 
   ;; Avoid autoloading TRAMP when normalizing saved remote paths, while keeping
   ;; other file name handlers active.
@@ -177,16 +184,24 @@
 ;;; [recentf] recently visited files
 (use-package recentf
   :bind (("C-x C-r" . recentf-open-files))
-  :hook (after-init . recentf-mode)
+  :init
+  (defun +recentf-enable-once (&rest _)
+    (remove-hook 'find-file-hook #'+recentf-enable-once)
+    (advice-remove #'consult-buffer #'+recentf-enable-once)
+    (unless (bound-and-true-p recentf-mode)
+      (recentf-mode 1)))
+  (add-hook 'find-file-hook #'+recentf-enable-once -90)
+  (advice-add #'consult-buffer :before #'+recentf-enable-once)
+  (run-with-idle-timer 1.0 nil #'+recentf-enable-once)
   :config
   ;; Set `recentf-auto-cleanup' before `recentf-mode' executes its body so
   ;; startup cleanup is actually skipped; `recentf-autosave-interval' needs
-  ;; `setopt' after the mode activates to arm its timer.
+  ;; `+setopt!' after the mode activates to arm its timer.
   (setq recentf-auto-cleanup 'never)
   (add-hook 'recentf-mode-hook
             (defun +recentf-set-autosave-options-h ()
               (when recentf-mode
-                (setopt recentf-autosave-interval 1000))))
+                (+setopt! recentf-autosave-interval 1000))))
   (setq recentf-max-saved-items 200
         recentf-exclude (list "/\\.cache/" "/\\.cask/" "/url/" "COMMIT_EDITMSG\\'" "/bookmarks\\'"
                               "/\\.?ido\\.last\\'" "\\.revive\\'" "/G?TAGS\\'" "/\\.elfeed/"
@@ -211,7 +226,13 @@
 
 ;;; [savehist] Save variables to file
 (use-package savehist
-  :hook (after-init . savehist-mode)
+  :init
+  (defun +savehist-enable-once (&rest _)
+    (remove-hook 'minibuffer-setup-hook #'+savehist-enable-once)
+    (unless (bound-and-true-p savehist-mode)
+      (savehist-mode 1)))
+  (add-hook 'minibuffer-setup-hook #'+savehist-enable-once -90)
+  (run-with-idle-timer 1.0 nil #'+savehist-enable-once)
   :config
   (setq savehist-additional-variables '(kill-ring
                                         search-ring
@@ -221,7 +242,7 @@
   (add-hook 'savehist-mode-hook
             (defun +savehist-set-autosave-interval-h ()
               (when savehist-mode
-                (setopt savehist-autosave-interval 1000))))
+                (+setopt! savehist-autosave-interval 1000))))
 
   (defadvice! +savehist-clean-values-a (save &rest args)
     :around #'savehist-save
@@ -232,7 +253,13 @@
 
 ;; [so-long] Workaround for long one-line file
 (use-package so-long
-  :hook ((after-init . global-so-long-mode))
+  :init
+  (defun +so-long-enable-once (&rest _)
+    (advice-remove #'after-find-file #'+so-long-enable-once)
+    (unless (bound-and-true-p global-so-long-mode)
+      (global-so-long-mode 1)))
+  (advice-add #'after-find-file :before #'+so-long-enable-once)
+  (run-with-idle-timer 1.5 nil #'+so-long-enable-once)
   :config
   (dolist (mode '(conf-mode text-mode))
     (add-to-list 'so-long-target-modes mode))
@@ -293,7 +320,7 @@
 ;; [glyphless-display] Suppress zero-width format/variation characters on TTY.
 ;; `glyphless-char-display-control' is built-in; do NOT hook `glyphless-display-mode'
 ;; (a buffer-local mode that forces acronym boxes like "VS16"/"ZWJ").
-(setopt glyphless-char-display-control
+(+setopt! glyphless-char-display-control
         '((format-control . zero-width)
           (variation-selectors . zero-width)
           (no-font . hex-code)))
@@ -404,7 +431,13 @@
 
 ;; [minibuffer]
 (use-package minibuffer
-  :hook (after-init . minibuffer-electric-default-mode)
+  :init
+  (defun +minibuffer-eldef-enable-once ()
+    (remove-hook 'minibuffer-setup-hook #'+minibuffer-eldef-enable-once)
+    (unless (bound-and-true-p minibuffer-electric-default-mode)
+      (minibuffer-electric-default-mode 1)))
+  (add-hook 'minibuffer-setup-hook #'+minibuffer-eldef-enable-once -90)
+  (run-with-idle-timer 1.0 nil #'+minibuffer-eldef-enable-once)
   :config
   (setq minibuffer-default-prompt-format " [%s]" ; shorten " (default %s)" => " [%s]"
         ;; One frame one minibuffer.
@@ -426,6 +459,92 @@
 (use-package exec-path-from-shell
   :straight t
   :init
+  (defconst +exec-path-cache-file
+    (no-littering-expand-var-file-name "exec-path-cache.el")
+    "Cached shell environment alist for fast GUI/daemon startup.")
+
+  (defun +exec-path--append-fallbacks ()
+    "Append Homebrew fallback dirs to `exec-path' and `PATH' without overriding Nix."
+    ;; AFTER `exec-path-from-shell-initialize', because it replaces PATH wholesale
+    ;; (and with `exec-path-from-shell-arguments' nil the login files never load,
+    ;; so Homebrew is missing).  gpg and pinentry live in Homebrew, and without
+    ;; gpg `epg-configuration' fails with "no usable configuration" — which
+    ;; silently breaks every authinfo.gpg lookup (mu4e's mail credentials).
+    ;; Appended, not prepended: Nix keeps priority, Homebrew is only a fallback.
+    ;; Guarded so non-Homebrew machines are unaffected.
+    (dolist (dir '("/opt/homebrew/bin" "/opt/homebrew/sbin" "/usr/local/bin"))
+      (when (and (file-directory-p dir) (not (member dir exec-path)))
+        (add-to-list 'exec-path dir t)
+        (setenv "PATH" (concat (getenv "PATH") path-separator dir)))))
+
+  (defun +exec-path--apply-alist (alist)
+    "Apply cached (VAR . VAL) ALIST to Emacs's environment and `exec-path'."
+    (dolist (pair alist)
+      (when (stringp (cdr pair))
+        (setenv (car pair) (cdr pair))
+        (when (string= (car pair) "PATH")
+          (setq exec-path (append (parse-colon-path (cdr pair))
+                                  (list exec-directory))))))
+    (+exec-path--append-fallbacks))
+
+  (defun +exec-path--write-cache (alist)
+    "Persist shell environment ALIST to `+exec-path-cache-file'."
+    (make-directory (file-name-directory +exec-path-cache-file) t)
+    (with-temp-file +exec-path-cache-file
+      (let ((print-length nil)
+            (print-level nil))
+        (prin1 alist (current-buffer)))))
+
+  (defun +exec-path--read-cache ()
+    "Return cached environment alist, or nil if absent/unreadable."
+    (when (file-readable-p +exec-path-cache-file)
+      (ignore-errors
+        (with-temp-buffer
+          (insert-file-contents +exec-path-cache-file)
+          (read (current-buffer))))))
+
+  (defun +exec-path-refresh-cache ()
+    "Asynchronously refresh `+exec-path-cache-file' from the configured shell."
+    (interactive)
+    (let* ((shell exec-path-from-shell-shell-name)
+           (vars exec-path-from-shell-variables)
+           (sh-script
+            (concat
+             "exec /bin/sh -c '"
+             "for v in \"$@\"; do "
+             "eval \"val=\\${$v-__EPFS_UNSET__}\"; "
+             "if [ \"$val\" != \"__EPFS_UNSET__\" ]; then "
+             "/usr/bin/printf \"%s\\037%s\\000\" \"$v\" \"$val\"; "
+             "fi; done' sh "
+             (mapconcat #'shell-quote-argument vars " ")))
+           (buf (generate-new-buffer " *exec-path-refresh*")))
+      (make-process
+       :name "exec-path-refresh"
+       :buffer buf
+       :command (list shell "-c" sh-script)
+       :connection-type 'pipe
+       :noquery t
+       :sentinel
+       (lambda (proc _event)
+         (when (eq (process-status proc) 'exit)
+           (unwind-protect
+               (when (zerop (process-exit-status proc))
+                 (let ((raw (with-current-buffer (process-buffer proc)
+                              (buffer-string)))
+                       (alist nil))
+                   (dolist (entry (split-string raw "\0" t))
+                     (let ((sep (string-search "\x1f" entry)))
+                       (when sep
+                         (push (cons (substring entry 0 sep)
+                                     (substring entry (1+ sep)))
+                               alist))))
+                   (setq alist (nreverse alist))
+                   (when (and alist (not (equal alist (+exec-path--read-cache))))
+                     (+exec-path--write-cache alist)
+                     (+exec-path--apply-alist alist))))
+             (when (buffer-live-p (process-buffer proc))
+               (kill-buffer (process-buffer proc)))))))))
+
   (when (or (display-graphic-p) (daemonp))
     (setq exec-path-from-shell-shell-name
           (or (executable-find "fish")
@@ -442,21 +561,20 @@
           '("PATH" "MANPATH" "PKG_CONFIG_PATH"
             "NIX_SSL_CERT_FILE" "NIX_PATH"
             "JAVA_HOME" "JAVA21_HOME" "JAVA26_HOME" "JDTLS_JAVA_HOME"))
-    ;; External programs can be needed by mode hooks during startup, so import
-    ;; the shell environment before the rest of the configuration loads.
-    (exec-path-from-shell-initialize))
-  (unless noninteractive
-    ;; AFTER `exec-path-from-shell-initialize', because it replaces PATH wholesale
-    ;; (and with `exec-path-from-shell-arguments' nil the login files never load,
-    ;; so Homebrew is missing).  gpg and pinentry live in Homebrew, and without
-    ;; gpg `epg-configuration' fails with "no usable configuration" — which
-    ;; silently breaks every authinfo.gpg lookup (mu4e's mail credentials).
-    ;; Appended, not prepended: Nix keeps priority, Homebrew is only a fallback.
-    ;; Guarded so non-Homebrew machines are unaffected.
-    (dolist (dir '("/opt/homebrew/bin" "/opt/homebrew/sbin" "/usr/local/bin"))
-      (when (and (file-directory-p dir) (not (member dir exec-path)))
-        (add-to-list 'exec-path dir t)
-        (setenv "PATH" (concat (getenv "PATH") path-separator dir))))))
+    (if-let* ((cached (+exec-path--read-cache)))
+        (progn
+          (+exec-path--apply-alist cached)
+          (run-with-idle-timer 3.0 nil #'+exec-path-refresh-cache))
+      ;; First launch (no cache yet): run synchronously and persist cache.
+      (exec-path-from-shell-initialize)
+      (+exec-path--write-cache
+       (delq nil (mapcar (lambda (v)
+                           (when-let* ((val (getenv v)))
+                             (cons v val)))
+                         exec-path-from-shell-variables)))
+      (+exec-path--append-fallbacks)))
+  (unless (or noninteractive (display-graphic-p) (daemonp))
+    (+exec-path--append-fallbacks)))
 
 ;; [posframe]
 (use-package posframe :straight t)
@@ -778,10 +896,11 @@ Like normal Emacs `C-k'.  Kill to end of line and put content in kill-ring."
 (use-package term/xterm
   :init
   (setq xterm-extra-capabilities '(modifyOtherKeys setSelection)
-        ;; herdr 不转发 OSC 10/11 查询的回包（2026-11-25 实测：查询字符被原样
-        ;; 打到屏幕上、没有应答）。终端初始化时每个同步查询都会白等满
-        ;; `xterm-query-timeout'，默认 2 秒让 `emacsclient -t' 的 attach 多等
-        ;; 约 4 秒。0.2 秒足够接住正常终端的回包，也把无回包场景压到可忽略。
+        ;; herdr 不转发 OSC 10/11 与 XTVERSION (\e[>0q) 查询回包。
+        ;; Emacs 31.1 在 `xterm-mouse-mode-called' 为 nil 时会硬编码 0.1s 超时
+        ;; 同步发 \e[>0q，导致每次 Herdr 呼叫 `emacsclient -t' 卡顿 100ms；
+        ;; 本配置不启用 TTY 鼠标模式，设为 t 直接跳过 XTVERSION 查询。
+        xterm-mouse-mode-called t
         xterm-query-timeout 0.2))
 
 ;; [tmr] Set timers
@@ -800,13 +919,16 @@ Like normal Emacs `C-k'.  Kill to end of line and put content in kill-ring."
 ;; [server] Raise the listen backlog: `:server t' means QLEN defaults to 5,
 ;; so a burst of emacsclient connections can be refused while Emacs is busy.
 ;; Only the server socket is rewritten; other network servers are untouched.
-;; Takes effect on the next `server-start' (i.e. after an Emacs restart).
-(defadvice! +server-large-backlog-a (fn &rest args)
-  :around #'make-network-process
+;; Bind `native-comp-enable-subr-trampolines' nil when installing the advice
+;; so advising the C primitive does not eagerly load `comp' (~28ms); `server-start'
+;; calls `(apply #'make-network-process ...)' indirectly and still hits it.
+(defun +server-large-backlog-a (fn &rest args)
   (if (and (eq (plist-get args :server) t)
            (equal (plist-get args :name) server-name))
       (apply fn (plist-put args :server 128))
     (apply fn args)))
+(let ((native-comp-enable-subr-trampolines nil))
+  (advice-add #'make-network-process :around #'+server-large-backlog-a))
 (unless (or (server-running-p) (daemonp))
   (server-start))
 

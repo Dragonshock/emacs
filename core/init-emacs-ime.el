@@ -90,8 +90,9 @@ Checks both Homebrew and Nix/Home Manager prefixes, giving Nix priority."
 hook runs.  An empty title leaves input active and hides the mark."
     (setq current-input-method-title ""))
   (add-hook 'input-method-activate-hook #'+ime-hide-input-method-title)
-  (defvar +sis--last-cursor-state nil
-    "Cached (FRAME BUFFER INPUT-METHOD) to avoid redundant cursor color updates.")
+  ;; Cache cursor state per frame via frame parameter `+sis-cursor-state' so
+  ;; switching between GUI and Herdr TTY frames via `emacs-call' does not bust
+  ;; a single global cache and emit redundant OSC 12 escapes.
   (add-hook! buffer-list-update-hook
     (defun +sis-refresh-cursor-color (&optional force)
       (when sis-global-cursor-color-mode
@@ -100,9 +101,10 @@ hook runs.  An empty title leaves input active and hides the mark."
           (when (or (minibufferp buf)
                     (not (string-prefix-p " " (buffer-name buf))))
             (with-current-buffer buf
-              (let ((state (list frame buf current-input-method)))
-                (when (or force (not (equal state +sis--last-cursor-state)))
-                  (setq +sis--last-cursor-state state)
+              (let ((state (cons buf current-input-method)))
+                (when (or force
+                          (not (equal state (frame-parameter frame '+sis-cursor-state))))
+                  (set-frame-parameter frame '+sis-cursor-state state)
                   (sis--get)
                   (sis--update-cursor-color)))))))))
 
@@ -136,16 +138,23 @@ so `set-cursor-color' calls during input-source switches cannot overwrite it."
                        (not (string-prefix-p "unspecified" other-color)))
                   other-color
                 sis-other-cursor-color)))
-        (setq +sis--last-cursor-state
-              (list frame buf (buffer-local-value 'current-input-method buf)))
+        (set-frame-parameter frame '+sis-cursor-state
+                             (cons buf (buffer-local-value 'current-input-method buf)))
         (apply fn args))))
 
-  (add-hook! (enable-theme-functions server-after-make-frame-hook) :unless-daemonp-call-immediately
+  ;; Theme change affects every live frame; a new emacsclient frame only needs
+  ;; its own cursor initialized (avoiding cross-frame GUI cursor churn & TTY OSC 12 bursts).
+  (add-hook! enable-theme-functions :unless-daemonp-call-immediately
     (defun +sis-set-cursor-color (&rest _)
       (dolist (frame (frame-list))
         (when (frame-live-p frame)
           (with-selected-frame frame
             (+sis-refresh-cursor-color t))))))
+
+  (add-hook! server-after-make-frame-hook
+    (defun +sis-set-cursor-color-for-frame (&rest _)
+      (when (frame-live-p (selected-frame))
+        (+sis-refresh-cursor-color t))))
 
   ;; Recover the terminal cursor color when leaving Emacs (TUI only, skip batch).
   (add-hook! kill-emacs-hook
@@ -219,7 +228,7 @@ so `set-cursor-color' calls during input-source switches cannot overwrite it."
     (use-package liberime
       :straight (liberime :type git :host github :repo "emacs-rime/liberime"
                           :pre-build ("make"))
-      :require-incrementally (t)
+      :require-incrementally t
       :init
       (setq liberime-shared-data-dir (expand-file-name "rime/" user-emacs-directory)
             liberime-user-data-dir liberime-shared-data-dir)

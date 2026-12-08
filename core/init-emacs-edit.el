@@ -93,7 +93,13 @@ receive a window."
 
 ;; [editorconfig] Respect project-local formatting rules
 (use-package editorconfig
-  :hook (after-init . editorconfig-mode))
+  :init
+  (defun +editorconfig-enable-once (&rest _)
+    (advice-remove #'find-file-noselect #'+editorconfig-enable-once)
+    (unless (bound-and-true-p editorconfig-mode)
+      (editorconfig-mode 1)))
+  (advice-add #'find-file-noselect :before #'+editorconfig-enable-once)
+  (run-with-idle-timer 1.5 nil #'+editorconfig-enable-once))
 
 ;; [apheleia] Format buffers asynchronously without moving point
 (use-package apheleia
@@ -137,9 +143,13 @@ receive a window."
 ;; [flyspell] Spell-checking overlays for writing modes
 (use-package flyspell
   :preface
+  (defvar +flyspell-aspell-available 'unchecked
+    "Cached result of `(executable-find \"aspell\")'.")
   (defun +flyspell-mode-maybe ()
     "Enable `flyspell-mode' only when `aspell' is available."
-    (when (executable-find "aspell")
+    (when (eq +flyspell-aspell-available 'unchecked)
+      (setq +flyspell-aspell-available (not (null (executable-find "aspell")))))
+    (when +flyspell-aspell-available
       (flyspell-mode 1)))
   :hook ((org-mode markdown-mode markdown-ts-mode typst-ts-mode
                    tex-mode TeX-mode) . +flyspell-mode-maybe)
@@ -253,7 +263,10 @@ receive a window."
 ;; [dtdr-indent] Detect indentation size
 (use-package dtrt-indent
   :straight t
-  :hook (prog-mode . dtrt-indent-mode))
+  :hook (prog-mode . dtrt-indent-mode)
+  :config
+  ;; Cap scan depth from default 5000 lines for faster cold file opens.
+  (setq dtrt-indent-max-lines 1000))
 
 ;; [expreg]
 (use-package expreg
@@ -310,7 +323,13 @@ receive a window."
 ;; [undohist] Persist undo history
 (use-package undo-fu-session
   :straight t
-  :hook (after-init . undo-fu-session-global-mode)
+  :init
+  (defun +undo-fu-session-enable-once (&rest _)
+    (advice-remove #'after-find-file #'+undo-fu-session-enable-once)
+    (unless (bound-and-true-p undo-fu-session-global-mode)
+      (undo-fu-session-global-mode 1)))
+  (advice-add #'after-find-file :before #'+undo-fu-session-enable-once)
+  (run-with-idle-timer 1.5 nil #'+undo-fu-session-enable-once)
   :config
   (setq undo-fu-session-incompatible-files '("\\.gpg$" "/COMMIT_EDITMSG\\'" "/git-rebase-todo\\'"))
 
