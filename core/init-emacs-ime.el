@@ -110,12 +110,9 @@ hook runs.  An empty title leaves input active and hides the mark."
 
   (defun +sis--frame-cursor-color (frame)
     "Return the active theme's base cursor color for FRAME.
-Reads the theme's `cursor' face spec rather than `(face-background \\='cursor)'
+Reads `cursor' face `:background' rather than `(face-background \\='cursor)'
 so `set-cursor-color' calls during input-source switches cannot overwrite it."
-    (let* ((theme-spec (cadr (car (get 'cursor 'theme-face))))
-           (chosen (and theme-spec (face-spec-choose theme-spec frame)))
-           (color (or (plist-get chosen :background)
-                      (face-foreground 'default frame t))))
+    (let ((color (face-attribute 'cursor :background frame)))
       (if (and (stringp color)
                (not (string-prefix-p "unspecified" color)))
           color
@@ -151,10 +148,15 @@ so `set-cursor-color' calls during input-source switches cannot overwrite it."
           (with-selected-frame frame
             (+sis-refresh-cursor-color t))))))
 
+  ;; Walk `(frame-list)' without `force' so existing frames hit their per-frame
+  ;; `+sis-cursor-state' cache (zero OSC 12 churn) while a newly attached TTY
+  ;; frame initializes even if `selected-frame' still points to GUI.
   (add-hook! server-after-make-frame-hook
     (defun +sis-set-cursor-color-for-frame (&rest _)
-      (when (frame-live-p (selected-frame))
-        (+sis-refresh-cursor-color t))))
+      (dolist (frame (frame-list))
+        (when (frame-live-p frame)
+          (with-selected-frame frame
+            (+sis-refresh-cursor-color))))))
 
   ;; Recover the terminal cursor color when leaving Emacs (TUI only, skip batch).
   (add-hook! kill-emacs-hook

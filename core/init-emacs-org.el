@@ -183,6 +183,7 @@
   (setq org-appear-autosubmarkers t
         org-appear-autoentities t
         org-appear-autokeywords t
+        org-appear-autolinks t
         org-appear-inside-latex t
         org-appear-delay 0.1
         org-appear-trigger 'always)
@@ -196,16 +197,24 @@
                        (not org-appear-mode)
                      (> (prefix-numeric-value arg) 0))))
       ;; Must be set BEFORE `org-appear-mode' calls `org-appear--set-elements'.
-      (setq-local org-hide-emphasis-markers enable
-                  org-pretty-entities enable
-                  org-link-descriptive enable)
-      (prog1 (apply fn args)
-        (when (derived-mode-p 'org-mode)
-          (org-restart-font-lock)
-          (unless enable
-            (save-restriction
-              (widen)
-              (decompose-region (point-min) (point-max)))))))))
+      (if enable
+          (setq-local org-hide-emphasis-markers t
+                      org-pretty-entities t
+                      org-link-descriptive t)
+        (dolist (v '(org-hide-emphasis-markers org-pretty-entities org-link-descriptive))
+          (kill-local-variable v)))
+      (unwind-protect
+          (apply fn args)
+        (let ((active (bound-and-true-p org-appear-mode)))
+          (unless active
+            (dolist (v '(org-hide-emphasis-markers org-pretty-entities org-link-descriptive))
+              (kill-local-variable v)))
+          (when (derived-mode-p 'org-mode)
+            (org-restart-font-lock)
+            (unless (or active font-lock-mode)
+              (save-restriction
+                (widen)
+                (decompose-region (point-min) (point-max))))))))))
 
 ;; [ox]
 (use-package ox

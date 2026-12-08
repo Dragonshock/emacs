@@ -34,18 +34,6 @@
 (unless (memq initial-window-system '(x pgtk))
   (setq command-line-x-option-alist nil))
 
-;; `setopt' can load custom dependencies early for type checks. Keep it from
-;; doing so during init; remove the advice on startup so interactive `setopt'
-;; behaves normally afterwards.
-(when (fboundp 'setopt--set)
-  (define-advice setopt--set (:around (fn &rest args) inhibit-load-symbol -90)
-    (let ((custom-load-recursion t))
-      (apply fn args)))
-  (add-hook 'emacs-startup-hook
-            (lambda ()
-              (advice-remove 'setopt--set 'setopt--set@inhibit-load-symbol))
-            100))
-
 ;; `file-name-handler-alist' is consulted on each call to `require', `load', or
 ;; various file/io functions.  Clear it while starting (including daemon),
 ;; restore afterwards.

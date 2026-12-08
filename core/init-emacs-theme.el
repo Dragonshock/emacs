@@ -70,8 +70,10 @@
 
 (defun +modus-dual--sync-bg (&optional frame keep-face-specs)
   "Sync FRAME's `background-mode' for `modus-dual' (resistant to OSC 11).
-When KEEP-FACE-SPECS is non-nil (during `tty-setup-hook'), skip eager face
-recalculation because `face-set-after-frame-default' runs right after."
+Clears global `frame-background-mode' when syncing so terminal OSC 11 or
+manual overrides cannot invert the dual theme.  When KEEP-FACE-SPECS is
+non-nil (during `tty-setup-hook'), skip eager face recalculation because
+`face-set-after-frame-default' runs right after."
   (let* ((f (or frame (selected-frame)))
          (gui (display-graphic-p f))
          (mode (or (get 'modus-dual (if gui 'graphic 'tty)) (if gui 'light 'dark))))
@@ -108,10 +110,12 @@ recalculation because `face-set-after-frame-default' runs right after."
   (+load-theme 'modus-dual t))
 
 (defun +load-theme-for-tty ()
-  "Pre-set `background-mode' during `tty-setup-hook' before face defaults run."
+  "Pre-set `background-mode' on TTY frames during `tty-setup-hook' before face defaults run."
   (cond ((null custom-enabled-themes) (+load-theme))
         ((memq 'modus-dual custom-enabled-themes)
-         (+modus-dual--sync-bg (selected-frame) t))))
+         (dolist (f (frame-list))
+           (unless (display-graphic-p f)
+             (+modus-dual--sync-bg f t))))))
 
 (defun +load-theme-for-frame (&optional frame)
   "Ensure default theme on startup and sync `modus-dual' `background-mode'."

@@ -243,10 +243,8 @@ prot 的 =early-init.el= 长在多桌面环境（bspwm/i3/GNOME）与两种 Emac
 ~auto-mode-case-fold~ 关掉，省掉每个文件名的两次大小写匹配。~command-line-x-option-alist~ 在
 非 X11/pgtk frame 下清空——macOS 上不需要解析 X11 的选项表。ns 选项表则不再反向清空
 （2026-11-27 macOS-only 简化后，那条分支永远不会执行，已删除）。
-
-~setopt--set~ 的 ~:around~ advice 把 ~custom-load-recursion~ 打开，防止 ~setopt~ 在 init 期间
-为了类型检查提前加载 ~custom~ 依赖；启动完成后在 ~emacs-startup-hook~ 里移除这条 advice，让交互式
-~setopt~ 恢复正常行为。
+（启动期避免加载 ~cus-edit~ 由 ~init-emacs-util~ 的 ~+setopt!~ 宏负责；此前此处针对
+~setopt--set~ 的 ~early-init~ advice 因 ~setopt--set~ 尚未加载而为死代码，已移除。）
 
 #+begin_src emacs-lisp :tangle early-init.el
 ;; Larger process output buffer (mainly for LSP).
@@ -261,18 +259,6 @@ prot 的 =early-init.el= 长在多桌面环境（bspwm/i3/GNOME）与两种 Emac
 ;; Avoid processing command-line option tables irrelevant to this frame type.
 (unless (memq initial-window-system '(x pgtk))
   (setq command-line-x-option-alist nil))
-
-;; `setopt' can load custom dependencies early for type checks. Keep it from
-;; doing so during init; remove the advice on startup so interactive `setopt'
-;; behaves normally afterwards.
-(when (fboundp 'setopt--set)
-  (define-advice setopt--set (:around (fn &rest args) inhibit-load-symbol -90)
-    (let ((custom-load-recursion t))
-      (apply fn args)))
-  (add-hook 'emacs-startup-hook
-            (lambda ()
-              (advice-remove 'setopt--set 'setopt--set@inhibit-load-symbol))
-            100))
 #+end_src
 
 ** 文件句柄与后缀
@@ -1035,8 +1021,7 @@ auto-save、elpa、ispell 个人词典、tramp-rpc 与 ghostel 的缓存目录�
  read-extended-command-predicate #'command-completion-default-include-p
  )
 
-;; Better wrapping for CJK (`+setopt!' triggers `:set' to load `kinsoku'
-;; without autoloading `cus-edit').
+;; Better wrapping for CJK (`word-wrap-by-category' is a C-level DEFVAR).
 (+setopt! word-wrap-by-category t)
 #+end_src
 
@@ -1131,11 +1116,18 @@ advice 在规范化保存路径时摘掉 TRAMP 的 autoload handler，免得为�
 (use-package saveplace
   :init
   (defun +saveplace-enable-once (&rest _)
-    (advice-remove #'after-find-file #'+saveplace-enable-once)
-    (unless (bound-and-true-p save-place-mode)
-      (save-place-mode 1)))
-  (advice-add #'after-find-file :before #'+saveplace-enable-once)
-  (run-with-idle-timer 1.5 nil #'+saveplace-enable-once)
+    ;; Run on `find-file-hook' at depth -100 (before `save-place-find-file-hook')
+    ;; so the very first opened file restores its cursor position; skip while
+    ;; `emacs-call' suppresses `vc-handled-backends'.
+    (when (or vc-handled-backends (null buffer-file-name))
+      (remove-hook 'find-file-hook #'+saveplace-enable-once)
+      (unless (bound-and-true-p save-place-mode)
+        (save-place-mode 1))))
+  (add-hook 'find-file-hook #'+saveplace-enable-once -100)
+  (run-with-idle-timer 1.5 nil
+                       (lambda ()
+                         (unless (bound-and-true-p save-place-mode)
+                           (save-place-mode 1))))
   :config
   ;; The :set function arms the timer, but only while the mode is on.
   ;; `setq' stores the number and never calls it.
@@ -1284,11 +1276,15 @@ kill-ring 里带属性的字符串会显著撑大历史文件。
 (use-package so-long
   :init
   (defun +so-long-enable-once (&rest _)
-    (advice-remove #'after-find-file #'+so-long-enable-once)
-    (unless (bound-and-true-p global-so-long-mode)
-      (global-so-long-mode 1)))
+    (when (or vc-handled-backends (null buffer-file-name))
+      (advice-remove #'after-find-file #'+so-long-enable-once)
+      (unless (bound-and-true-p global-so-long-mode)
+        (global-so-long-mode 1))))
   (advice-add #'after-find-file :before #'+so-long-enable-once)
-  (run-with-idle-timer 1.5 nil #'+so-long-enable-once)
+  (run-with-idle-timer 1.5 nil
+                       (lambda ()
+                         (unless (bound-and-true-p global-so-long-mode)
+                           (global-so-long-mode 1))))
   :config
   (dolist (mode '(conf-mode text-mode))
     (add-to-list 'so-long-target-modes mode))
@@ -1706,44 +1702,46 @@ GUI 启动时极简 PATH 找不到 Nix 的 ~fish~ 而静默回退到 ~/bin/zsh~�
   (defun +exec-path-refresh-cache ()
     "Asynchronously refresh `+exec-path-cache-file' from the configured shell."
     (interactive)
-    (let* ((shell exec-path-from-shell-shell-name)
-           (vars exec-path-from-shell-variables)
-           (sh-script
-            (concat
-             "exec /bin/sh -c '"
-             "for v in \"$@\"; do "
-             "eval \"val=\\${$v-__EPFS_UNSET__}\"; "
-             "if [ \"$val\" != \"__EPFS_UNSET__\" ]; then "
-             "/usr/bin/printf \"%s\\037%s\\000\" \"$v\" \"$val\"; "
-             "fi; done' sh "
-             (mapconcat #'shell-quote-argument vars " ")))
-           (buf (generate-new-buffer " *exec-path-refresh*")))
-      (make-process
-       :name "exec-path-refresh"
-       :buffer buf
-       :command (list shell "-c" sh-script)
-       :connection-type 'pipe
-       :noquery t
-       :sentinel
-       (lambda (proc _event)
-         (when (eq (process-status proc) 'exit)
-           (unwind-protect
-               (when (zerop (process-exit-status proc))
-                 (let ((raw (with-current-buffer (process-buffer proc)
-                              (buffer-string)))
-                       (alist nil))
-                   (dolist (entry (split-string raw "\0" t))
-                     (let ((sep (string-search "\x1f" entry)))
-                       (when sep
-                         (push (cons (substring entry 0 sep)
-                                     (substring entry (1+ sep)))
-                               alist))))
-                   (setq alist (nreverse alist))
-                   (when (and alist (not (equal alist (+exec-path--read-cache))))
-                     (+exec-path--write-cache alist)
-                     (+exec-path--apply-alist alist))))
-             (when (buffer-live-p (process-buffer proc))
-               (kill-buffer (process-buffer proc)))))))))
+    (unless (process-live-p (get-process "exec-path-refresh"))
+      (let* ((shell exec-path-from-shell-shell-name)
+             (vars exec-path-from-shell-variables)
+             (sh-script
+              (concat
+               "exec /bin/sh -c '"
+               "for v in \"$@\"; do "
+               "eval \"val=\\${$v-__EPFS_UNSET__}\"; "
+               "if [ \"$val\" != \"__EPFS_UNSET__\" ]; then "
+               "/usr/bin/printf \"%s\\037%s\\000\" \"$v\" \"$val\"; "
+               "fi; done' sh "
+               (mapconcat #'shell-quote-argument vars " ")))
+             (buf (generate-new-buffer " *exec-path-refresh*")))
+        (make-process
+         :name "exec-path-refresh"
+         :buffer buf
+         :command (list shell "-c" sh-script)
+         :coding 'utf-8-unix
+         :connection-type 'pipe
+         :noquery t
+         :sentinel
+         (lambda (proc _event)
+           (when (eq (process-status proc) 'exit)
+             (unwind-protect
+                 (when (zerop (process-exit-status proc))
+                   (let ((raw (with-current-buffer (process-buffer proc)
+                                (buffer-string)))
+                         (alist nil))
+                     (dolist (entry (split-string raw "\0" t))
+                       (let ((sep (string-search "\x1f" entry)))
+                         (when sep
+                           (push (cons (substring entry 0 sep)
+                                       (substring entry (1+ sep)))
+                                 alist))))
+                     (setq alist (nreverse alist))
+                     (when (and alist (not (equal alist (+exec-path--read-cache))))
+                       (+exec-path--write-cache alist)
+                       (+exec-path--apply-alist alist))))
+               (when (buffer-live-p (process-buffer proc))
+                 (kill-buffer (process-buffer proc))))))))))
 
   (when (or (display-graphic-p) (daemonp))
     (setq exec-path-from-shell-shell-name
@@ -2285,6 +2283,8 @@ TTY 启用 ~xterm-mouse-mode~，将 ~xterm-mouse-mode-called~ 置为 ~t~ 可彻�
         ;; Emacs 31.1 在 `xterm-mouse-mode-called' 为 nil 时会硬编码 0.1s 超时
         ;; 同步发 \e[>0q，导致每次 Herdr 呼叫 `emacsclient -t' 卡顿 100ms；
         ;; 本配置不启用 TTY 鼠标模式，设为 t 直接跳过 XTVERSION 查询。
+        ;; RE-CHECK ON EMACS UPGRADE (> 31.1): 确认 `xterm-mouse-mode-called'
+        ;; 是否仍仅用于跳过 XTVERSION，而未门控其它新特性。
         xterm-mouse-mode-called t
         xterm-query-timeout 0.2))
 #+end_src
@@ -2364,12 +2364,13 @@ Emacs 本体，关掉最后一个帧自然退出，出问题重启的也是一�
 ;; so a burst of emacsclient connections can be refused while Emacs is busy.
 ;; Only the server socket is rewritten; other network servers are untouched.
 ;; Bind `native-comp-enable-subr-trampolines' nil when installing the advice
-;; so advising the C primitive does not eagerly load `comp' (~28ms); `server-start'
-;; calls `(apply #'make-network-process ...)' indirectly and still hits it.
+;; so advising the C primitive does not eagerly load `comp' (~28ms); note this
+;; turns `make-network-process' into a closure (`subr-primitive-p' -> nil),
+;; while `server-start' still hits it via `(apply #'make-network-process ...)'.
 (defun +server-large-backlog-a (fn &rest args)
   (if (and (eq (plist-get args :server) t)
            (equal (plist-get args :name) server-name))
-      (apply fn (plist-put args :server 128))
+      (apply fn (plist-put (copy-sequence args) :server 128))
     (apply fn args)))
 (let ((native-comp-enable-subr-trampolines nil))
   (advice-add #'make-network-process :around #'+server-large-backlog-a))
@@ -2537,12 +2538,9 @@ hook runs.  An empty title leaves input active and hides the mark."
 
   (defun +sis--frame-cursor-color (frame)
     "Return the active theme's base cursor color for FRAME.
-Reads the theme's `cursor' face spec rather than `(face-background \\='cursor)'
+Reads `cursor' face `:background' rather than `(face-background \\='cursor)'
 so `set-cursor-color' calls during input-source switches cannot overwrite it."
-    (let* ((theme-spec (cadr (car (get 'cursor 'theme-face))))
-           (chosen (and theme-spec (face-spec-choose theme-spec frame)))
-           (color (or (plist-get chosen :background)
-                      (face-foreground 'default frame t))))
+    (let ((color (face-attribute 'cursor :background frame)))
       (if (and (stringp color)
                (not (string-prefix-p "unspecified" color)))
           color
@@ -2578,10 +2576,15 @@ so `set-cursor-color' calls during input-source switches cannot overwrite it."
           (with-selected-frame frame
             (+sis-refresh-cursor-color t))))))
 
+  ;; Walk `(frame-list)' without `force' so existing frames hit their per-frame
+  ;; `+sis-cursor-state' cache (zero OSC 12 churn) while a newly attached TTY
+  ;; frame initializes even if `selected-frame' still points to GUI.
   (add-hook! server-after-make-frame-hook
     (defun +sis-set-cursor-color-for-frame (&rest _)
-      (when (frame-live-p (selected-frame))
-        (+sis-refresh-cursor-color t))))
+      (dolist (frame (frame-list))
+        (when (frame-live-p frame)
+          (with-selected-frame frame
+            (+sis-refresh-cursor-color))))))
 
   ;; Recover the terminal cursor color when leaving Emacs (TUI only, skip batch).
   (add-hook! kill-emacs-hook
@@ -2984,8 +2987,10 @@ GUI 帧恒用亮色 ~modus-operandi~，TUI 帧恒用暗色 ~modus-vivendi~，同
 
 (defun +modus-dual--sync-bg (&optional frame keep-face-specs)
   "Sync FRAME's `background-mode' for `modus-dual' (resistant to OSC 11).
-When KEEP-FACE-SPECS is non-nil (during `tty-setup-hook'), skip eager face
-recalculation because `face-set-after-frame-default' runs right after."
+Clears global `frame-background-mode' when syncing so terminal OSC 11 or
+manual overrides cannot invert the dual theme.  When KEEP-FACE-SPECS is
+non-nil (during `tty-setup-hook'), skip eager face recalculation because
+`face-set-after-frame-default' runs right after."
   (let* ((f (or frame (selected-frame)))
          (gui (display-graphic-p f))
          (mode (or (get 'modus-dual (if gui 'graphic 'tty)) (if gui 'light 'dark))))
@@ -3022,10 +3027,12 @@ recalculation because `face-set-after-frame-default' runs right after."
   (+load-theme 'modus-dual t))
 
 (defun +load-theme-for-tty ()
-  "Pre-set `background-mode' during `tty-setup-hook' before face defaults run."
+  "Pre-set `background-mode' on TTY frames during `tty-setup-hook' before face defaults run."
   (cond ((null custom-enabled-themes) (+load-theme))
         ((memq 'modus-dual custom-enabled-themes)
-         (+modus-dual--sync-bg (selected-frame) t))))
+         (dolist (f (frame-list))
+           (unless (display-graphic-p f)
+             (+modus-dual--sync-bg f t))))))
 
 (defun +load-theme-for-frame (&optional frame)
   "Ensure default theme on startup and sync `modus-dual' `background-mode'."
@@ -5083,11 +5090,15 @@ buffer-local 变量，把「这个项目怎么排」从个人偏好里分离出�
 (use-package editorconfig
   :init
   (defun +editorconfig-enable-once (&rest _)
-    (advice-remove #'find-file-noselect #'+editorconfig-enable-once)
-    (unless (bound-and-true-p editorconfig-mode)
-      (editorconfig-mode 1)))
+    (when vc-handled-backends
+      (advice-remove #'find-file-noselect #'+editorconfig-enable-once)
+      (unless (bound-and-true-p editorconfig-mode)
+        (editorconfig-mode 1))))
   (advice-add #'find-file-noselect :before #'+editorconfig-enable-once)
-  (run-with-idle-timer 1.5 nil #'+editorconfig-enable-once))
+  (run-with-idle-timer 1.5 nil
+                       (lambda ()
+                         (unless (bound-and-true-p editorconfig-mode)
+                           (editorconfig-mode 1)))))
 #+end_src
 
 *** The =init-emacs-edit.el= section for ~apheleia~
@@ -5596,11 +5607,15 @@ undo/redo 历史写盘、下次打开时恢复，因而完整的 ~undo-only~ 行
   :straight t
   :init
   (defun +undo-fu-session-enable-once (&rest _)
-    (advice-remove #'after-find-file #'+undo-fu-session-enable-once)
-    (unless (bound-and-true-p undo-fu-session-global-mode)
-      (undo-fu-session-global-mode 1)))
+    (when (or vc-handled-backends (null buffer-file-name))
+      (advice-remove #'after-find-file #'+undo-fu-session-enable-once)
+      (unless (bound-and-true-p undo-fu-session-global-mode)
+        (undo-fu-session-global-mode 1))))
   (advice-add #'after-find-file :before #'+undo-fu-session-enable-once)
-  (run-with-idle-timer 1.5 nil #'+undo-fu-session-enable-once)
+  (run-with-idle-timer 1.5 nil
+                       (lambda ()
+                         (unless (bound-and-true-p undo-fu-session-global-mode)
+                           (undo-fu-session-global-mode 1))))
   :config
   (setq undo-fu-session-incompatible-files '("\\.gpg$" "/COMMIT_EDITMSG\\'" "/git-rebase-todo\\'"))
 
@@ -7854,6 +7869,7 @@ README.org：让 Org 里被隐藏的部分（强调标记、链接等）在光�
   (setq org-appear-autosubmarkers t
         org-appear-autoentities t
         org-appear-autokeywords t
+        org-appear-autolinks t
         org-appear-inside-latex t
         org-appear-delay 0.1
         org-appear-trigger 'always)
@@ -7867,16 +7883,24 @@ README.org：让 Org 里被隐藏的部分（强调标记、链接等）在光�
                        (not org-appear-mode)
                      (> (prefix-numeric-value arg) 0))))
       ;; Must be set BEFORE `org-appear-mode' calls `org-appear--set-elements'.
-      (setq-local org-hide-emphasis-markers enable
-                  org-pretty-entities enable
-                  org-link-descriptive enable)
-      (prog1 (apply fn args)
-        (when (derived-mode-p 'org-mode)
-          (org-restart-font-lock)
-          (unless enable
-            (save-restriction
-              (widen)
-              (decompose-region (point-min) (point-max)))))))))
+      (if enable
+          (setq-local org-hide-emphasis-markers t
+                      org-pretty-entities t
+                      org-link-descriptive t)
+        (dolist (v '(org-hide-emphasis-markers org-pretty-entities org-link-descriptive))
+          (kill-local-variable v)))
+      (unwind-protect
+          (apply fn args)
+        (let ((active (bound-and-true-p org-appear-mode)))
+          (unless active
+            (dolist (v '(org-hide-emphasis-markers org-pretty-entities org-link-descriptive))
+              (kill-local-variable v)))
+          (when (derived-mode-p 'org-mode)
+            (org-restart-font-lock)
+            (unless (or active font-lock-mode)
+              (save-restriction
+                (widen)
+                (decompose-region (point-min) (point-max))))))))))
 #+end_src
 
 *** The =init-emacs-org.el= section for ~ox~

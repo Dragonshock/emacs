@@ -95,11 +95,15 @@ receive a window."
 (use-package editorconfig
   :init
   (defun +editorconfig-enable-once (&rest _)
-    (advice-remove #'find-file-noselect #'+editorconfig-enable-once)
-    (unless (bound-and-true-p editorconfig-mode)
-      (editorconfig-mode 1)))
+    (when vc-handled-backends
+      (advice-remove #'find-file-noselect #'+editorconfig-enable-once)
+      (unless (bound-and-true-p editorconfig-mode)
+        (editorconfig-mode 1))))
   (advice-add #'find-file-noselect :before #'+editorconfig-enable-once)
-  (run-with-idle-timer 1.5 nil #'+editorconfig-enable-once))
+  (run-with-idle-timer 1.5 nil
+                       (lambda ()
+                         (unless (bound-and-true-p editorconfig-mode)
+                           (editorconfig-mode 1)))))
 
 ;; [apheleia] Format buffers asynchronously without moving point
 (use-package apheleia
@@ -325,11 +329,15 @@ receive a window."
   :straight t
   :init
   (defun +undo-fu-session-enable-once (&rest _)
-    (advice-remove #'after-find-file #'+undo-fu-session-enable-once)
-    (unless (bound-and-true-p undo-fu-session-global-mode)
-      (undo-fu-session-global-mode 1)))
+    (when (or vc-handled-backends (null buffer-file-name))
+      (advice-remove #'after-find-file #'+undo-fu-session-enable-once)
+      (unless (bound-and-true-p undo-fu-session-global-mode)
+        (undo-fu-session-global-mode 1))))
   (advice-add #'after-find-file :before #'+undo-fu-session-enable-once)
-  (run-with-idle-timer 1.5 nil #'+undo-fu-session-enable-once)
+  (run-with-idle-timer 1.5 nil
+                       (lambda ()
+                         (unless (bound-and-true-p undo-fu-session-global-mode)
+                           (undo-fu-session-global-mode 1))))
   :config
   (setq undo-fu-session-incompatible-files '("\\.gpg$" "/COMMIT_EDITMSG\\'" "/git-rebase-todo\\'"))
 

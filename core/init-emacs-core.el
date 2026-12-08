@@ -102,8 +102,7 @@
  read-extended-command-predicate #'command-completion-default-include-p
  )
 
-;; Better wrapping for CJK (`+setopt!' triggers `:set' to load `kinsoku'
-;; without autoloading `cus-edit').
+;; Better wrapping for CJK (`word-wrap-by-category' is a C-level DEFVAR).
 (+setopt! word-wrap-by-category t)
 
 ;; Enable [disabled cmds]
@@ -151,11 +150,18 @@
 (use-package saveplace
   :init
   (defun +saveplace-enable-once (&rest _)
-    (advice-remove #'after-find-file #'+saveplace-enable-once)
-    (unless (bound-and-true-p save-place-mode)
-      (save-place-mode 1)))
-  (advice-add #'after-find-file :before #'+saveplace-enable-once)
-  (run-with-idle-timer 1.5 nil #'+saveplace-enable-once)
+    ;; Run on `find-file-hook' at depth -100 (before `save-place-find-file-hook')
+    ;; so the very first opened file restores its cursor position; skip while
+    ;; `emacs-call' suppresses `vc-handled-backends'.
+    (when (or vc-handled-backends (null buffer-file-name))
+      (remove-hook 'find-file-hook #'+saveplace-enable-once)
+      (unless (bound-and-true-p save-place-mode)
+        (save-place-mode 1))))
+  (add-hook 'find-file-hook #'+saveplace-enable-once -100)
+  (run-with-idle-timer 1.5 nil
+                       (lambda ()
+                         (unless (bound-and-true-p save-place-mode)
+                           (save-place-mode 1))))
   :config
   ;; The :set function arms the timer, but only while the mode is on.
   ;; `setq' stores the number and never calls it.
@@ -255,11 +261,15 @@
 (use-package so-long
   :init
   (defun +so-long-enable-once (&rest _)
-    (advice-remove #'after-find-file #'+so-long-enable-once)
-    (unless (bound-and-true-p global-so-long-mode)
-      (global-so-long-mode 1)))
+    (when (or vc-handled-backends (null buffer-file-name))
+      (advice-remove #'after-find-file #'+so-long-enable-once)
+      (unless (bound-and-true-p global-so-long-mode)
+        (global-so-long-mode 1))))
   (advice-add #'after-find-file :before #'+so-long-enable-once)
-  (run-with-idle-timer 1.5 nil #'+so-long-enable-once)
+  (run-with-idle-timer 1.5 nil
+                       (lambda ()
+                         (unless (bound-and-true-p global-so-long-mode)
+                           (global-so-long-mode 1))))
   :config
   (dolist (mode '(conf-mode text-mode))
     (add-to-list 'so-long-target-modes mode))
@@ -506,44 +516,46 @@
   (defun +exec-path-refresh-cache ()
     "Asynchronously refresh `+exec-path-cache-file' from the configured shell."
     (interactive)
-    (let* ((shell exec-path-from-shell-shell-name)
-           (vars exec-path-from-shell-variables)
-           (sh-script
-            (concat
-             "exec /bin/sh -c '"
-             "for v in \"$@\"; do "
-             "eval \"val=\\${$v-__EPFS_UNSET__}\"; "
-             "if [ \"$val\" != \"__EPFS_UNSET__\" ]; then "
-             "/usr/bin/printf \"%s\\037%s\\000\" \"$v\" \"$val\"; "
-             "fi; done' sh "
-             (mapconcat #'shell-quote-argument vars " ")))
-           (buf (generate-new-buffer " *exec-path-refresh*")))
-      (make-process
-       :name "exec-path-refresh"
-       :buffer buf
-       :command (list shell "-c" sh-script)
-       :connection-type 'pipe
-       :noquery t
-       :sentinel
-       (lambda (proc _event)
-         (when (eq (process-status proc) 'exit)
-           (unwind-protect
-               (when (zerop (process-exit-status proc))
-                 (let ((raw (with-current-buffer (process-buffer proc)
-                              (buffer-string)))
-                       (alist nil))
-                   (dolist (entry (split-string raw "\0" t))
-                     (let ((sep (string-search "\x1f" entry)))
-                       (when sep
-                         (push (cons (substring entry 0 sep)
-                                     (substring entry (1+ sep)))
-                               alist))))
-                   (setq alist (nreverse alist))
-                   (when (and alist (not (equal alist (+exec-path--read-cache))))
-                     (+exec-path--write-cache alist)
-                     (+exec-path--apply-alist alist))))
-             (when (buffer-live-p (process-buffer proc))
-               (kill-buffer (process-buffer proc)))))))))
+    (unless (process-live-p (get-process "exec-path-refresh"))
+      (let* ((shell exec-path-from-shell-shell-name)
+             (vars exec-path-from-shell-variables)
+             (sh-script
+              (concat
+               "exec /bin/sh -c '"
+               "for v in \"$@\"; do "
+               "eval \"val=\\${$v-__EPFS_UNSET__}\"; "
+               "if [ \"$val\" != \"__EPFS_UNSET__\" ]; then "
+               "/usr/bin/printf \"%s\\037%s\\000\" \"$v\" \"$val\"; "
+               "fi; done' sh "
+               (mapconcat #'shell-quote-argument vars " ")))
+             (buf (generate-new-buffer " *exec-path-refresh*")))
+        (make-process
+         :name "exec-path-refresh"
+         :buffer buf
+         :command (list shell "-c" sh-script)
+         :coding 'utf-8-unix
+         :connection-type 'pipe
+         :noquery t
+         :sentinel
+         (lambda (proc _event)
+           (when (eq (process-status proc) 'exit)
+             (unwind-protect
+                 (when (zerop (process-exit-status proc))
+                   (let ((raw (with-current-buffer (process-buffer proc)
+                                (buffer-string)))
+                         (alist nil))
+                     (dolist (entry (split-string raw "\0" t))
+                       (let ((sep (string-search "\x1f" entry)))
+                         (when sep
+                           (push (cons (substring entry 0 sep)
+                                       (substring entry (1+ sep)))
+                                 alist))))
+                     (setq alist (nreverse alist))
+                     (when (and alist (not (equal alist (+exec-path--read-cache))))
+                       (+exec-path--write-cache alist)
+                       (+exec-path--apply-alist alist))))
+               (when (buffer-live-p (process-buffer proc))
+                 (kill-buffer (process-buffer proc))))))))))
 
   (when (or (display-graphic-p) (daemonp))
     (setq exec-path-from-shell-shell-name
@@ -900,6 +912,8 @@ Like normal Emacs `C-k'.  Kill to end of line and put content in kill-ring."
         ;; Emacs 31.1 在 `xterm-mouse-mode-called' 为 nil 时会硬编码 0.1s 超时
         ;; 同步发 \e[>0q，导致每次 Herdr 呼叫 `emacsclient -t' 卡顿 100ms；
         ;; 本配置不启用 TTY 鼠标模式，设为 t 直接跳过 XTVERSION 查询。
+        ;; RE-CHECK ON EMACS UPGRADE (> 31.1): 确认 `xterm-mouse-mode-called'
+        ;; 是否仍仅用于跳过 XTVERSION，而未门控其它新特性。
         xterm-mouse-mode-called t
         xterm-query-timeout 0.2))
 
@@ -920,12 +934,13 @@ Like normal Emacs `C-k'.  Kill to end of line and put content in kill-ring."
 ;; so a burst of emacsclient connections can be refused while Emacs is busy.
 ;; Only the server socket is rewritten; other network servers are untouched.
 ;; Bind `native-comp-enable-subr-trampolines' nil when installing the advice
-;; so advising the C primitive does not eagerly load `comp' (~28ms); `server-start'
-;; calls `(apply #'make-network-process ...)' indirectly and still hits it.
+;; so advising the C primitive does not eagerly load `comp' (~28ms); note this
+;; turns `make-network-process' into a closure (`subr-primitive-p' -> nil),
+;; while `server-start' still hits it via `(apply #'make-network-process ...)'.
 (defun +server-large-backlog-a (fn &rest args)
   (if (and (eq (plist-get args :server) t)
            (equal (plist-get args :name) server-name))
-      (apply fn (plist-put args :server 128))
+      (apply fn (plist-put (copy-sequence args) :server 128))
     (apply fn args)))
 (let ((native-comp-enable-subr-trampolines nil))
   (advice-add #'make-network-process :around #'+server-large-backlog-a))
