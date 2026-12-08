@@ -479,7 +479,7 @@ echo area 被裁的问题。
 - ~init-emacs-tools~ —— 零散工具与系统集成。
 - ~init-emacs-mail~ —— 邮件。
 - ~init-emacs-web~ —— RSS、浏览器、即时通讯等网络入口。
-- ~init-emacs-ai~ —— LLM 相关的模块（~gptel~、~agent-shell~ 与 macOS 实时语音转写纠错 ~emacs-meeting~）。
+- ~init-emacs-ai~ —— LLM 相关的模块（~gptel~、~agent-shell~ 与 macOS 实时语音转写纠错 ~emacs-speech~）。
 
 #+begin_src emacs-lisp :tangle init.el
 ;;; -*- lexical-binding: t -*-
@@ -10100,8 +10100,9 @@ Emacs 的 X 后端完成，不再依赖外部的 ~twitter-cli~；Chirp 只做 bu
 两条主交互栈并存，因为它们回答不同的问题：~gptel~ 面向「对某段文本发一次请求」，请求、响应、渲染都在
 当前 buffer 或一个结果 buffer 里，生命周期随请求结束；~agent-shell~ 面向「一个有状态的命令行会话」
 （ACP 协议，会话可恢复、可 fork、可 steer）。键位、数据目录、失败模式都不同，所以不是替代关系——
-~C-c g~ 下可以同时看到两组。这两块共用本机 Magpie 网关的 picker 模型 id。模块末尾另挂本机 macOS
-实时语音听写与句级自动纠正包 ~emacs-meeting~，它不经过 Magpie，直接通过签名 Helper 连接 ~ai.ctaigw.cn~。
+~C-c g~ 下可以同时看到两组。这两块共用本机 Magpie 网关的 picker 模型 id。模块末尾另挂 macOS
+实时语音听写与纠错包 ~emacs-speech~（提供 ~emacs-voice~ 主机音频转写与 ~emacs-meeting~ 会议转写双模式，
+不经过 Magpie，经隐藏托管 Helper 直连 ~ai.ctaigw.cn~）。
 
 *** The =init-emacs-ai.el= section for ~gptel~
 
@@ -10716,39 +10717,63 @@ grok config 调 ~agent-review~——于是「评审者」固定成 Grok Build，
     (agent-review (agent-shell-xai-make-grok-config))))
 #+end_src
 
-*** The =init-emacs-ai.el= section for ~emacs-meeting~
+*** The =init-emacs-ai.el= section for ~emacs-speech~
 
-本地开发的 macOS 实时语音记录与自动纠正前端（单轨本地麦克风 + Core Audio Process Tap 48 kHz AEC3
-外放回声消除 + Silero VAD + ~ai.ctaigw.cn~ 实时 ASR 与句级自动纠正）。
+统一封装的 macOS 实时语音转写与原地无打扰三方合并前端（~Dragonshock/emacs-speech~），同一隐藏
+托管 Helper（位于 =~/.config/emacs/var/emacs-speech.noindex/EmacsSpeechHelper.app=，从 Alfred /
+Spotlight / Dock 完全隐身，停录 0 ms 释放硬件并在 60 s 空闲或 Emacs 退出时自动退出归零内存）
+承载两条独立模式：
 
-这里按三点边界接线：只在 macOS 且本地仓库目录存在时加入 ~load-path~，跨机器冷启动不报错；只设
-~:commands~ 延迟加载，不绑任何快捷键（全部通过 ~M-x~ 调用）；API 密钥保存在本机私有文件
-=~/.config/emacs-meeting/credentials.env=（~0600~），绝不写入本公开仓库。
+- ~emacs-voice~：主机系统音频 Tap-Only 实时转写（GTCRN 侧链 VAD + 渐进两步云端复核与跨句批纠错）。
+- ~emacs-meeting~：单轨本地麦克风 + Core Audio Process Tap 48 kHz WebRTC AEC3 外放回声消除会议转写。
 
-+ 包名（本地仓库）：~emacs-meeting~
-+ 源码路径：=~/repo/longzhen-project/Emacs-meeting/code-root/v1/emacs=
+这里按四点边界接线：外层 ~(when (eq system-type 'darwin) ...)~ 守卫防止 ~straight~ 在非 macOS 机器
+于 ~:if~ 之前克隆仓库；绝不挂 ~:pre-build~，按 feature 精确声明 ~:commands~ 延迟加载，实现 0 ms 启动
+开销且不绑任何快捷键（全部通过 ~M-x~ 调用）；首次启动或执行 ~M-x emacs-speech-install~ 时后台异步
+校验并安装预编译 Helper 与模型；API 密钥保存于本机私有文件 =~/.config/emacs-speech/credentials.env=
+（自动回退 =~/.config/emacs-meeting/credentials.env=，~0600~），绝不写入本公开仓库。
+
++ 包名（GitHub Dragonshock）：~emacs-speech~
++ Git 仓库：
+  - GitHub：<https://github.com/Dragonshock/emacs-speech>
 
 #+begin_src emacs-lisp :tangle core/init-emacs-ai.el :mkdirp yes
-(let ((meeting-dir (expand-file-name
-                    "~/repo/longzhen-project/Emacs-meeting/code-root/v1/emacs")))
-  (when (and (eq system-type 'darwin)
-             (file-directory-p meeting-dir))
-    (add-to-list 'load-path meeting-dir)
-    (use-package emacs-meeting
-      :commands (emacs-meeting-toggle
-                 emacs-meeting-start
-                 emacs-meeting-stop
-                 emacs-meeting-accept-hunk
-                 emacs-meeting-reject-hunk
-                 emacs-meeting-accept-clean-hunks
-                 emacs-meeting-reject-segment
-                 emacs-meeting-next-hunk
-                 emacs-meeting-prev-hunk)
-      :init
-      (setq emacs-meeting-helper-app
-            (expand-file-name "../helper/dist/EmacsMeetingHelper.app" meeting-dir)
-            emacs-meeting-asr-model "qwen-audio-3.0-asr-flash"
-            emacs-meeting-correction-model "deepseek-v4.1-flash-1017"))))
+(when (eq system-type 'darwin)
+  (use-package emacs-speech-install
+    :straight (emacs-speech
+               :type git
+               :host github
+               :repo "Dragonshock/emacs-speech"
+               :files (:defaults "scripts" "bundle" "assets.sha256"))
+    :commands (emacs-speech-install
+               emacs-speech-build-from-source
+               emacs-speech-doctor)
+    :init
+    (setq emacs-speech-asr-model "qwen-audio-3.0-asr-flash"
+          emacs-speech-meeting-correction-model "deepseek-v4.1-flash-1017"
+          emacs-speech-voice-correction-model "deepseek-v4.1-flash-1017"))
+
+  (use-package emacs-speech-merge
+    :straight nil
+    :commands (emacs-speech-accept-hunk
+               emacs-speech-reject-hunk
+               emacs-speech-accept-clean-hunks
+               emacs-speech-reject-segment
+               emacs-speech-next-hunk
+               emacs-speech-prev-hunk))
+
+  (use-package emacs-voice
+    :straight nil
+    :commands (emacs-voice-start
+               emacs-voice-start-for-app
+               emacs-voice-stop
+               emacs-voice-toggle))
+
+  (use-package emacs-meeting
+    :straight nil
+    :commands (emacs-meeting-start
+               emacs-meeting-stop
+               emacs-meeting-toggle)))
 #+end_src
 
 *** The =init-emacs-ai.el= section to provide the feature

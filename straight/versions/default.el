@@ -49,6 +49,7 @@
  ("emacs-reader" . "d7735772b6469f979137edcb01f3e7dba41d42b7")
  ("emacs-reformatter" . "284a5e6df7d700082f96eac83a6cab9c2677dfa3")
  ("emacs-smart-input-source" . "e6709418acf13257a394cce9769a20dfb03b8e8f")
+ ("emacs-speech" . "0d881519e9614c0ff0a2d354e64dcf2254db5048")
  ("emacs-tramp-rpc" . "f960ce3342047d46065b4608d65f52a7e8da4d21")
  ("emacs-undo-fu-session" . "92d733a5b162a70c572fac17b9f9e872426df547")
  ("emacsmirror-mirror" . "0a3a290781552d9ab33d514890b3122aa07bda7b")
