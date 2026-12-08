@@ -38,18 +38,18 @@
                             ((t (:inherit ,(intern (format "org-level-%d" i))
                                           :weight unspecified)))))))
 
-;; [emacs-preview] Offline Org/Markdown preview via built-in xwidget-webkit
-(use-package emacs-preview
-  :straight (:host github :repo "Dragonshock/emacs-preview" :files (:defaults "web"))
-  :commands (emacs-preview-open
-             emacs-preview-open-in-browser
-             emacs-preview-toggle-toc
-             emacs-preview-cycle-width
-             emacs-preview-cycle-font-size
-             emacs-preview-export-pdf
-             emacs-preview-close)
+;; [vellum] Offline Org/Markdown preview via built-in xwidget-webkit
+(use-package vellum
+  :straight (:host github :repo "Dragonshock/vellum" :files (:defaults "web"))
+  :commands (vellum-open
+             vellum-open-in-browser
+             vellum-toggle-toc
+             vellum-cycle-width
+             vellum-cycle-font-size
+             vellum-export-pdf
+             vellum-close)
   :custom
-  (emacs-preview-theme 'auto))
+  (vellum-theme 'auto))
 
 ;; [md-babel] Execute Markdown fenced blocks through Org Babel
 (use-package md-babel

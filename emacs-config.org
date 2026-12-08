@@ -469,7 +469,7 @@ echo area 被裁的问题。
 
 - ~init-emacs-prog~ —— 编程通用层：编译、Eglot、语法检查（Flymake）、跳转、调试（~dape~）与项目环境（~envrc~）等。
 - ~init-emacs-langs~ —— 各语言的专属配置。
-- ~init-emacs-writing~ —— 纯文本、写作与离线预览（Markdown / Typst / LaTeX / ~emacs-preview~）。
+- ~init-emacs-writing~ —— 纯文本、写作与离线预览（Markdown / Typst / LaTeX / ~vellum~）。
 - ~init-emacs-org~ —— Org 本体与导出/预览。
 - ~init-emacs-agenda~ —— 议程、捕获、refile，建立在 ~init-emacs-org~ 定下的目录结构上。
 
@@ -1443,7 +1443,7 @@ buffer-local 的 ~hl-line-mode~，所以下面同时 advice ~global-hl-line-high
 键位用 ~bind-keys*~ 而不是 ~bind-keys~：前者写进 ~override-global-map~，不会被其它 mode 的同名键
 位盖掉——这正是滚动键需要的行为。同时 ~+scroll-window~ / ~+scroll-window-down~ 通过
 ~command-remapping~ 优先派发当前 mode 对 ~scroll-up-command~ / ~scroll-down-command~ 的重映射（如
-~emacs-preview-view-mode~、~emureader-mode~），未重映射时再回退到内置 ~scroll-up~ / ~scroll-down~；
+~vellum-view-mode~、~emureader-mode~），未重映射时再回退到内置 ~scroll-up~ / ~scroll-down~；
 ~+scroll-other-window~ / ~+scroll-other-window-down~ 调用的内置 ~scroll-other-window*~ 本身就会走
 相同的 remapping 路径。
 
@@ -7143,16 +7143,16 @@ Emacs 31 自带的 Markdown major mode，基于 tree-sitter（解析两个语法
                                           :weight unspecified)))))))
 #+end_src
 
-*** The =init-emacs-writing.el= section for ~emacs-preview~
+*** The =init-emacs-writing.el= section for ~vellum~
 
 自研的纯 Emacs 内置 Org-mode / Markdown / 独立 Mermaid（=.mmd= / ~mermaid-mode~）离线实时预览器
-（见 ~Dragonshock/emacs-preview~）。零第三方
+（见 ~Dragonshock/vellum~）。零第三方
 Elisp 依赖，仅用 Emacs 29.1+ 内置原语（~make-network-process~ 单端口回环 HTTP/1.1 + RFC 6455
 WebSocket、~ox-html~ 派生后端、内嵌 ~xwidget-webkit~ 与离线静态 ~web/~ 前端壳）实现类 Antigravity
 GUI 排印、双主题联动、Mermaid / KaTeX / 代码高亮、本地图片白名单、大纲目录、双向滚动同步与点击
 ~file://#L~ 回跳源码。
 
-预览窗 ~emacs-preview-view-mode~ 内置类 Emacs 原生自适应字宽块光标与无鼠标键盘交互，全部通过
+预览窗 ~vellum-view-mode~ 内置类 Emacs 原生自适应字宽块光标与无鼠标键盘交互，全部通过
 ~<remap>~ 复用已有键位而不引入额外自定义键：光标移动（~C-f/b/n/p~、~M-f/b~、~C-a/e~、~M-{/}~、
 ~M-</>~、~C-l~）与选区复制（~C-SPC~、~C-x C-x~、~C-x h~、~M-w~、~C-g~，复制公式时保留 TeX 源码）；
 ~C-s~ / ~C-r~ / ~M-s M-l~（~consult-line~）提供 minibuffer 实时候选跳转并按
@@ -7164,29 +7164,29 @@ GUI 排印、双主题联动、Mermaid / KaTeX / 代码高亮、本地图片白�
 ~other-window-scroll-default~ 直接驱动预览滚动。
 
 仓库采用根目录平铺布局，~:files (:defaults "web")~ 将 ~web/~ 离线资产一并收入 straight 构建目录
-（包内 ~emacs-preview-assets~ 亦具备穿透符号链接回溯仓内 ~web/~ 的兜底逻辑）。~emacs-preview-theme~
-设为 ~'auto~，自动跟随 ~modus-operandi~ / ~modus-vivendi~ 切换；~emacs-preview-enable-typst~ 维持
+（包内 ~vellum-assets~ 亦具备穿透符号链接回溯仓内 ~web/~ 的兜底逻辑）。~vellum-theme~
+设为 ~'auto~，自动跟随 ~modus-operandi~ / ~modus-vivendi~ 切换；~vellum-enable-typst~ 维持
 默认 ~nil~（零外部非 Emacs 二进制调用；若要在 Org 预览中启用本机 ~typst~ 渲染 ~#(...#)~ 公式可自行
-改为 ~t~）；~emacs-preview-tty-fallback~ 保持默认 ~nil~，终端帧下自动提示改用
-~M-x emacs-preview-open-in-browser~。
+改为 ~t~）；~vellum-tty-fallback~ 保持默认 ~nil~，终端帧下自动提示改用
+~M-x vellum-open-in-browser~。
 
-+ 包名（GitHub Dragonshock）：~emacs-preview~
++ 包名（GitHub Dragonshock）：~vellum~
 + Git 仓库：
-  - GitHub：<https://github.com/Dragonshock/emacs-preview>
+  - GitHub：<https://github.com/Dragonshock/vellum>
 
 #+begin_src emacs-lisp :tangle core/init-emacs-writing.el :mkdirp yes
-;; [emacs-preview] Offline Org/Markdown preview via built-in xwidget-webkit
-(use-package emacs-preview
-  :straight (:host github :repo "Dragonshock/emacs-preview" :files (:defaults "web"))
-  :commands (emacs-preview-open
-             emacs-preview-open-in-browser
-             emacs-preview-toggle-toc
-             emacs-preview-cycle-width
-             emacs-preview-cycle-font-size
-             emacs-preview-export-pdf
-             emacs-preview-close)
+;; [vellum] Offline Org/Markdown preview via built-in xwidget-webkit
+(use-package vellum
+  :straight (:host github :repo "Dragonshock/vellum" :files (:defaults "web"))
+  :commands (vellum-open
+             vellum-open-in-browser
+             vellum-toggle-toc
+             vellum-cycle-width
+             vellum-cycle-font-size
+             vellum-export-pdf
+             vellum-close)
   :custom
-  (emacs-preview-theme 'auto))
+  (vellum-theme 'auto))
 #+end_src
 
 *** The =init-emacs-writing.el= section for ~md-babel~
@@ -7278,7 +7278,7 @@ README：编辑 Mermaid 图的 major mode（流程图、时序图的语法高亮
 
 只设 ~mermaid-output-format ".svg"~（默认 ~.png~，改动）：SVG 在 Org 里直接可看、缩放不糊。
 它与 ~init-emacs-org~ 的 ~ob-mermaid~ 互为补充——这里编辑独立的 ~.mmd~ 文件（也可用
-~M-x emacs-preview-open~ 直接离线实时预览），那边执行 Org / Markdown 源码块。
+~M-x vellum-open~ 直接离线实时预览），那边执行 Org / Markdown 源码块。
 
 + 包名（MELPA）：~mermaid-mode~
 + Git 仓库：
