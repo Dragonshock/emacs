@@ -761,12 +761,12 @@ straight.el 自称「purely functional 的包管理器」：每个包的来源�
 
 2026-12-07 针对本机 Emacs 31.1 完成四包 AST/API 差异与 ERT 兼容性审计后，统一改用内置版本：
 - ~tramp~：内置 ~2.8.2.31.1~（原 straight ELPA 快照 ~2.8.2.5~），原由 ~tramp-rpc~（要求
-  ~>= 2.8.1.4~）传递拉入；对 ~tramp-rpc~、~agent-shell-tramp~、~sudo-edit~、~dape~、~ghostel~、
+  ~>= 2.8.1.4~）传递拉入；对 ~tramp-rpc~、~agent-shell-tramp~、~dape~、~ghostel~、
   ~envrc~、~consult-dir~、~dumb-jump~ 等全部依赖的 161+ 符号与 ERT 套件零回归通过（ELPA ~2.8.2.5~
   仅多出若干 ~tramp-sh~/~tramp-fuse~ 维护修复如 coreutils 9.12 ~QUOTING_STYLE=literal~，本配置默认
   ~tramp-default-method "rpc"~ 不受影响）。
 - ~seq~：内置 ~2.24~（启动预加载，原 straight ELPA ~2.24.0.20240201.135317~），原由
-  ~symbol-overlay~（~>= 2.2~）、~mwim~/~magit-section~/~transient~/~magit~（~>= 2.24~）传递拉入；
+  ~symbol-overlay~（~>= 2.2~）、~magit-section~/~transient~/~magit~（~>= 2.24~）传递拉入；
   内置版已合并 ~seq-25.el~ 且移除了过时宏 ~pcase--flip~，所有公开函数与 4 个宏的展开完全等价。
 - ~jsonrpc~：内置 ~1.0.29~（原 straight ELPA ~1.0.30~），原由 ~dape~（要求 ~>= 1.0.25~）传递拉入，
   同时与内置 ~eglot~（要求 ~1.0.29~）及 ~consult-eglot~ 精确对齐；~1.0.30~ 新增内部符号与
@@ -789,7 +789,7 @@ straight.el 自称「purely functional 的包管理器」：每个包的来源�
 #+begin_src emacs-lisp :tangle core/init-emacs-straight.el :mkdirp yes
 ;; Pin Emacs 31.1 built-in packages that third-party packages otherwise pull
 ;; transitively from GNU ELPA (`tramp' <- tramp-rpc; `seq' <- symbol-overlay/
-;; mwim/magit/transient; `jsonrpc' <- dape; `peg' <- eglot-tempel).
+;; magit/transient; `jsonrpc' <- dape; `peg' <- eglot-tempel).
 ;; Must run AFTER bootstrap so upstream defaults (`emacs' `nadvice' `python'
 ;; `image-mode') are preserved.
 (dolist (pkg '(tramp seq jsonrpc peg))
@@ -1292,7 +1292,7 @@ kill-ring 里带属性的字符串会显著撑大历史文件。
   (dolist (mode '(font-lock-mode
                   eldoc-mode
                   flymake-mode
-                  ws-butler-mode
+                  delete-trailing-whitespace-mode
                   auto-composition-mode
                   diff-hl-mode
                   display-fill-column-indicator-mode
@@ -4320,7 +4320,8 @@ Vertico 的候选行上的，UI 不在就没有地方显示。
 
 配置分四处。~C-;~ 与 ~M-;~ 是两个主力入口，~C-h E~ 列出当前目标的全部可用键；
 ~prefix-help-command~ 指向 ~embark-prefix-help-command~，于是按前缀键再按 ~C-h~ 看到的是 embark
-的动作表而不是普通的前缀说明；~embark-file-map~ 里加了两个动作——~s~ 走 ~sudo-edit~，~g~ 跑
+的动作表而不是普通的前缀说明；~embark-file-map~ 里加了两个动作——~s~ 走 ~+find-file-with-sudo~
+（经 TRAMP ~/sudo::~ 以 root 打开目标文件，替代已移除的 ~sudo-edit~），~g~ 跑
 ~+embark-magit-status~（对目标文件向上找 ~.git~ 再开 magit）；~display-buffer-alist~ 给
 ~*Embark Collect ...*~ 隐去模式行。
 
@@ -4341,7 +4342,7 @@ major mode 里遮住，等于时灵时不灵；绑在 minibuffer 里，这组键
          ("M-;" . embark-dwim)
          ("C-h E" . embark-bindings)
          :map embark-file-map
-         ("s" . sudo-edit)
+         ("s" . +find-file-with-sudo)
          ("g" . +embark-magit-status)
          ;; Collect/export only inside the minibuffer, as Prot does: a
          ;; global C-c C-c would be shadowed by org-ctrl-c-ctrl-c and
@@ -4356,6 +4357,11 @@ major mode 里遮住，等于时灵时不灵；绑在 minibuffer 里，这组键
                '("\\`\\*Embark Collect \\(Live\\|Completions\\)\\*"
                  nil
                  (window-parameters (mode-line-format . none))))
+
+  (defun +find-file-with-sudo (file)
+    "Visit FILE with root privileges via TRAMP."
+    (interactive "FVisit file as root: ")
+    (find-file (concat "/sudo::" (expand-file-name file))))
 
   (defun +embark-magit-status (file)
     "Run `magit-status` on repo containing the embark target."
@@ -5054,23 +5060,21 @@ receive a window."
                        #'+auto-revert-after-focus-h))))
 #+end_src
 
-*** The =init-emacs-edit.el= section for ~ws-butler~
+*** The =init-emacs-edit.el= section for ~delete-trailing-whitespace-mode~
 
-~ws-butler~ 没有 README，源码 ~;;; Commentary~ 只有一段挂 hook 的用法示例；包名与首行摘要说明了
-它的全部行为——「不声不响地删掉行尾空白」，关键在于只动你碰过的那几行。
+Emacs 31.1 原生内置 ~delete-trailing-whitespace-mode~（定义在预加载的 =simple.el= 中），在保存前自动
+清理当前 buffer 的行尾空白，替代原第三方包 ~ws-butler~。
 
-本配置只在 ~prog-mode~ 与 ~markdown-ts-mode~ 里开。不做全局是保守选择：全局打开会连带改动别人的
-文件、只读树里的文件，也会和 formatter 抢同一件事。
+本配置仅挂在 ~prog-mode~ 上：不再挂 ~markdown-ts-mode~，避免误删 Markdown 行尾表示硬换行的两个空格；
+同时保留全局清理与非全局生效的保守策略，不与外部 formatter 抢活。
 
-+ 包名（NonGNU ELPA）：~ws-butler~
++ 包名（Emacs 内置）：~simple~（~delete-trailing-whitespace-mode~）
 + Git 仓库：
-  - Savannah：<https://git.savannah.gnu.org/git/elpa/nongnu.git>（NonGNU ELPA 官方镜像，branch =elpa/ws-butler=；upstream 未在本地克隆）
+  - GitHub：<https://github.com/emacs-mirror/emacs>（源码随 Emacs 自带）
 
 #+begin_src emacs-lisp :tangle core/init-emacs-edit.el :mkdirp yes
-;; [ws-butler] Remove trailing whitespace with lines touched
-(use-package ws-butler
-  :straight t
-  :hook ((prog-mode markdown-ts-mode) . ws-butler-mode))
+;; [trailing-whitespace] Built-in in Emacs 31.1 (replaces ws-butler)
+(add-hook 'prog-mode-hook #'delete-trailing-whitespace-mode)
 #+end_src
 
 *** The =init-emacs-edit.el= section for ~editorconfig~
@@ -5235,7 +5239,7 @@ buffer 少两行提示，~flyspell-use-meta-tab nil~ 把 ~M-TAB~ 让给别处，
 
 窗口行为：~ediff-window-setup-function 'ediff-setup-windows-plain~ 让 ediff 在自己的 frame 里用
 普通窗口布局，不再开专用的控制小窗；两个 split 函数都设成水平分割，于是 A/B（以及 merge 的三方）
-左右并排。比较口径：~ediff-diff-options "-w"~ 忽略空白差异——配合 ~ws-butler~ 与 apheleia，只比真
+左右并排。比较口径：~ediff-diff-options "-w"~ 忽略空白差异——配合 ~delete-trailing-whitespace-mode~ 与 apheleia，只比真
 实改动。
 
 窗口配置的保存与恢复是本地两个函数加两个 hook：进 ediff 前把 ~current-window-configuration~ 存进
@@ -5292,25 +5296,34 @@ buffer 少两行提示，~flyspell-use-meta-tab nil~ 把 ~M-TAB~ 让给别处，
          . electric-pair-local-mode))
 #+end_src
 
-*** The =init-emacs-edit.el= section for ~mwim~
+*** The =init-emacs-edit.el= section for ~C-a~ / ~C-e~ DWIM line movement
 
-~mwim~ 是 "Move Where I Mean"（源码 Commentary 的名字解释）：把「行首行尾」拆成代码、行、注释几
-个位置，同一个命令按不同次数停在不同位置，于是 ~C-a~ 可以既照顾缩进又照顾行首。
-
-本配置只做 remap：~move-beginning-of-line~ 换 ~mwim-beginning-of-code-or-line~，
-~move-end-of-line~ 换 ~mwim-end-of-code-or-line~。键位与肌肉记忆不变，缩进代码里第一次 ~C-a~ 落
-在代码起点，再一次才落到行首。
-
-+ 包名（MELPA）：~mwim~
-+ Git 仓库：
-  - GitHub：<https://github.com/alezost/mwim.el>
+原生 Emacs 只提供单向的 ~M-m~（~back-to-indentation~），没有 ~C-a~ 在代码首字符与第 0 列之间往返、
+或 ~C-e~ 在有效行尾与行末之间往返的机制。这里用约 14 行纯内置 Elisp 实现 ~+beginning-of-line-dwim~
+与 ~+end-of-line-dwim~，直接替代原第三方包 ~mwim~（保留 ~^~ shift-selection 与 ~P~ 前缀行数语义）。
 
 #+begin_src emacs-lisp :tangle core/init-emacs-edit.el :mkdirp yes
-;; [mwim] Better C-a C-e for programming
-(use-package mwim
-  :straight t
-  :bind (([remap move-beginning-of-line] . mwim-beginning-of-code-or-line)
-         ([remap move-end-of-line] . mwim-end-of-code-or-line)))
+;; [line-movement] Built-in DWIM C-a / C-e (replaces mwim)
+(defun +beginning-of-line-dwim (&optional arg)
+  "Jump to indentation first; if already there, jump to column 0."
+  (interactive "^P")
+  (if arg
+      (forward-line (prefix-numeric-value arg))
+    (let ((col0 (line-beginning-position))
+          (ind (save-excursion (back-to-indentation) (point))))
+      (goto-char (if (= (point) ind) col0 ind)))))
+
+(defun +end-of-line-dwim (&optional arg)
+  "Jump before trailing whitespace first; if already there, jump to EOL."
+  (interactive "^P")
+  (if arg
+      (forward-line (prefix-numeric-value arg))
+    (let* ((eol (line-end-position))
+           (eoc (save-excursion (end-of-line) (skip-chars-backward " \t") (point))))
+      (goto-char (if (= (point) eoc) eol eoc)))))
+
+(keymap-global-set "<remap> <move-beginning-of-line>" #'+beginning-of-line-dwim)
+(keymap-global-set "<remap> <move-end-of-line>" #'+end-of-line-dwim)
 #+end_src
 
 *** The =init-emacs-edit.el= section for ~beginend~
@@ -5377,47 +5390,36 @@ buffer 少两行提示，~flyspell-use-meta-tab nil~ 把 ~M-TAB~ 让给别处，
   :hook (((prog-mode minibuffer-setup) . subword-mode)))
 #+end_src
 
-*** The =init-emacs-edit.el= section for ~easy-kill~
+*** The =init-emacs-edit.el= section for ~kill-region-dwim~
 
-~easy-kill~ 提供的命令是 ~easy-kill~ 与 ~easy-mark~：按下之后继续显示「现在选中的是什么」，再按
-键切换选择单位（词、行、sexp、buffer 之类），最后一次性杀或存。README 的说明就是这两条命令——轻松
-地 kill 与 mark 东西。
-
-本配置用 remap 接管两个内置键：~kill-ring-save~ → ~easy-kill~，~mark-sexp~ → ~easy-mark~。键位不
-变，行为换成可切换单位的版本。
-
-+ 包名（MELPA）：~easy-kill~
-+ Git 仓库：
-  - GitHub：<https://github.com/leoliu/easy-kill>
+Emacs 31.1 原生新增 ~kill-region-dwim~ 选项，设为 ~'emacs-word~ 后，~C-w~（~kill-region~）在没有
+激活选区时直接删除前一个词（有选区时照常剪切选区），替代原先需要 ~easy-kill~ 才能做到的快捷删词；
+~M-w~（~kill-ring-save~）与 ~C-M-SPC~（~mark-sexp~）均回到 Emacs 原生语义。
 
 #+begin_src emacs-lisp :tangle core/init-emacs-edit.el :mkdirp yes
-;; [easy-kill] Kill & Mark things easily, extends functionality of M-w
-(use-package easy-kill
-  :straight t
-  :bind (([remap kill-ring-save] . easy-kill)
-         ([remap mark-sexp] . easy-mark)))
+;; [kill-region-dwim] Emacs 31.1 built-in DWIM C-w (replaces easy-kill)
+(setq kill-region-dwim 'emacs-word)
 #+end_src
 
-*** The =init-emacs-edit.el= section for ~sudo-edit~
+*** The =init-emacs-edit.el= section for root-file editing via TRAMP
 
-~sudo-edit~ 用 TRAMP 的 sudo 方法重新打开当前文件，从而以 root 身份编辑需要权限的文件。README 只
-有一句 "Utilities for opening files with sudo"。
+直接使用 Emacs 31.1 内置 TRAMP 命令以 root 权限重开或访问文件：
+- ~C-x x @~（~tramp-revert-buffer-with-sudo~）：将当前文件或 Dired buffer 原地切换为 ~/sudo::~（~C-u~ 可选方法）；
+- Dired 中按 ~@~（~tramp-dired-find-file-with-sudo~）：以 sudo 打开当前条目；
+- ~embark-file-map~ 的 ~s~（~+find-file-with-sudo~，见 ~init-emacs-completion~）：对 Embark 选中的文件以 ~/sudo::~ 打开。
 
-本配置在 ~tramp~ 载入后开启 ~sudo-edit-indicator-mode~：以 root 打开的 buffer 在 header-line 上
-留一个标记，免得忘了自己正以 root 写文件；同时避免在 ~after-init~ 提前同步加载 TRAMP（~sudo-edit.el~
-顶层直接 ~(require 'tramp)~）。它与 ~embark~ 的 ~embark-file-map~ 里那个 ~s~ 动作是同一个入口的两个面。
-
-+ 包名（MELPA）：~sudo-edit~
-+ Git 仓库：
-  - GitHub：<https://github.com/nflath/sudo-edit>
+另附一条轻量 ~+warn-root-buffer-h~ 挂在 ~find-file-hook~ 与 ~dired-mode-hook~ 上，以 root 身份打开
+buffer 时在 header-line 显示红色警示条，替代原 ~sudo-edit-indicator-mode~ 且不提前拉起 TRAMP。
 
 #+begin_src emacs-lisp :tangle core/init-emacs-edit.el :mkdirp yes
-;; [sudo-edit] edit file with su permissions
-(use-package sudo-edit
-  :straight t
-  :init
-  (with-eval-after-load 'tramp
-    (sudo-edit-indicator-mode 1)))
+;; [root-indicator] Warn in header-line when visiting a file/dir as root (replaces sudo-edit)
+(defun +warn-root-buffer-h ()
+  "Show a red header-line banner when visiting a buffer as root via TRAMP."
+  (when (equal (file-remote-p default-directory 'user) "root")
+    (setq header-line-format
+          (propertize "--- WARNING: EDITING AS ROOT! %-"
+                      'face '(:background "red3" :foreground "white")))))
+(add-hook! (find-file-hook dired-mode-hook) #'+warn-root-buffer-h)
 #+end_src
 
 *** The =init-emacs-edit.el= section for ~puni~
@@ -7558,8 +7560,8 @@ README：编辑 Mermaid 图的 major mode（流程图、时序图的语法高亮
 refile、capture、agenda）在 ~init-emacs-agenda~。所以这里几乎全是变量，逻辑只有几段 hook 与三个小函数。
 ~org-directory~ 定在 ==/org/= 是一个对外前提：=init-emacs-agenda~ 的文件名全部由它推出。
 
-下面 9 个块，一块一个包：~org-persist~、~org~（最大的一块）、~org-element~、~ob-mermaid~、
-~org-appear~、~ox~、~htmlize~、~org-typst-preview~，最后是 ~provide~。
+下面 8 个块，一块一个包：~org-persist~、~org~（最大的一块）、~org-element~、~ob-mermaid~、
+~ox~、~htmlize~、~org-typst-preview~，最后是 ~provide~。
 ~org~ 这一块自己带 ~:require-incrementally~ 的子文件清单，其余包都靠 ~:after org~ 排队。
 清单对应的是当初的加载切分，不是 org 10.0-pre 的全部库：更新的库（~org-cdlatex~ 到
 ~org-timestamp~ 这一段）由 ~org.el~ 自己急切 ~require~,不必也不该补进这份延迟清单。
@@ -7603,9 +7605,9 @@ major mode，用纯文本」。本配置用的是 straight 从 =emacs-straight/o
 ~:config~ 里 30 多条变量按主题分成五组，逐组说要点。外观：~org-startup-folded nil~（默认
 ~showeverything~，即强制全展开；nil 表示听 ~#+STARTUP~ 与文件自己的可见性）、
 ~org-highlight-sparse-tree-matches nil~（默认 t，否则 sparse tree 会把每个匹配整行画成选区）、
-~org-ellipsis "…"~、~org-hide-emphasis-markers nil~ / ~org-pretty-entities nil~ /
-~org-link-descriptive nil~（默认全部显示 Org 原文标记；需要隐藏并配合光标悬停展开时按需开启
-~M-x org-appear-mode~ 即可，见下节）、~org-image-actual-width nil~（图片按原宽）、
+~org-ellipsis "…"~、~org-image-actual-width nil~（图片按原宽；~org-hide-emphasis-markers~、
+~org-pretty-entities~ 与 ~org-link-descriptive~ 保持 Org 10.0-pre 原生默认，可用原生
+~org-toggle-link-display~、~C-c C-x \~ 与 ~org-inside-mode~ 按需切换）、
 ~org-priority-faces~ 用主题里的 error/warning/shadow。编辑：~org-auto-align-tags nil~（默认 t）、
 ~org-tags-column 0~（默认 -77，即右对齐到第 77 列；0 让 tags 紧跟标题）、
 ~org-M-RET-may-split-line nil~、~org-insert-heading-respect-content t~。源码块：最重要的一条是
@@ -7666,10 +7668,7 @@ org-link-frame-setup) #'find-file)~ 让 file 链接原地打开；~+org-file-lin
    org-startup-indented t
    ;; Respect #+startup visibility, archived trees, drawers, and hidden blocks.
    org-startup-folded nil
-   org-pretty-entities nil
    org-ellipsis "…"
-   org-hide-emphasis-markers nil
-   org-link-descriptive nil
    ;; Sparse trees should filter visibility without making every match look
    ;; like an active region.
    org-highlight-sparse-tree-matches nil
@@ -7791,7 +7790,7 @@ Org 的语法解析器：把 buffer 解析成语法对象（~org-syntax.html~ �
 
 它是 Org 自带文件（不单独安装），块里用 ~:require-incrementally (org t)~
 （与 ~org~ 同一批子文件按需加载）。代码上面那句注释说明了唯一的硬性顺序——它必须有 Org 先加载好，
-因为它依赖 Org 已定义的结构；这也是本模块里唯一一处非写不可的加载顺序，其余包（~ox~、~org-appear~、
+因为它依赖 Org 已定义的结构；这也是本模块里唯一一处非写不可的加载顺序，其余包（~ox~、
 ~ob-mermaid~）谁先谁后都无所谓。
 
 + 包名（GNU ELPA）：~org-element~
@@ -7835,136 +7834,6 @@ README.org：用 org-mode + org-babel + mermaid-cli 生成 mermaid 图；要求 
   (let ((config (no-littering-expand-etc-file-name "mermaid/config.json")))
     (when (file-exists-p config)
       (setq ob-mermaid-default-config-file config))))
-#+end_src
-
-*** The =init-emacs-org.el= section for ~org-appear~
-
-README.org：让 Org 里被隐藏的部分（强调标记、链接等）在光标进入时现形、离开时再藏起来。README 说
-它是受 ~org-fragtog~ 启发写的，补上了 Org 只能靠全局变量整篇开关、无法逐个元素切换的缺口。
-
-三个默认关闭的开关全打开了：~org-appear-autosubmarkers~（下标/上标标记）、~org-appear-autoentities~
-（实体）、~org-appear-autokeywords~（关键字），外加 ~org-appear-inside-latex~；~org-appear-delay~
-从默认 0.0 改成 0.1，进入元素后等一下再显示，光标快速扫过时不会闪；~org-appear-trigger 'always~
-是默认值，写明是因为它决定了「只要光标在里面就显示」而不是只在编辑命令后显示。
-
-本配置默认在 ~org~ 中将 ~org-hide-emphasis-markers~、~org-pretty-entities~、~org-link-descriptive~
-设为 ~nil~（打开 Org 文件默认显示完整原文，不自动挂 ~org-mode-hook~），而是通过
-~+org-appear-sync-conceal-a~（~:around #'org-appear-mode~）把隐藏与 ~org-appear-mode~ 绑定：
-- 激活 ~M-x org-appear-mode~ 时，先在当前 buffer 局部启用上述三项隐藏（确保 ~org-appear--set-elements~
-  能正确注册所有元素类型），再刷新 font-lock；
-- 关闭 ~M-x org-appear-mode~ 时，通过 ~kill-local-variable~ 清理这三项局部绑定并刷新 font-lock
-  （仅在未开 ~font-lock-mode~ 时补做 ~decompose-region~，避免重复或误伤其它组合显示），回到
-  全文原文显示。
-- 由于前文 ~org~ 节放宽了 ~org-emphasis-regexp-components~ 以允许中文字符与全角标点紧贴
-  ~*~ / ~~~ / ~=~ 定界符（Org font-lock 会据此隐藏定界符），但 ~org-element--parse-generic-emphasis~
-  仍硬编码 ASCII 边界，导致光标移入中文紧贴的强调块时 ~org-appear~ 找不到元素；因此用
-  ~+org-appear-enable-nonascii-a~ 与 ~+org-element--parse-generic-emphasis-nonascii-a~ 仅在
-  ~org-appear~ 内部匹配 ~nonascii~ 边界与 1 行上限，确保中文语境下光标移入即可正常展开。
-代码注释还说明：~init-modal~ 没有加载，所以这段与 Meow 无关。
-
-+ 包名（MELPA）：~org-appear~
-+ Git 仓库：
-  - GitHub：<https://github.com/awth13/org-appear>
-
-#+begin_src emacs-lisp :tangle core/init-emacs-org.el :mkdirp yes
-;; [org-appear] Make invisible parts of Org elements appear visible.
-;; `init-modal' is not loaded, so this does not depend on Meow.
-(use-package org-appear
-  :straight t
-  :commands (org-appear-mode)
-  :config
-  (setq org-appear-autosubmarkers t
-        org-appear-autoentities t
-        org-appear-autokeywords t
-        org-appear-autolinks t
-        org-appear-inside-latex t
-        org-appear-delay 0.1
-        org-appear-trigger 'always)
-
-  ;; Match `org-emphasis-regexp-components' ([:nonascii:] + 1-newline bound)
-  ;; inside `org-appear' without altering global `org-element' parsing.
-  (defvar +org-appear--allow-nonascii-emphasis nil
-    "Non-nil inside `org-appear' so `org-element' matches CJK emphasis boundaries.")
-
-  (defadvice! +org-appear-enable-nonascii-a (fn &rest args)
-    :around '(org-appear--post-cmd
-              org-appear--pre-cmd
-              org-appear--show-with-lock
-              org-appear-mode
-              org-appear-manual-stop)
-    (let ((+org-appear--allow-nonascii-emphasis t))
-      (apply fn args)))
-
-  (defadvice! +org-element--parse-generic-emphasis-nonascii-a (fn mark type)
-    :around #'org-element--parse-generic-emphasis
-    (if (not +org-appear--allow-nonascii-emphasis)
-        (funcall fn mark type)
-      (save-excursion
-        (let ((origin (point))
-              (limit (save-excursion (forward-line 2) (point))))
-          (unless (bolp) (forward-char -1))
-          (let ((opening-re
-                 (rx-to-string
-                  `(seq (or line-start (any space ?- ?\( ?\' ?\" ?\{ nonascii))
-                        ,mark
-                        (not space)))))
-            (when (looking-at-p opening-re)
-              (goto-char (1+ origin))
-              (let ((closing-re
-                     (rx-to-string
-                      `(seq
-                        (not space)
-                        (group ,mark)
-                        (or (any space ?- ?. ?, ?\; ?: ?! ?? ?\' ?\" ?\) ?\} ?\\ ?\[ nonascii)
-                            line-end)))))
-                (when (re-search-forward closing-re limit t)
-                  (let ((closing (match-end 1)))
-                    (goto-char closing)
-                    (let* ((post-blank (skip-chars-forward " \t"))
-                           (contents-begin (1+ origin))
-                           (contents-end (1- closing)))
-                      (org-element-create
-                       type
-                       (append
-                        (list :begin origin
-                              :end (point)
-                              :post-blank post-blank)
-                        (if (memq type '(code verbatim))
-                            (list :value
-                                  (org-element-deferred-create
-                                   t #'org-element--substring
-                                   (- contents-begin origin)
-                                   (- contents-end origin)))
-                          (list :contents-begin contents-begin
-                                :contents-end contents-end))))))))))))))
-
-  ;; Default Org buffers show raw markup; conceal emphasis/entities/links only
-  ;; while `org-appear-mode' is active in the buffer.
-  (defadvice! +org-appear-sync-conceal-a (fn &rest args)
-    :around #'org-appear-mode
-    (let* ((arg (car args))
-           (enable (if (or (null arg) (eq arg 'toggle))
-                       (not org-appear-mode)
-                     (> (prefix-numeric-value arg) 0))))
-      ;; Must be set BEFORE `org-appear-mode' calls `org-appear--set-elements'.
-      (if enable
-          (setq-local org-hide-emphasis-markers t
-                      org-pretty-entities t
-                      org-link-descriptive t)
-        (dolist (v '(org-hide-emphasis-markers org-pretty-entities org-link-descriptive))
-          (kill-local-variable v)))
-      (unwind-protect
-          (apply fn args)
-        (let ((active (bound-and-true-p org-appear-mode)))
-          (unless active
-            (dolist (v '(org-hide-emphasis-markers org-pretty-entities org-link-descriptive))
-              (kill-local-variable v)))
-          (when (derived-mode-p 'org-mode)
-            (org-restart-font-lock)
-            (unless (or active font-lock-mode)
-              (save-restriction
-                (widen)
-                (decompose-region (point-min) (point-max))))))))))
 #+end_src
 
 *** The =init-emacs-org.el= section for ~ox~
@@ -8729,10 +8598,10 @@ stage/unstage——也就是通常说的「source control gutter indicators」�
 ~vc-git-diff-switches '("--histogram")~ 换 diff 算法；~diff-hl-fallback-to-margin t~ 是上面那条终端
 路径。两处 fringe face 被换成 ~diff-refine-*~ 系列，好处是颜色跟着主题的 diff 面走，不必单独调。
 
-它画的是 ~vc~ 的状态，所以「什么时候重算」要自己接四根线：advice ~vc-refresh-state~（状态刷新之后）、
-advice ~ws-butler-after-save~（保存后 ~ws-butler~ 会把 buffer 恢复成「没改过」，diff 必须跟着更新）、
+它画的是 ~vc~ 的状态，所以「什么时候重算」要自己接三根线：advice ~vc-refresh-state~（状态刷新之后）、
 ~after-focus-change-function~（切窗口后不同 buffer 的 diff 各自重算）、以及 ~magit-post-refresh-hook~
 （放在 ~with-eval-after-load 'magit~ 里，没装 Magit 就不挂）。
+（此前还有一条对 ~ws-butler-after-save~ 的 advice；改用内置 ~delete-trailing-whitespace-mode~ 后保存前清理空白、保存后不再改写 buffer，已移除该 advice。）
 
 + 包名（MELPA）：~diff-hl~
 + Git 仓库：
@@ -8783,10 +8652,6 @@ advice ~ws-butler-after-save~（保存后 ~ws-butler~ 会把 buffer 恢复成「
   ;; Integration with magit
   (with-eval-after-load 'magit
     (add-hook! magit-post-refresh-hook #'diff-hl-magit-post-refresh))
-
-  ;; WORKAROUND: Integration with ws-butler
-  (with-eval-after-load 'ws-butler
-    (advice-add #'ws-butler-after-save :after #'diff-hl-update))
 
   ;; HACK: Update after vc-state refreshed
   (advice-add #'vc-refresh-state :after #'diff-hl-update)

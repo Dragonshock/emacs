@@ -86,10 +86,8 @@ receive a window."
       (remove-function after-focus-change-function
                        #'+auto-revert-after-focus-h))))
 
-;; [ws-butler] Remove trailing whitespace with lines touched
-(use-package ws-butler
-  :straight t
-  :hook ((prog-mode markdown-ts-mode) . ws-butler-mode))
+;; [trailing-whitespace] Built-in in Emacs 31.1 (replaces ws-butler)
+(add-hook 'prog-mode-hook #'delete-trailing-whitespace-mode)
 
 ;; [editorconfig] Respect project-local formatting rules
 (use-package editorconfig
@@ -204,11 +202,27 @@ receive a window."
                     minibuffer-mode comint-mode eshell-mode)
          . electric-pair-local-mode))
 
-;; [mwim] Better C-a C-e for programming
-(use-package mwim
-  :straight t
-  :bind (([remap move-beginning-of-line] . mwim-beginning-of-code-or-line)
-         ([remap move-end-of-line] . mwim-end-of-code-or-line)))
+;; [line-movement] Built-in DWIM C-a / C-e (replaces mwim)
+(defun +beginning-of-line-dwim (&optional arg)
+  "Jump to indentation first; if already there, jump to column 0."
+  (interactive "^P")
+  (if arg
+      (forward-line (prefix-numeric-value arg))
+    (let ((col0 (line-beginning-position))
+          (ind (save-excursion (back-to-indentation) (point))))
+      (goto-char (if (= (point) ind) col0 ind)))))
+
+(defun +end-of-line-dwim (&optional arg)
+  "Jump before trailing whitespace first; if already there, jump to EOL."
+  (interactive "^P")
+  (if arg
+      (forward-line (prefix-numeric-value arg))
+    (let* ((eol (line-end-position))
+           (eoc (save-excursion (end-of-line) (skip-chars-backward " \t") (point))))
+      (goto-char (if (= (point) eoc) eol eoc)))))
+
+(keymap-global-set "<remap> <move-beginning-of-line>" #'+beginning-of-line-dwim)
+(keymap-global-set "<remap> <move-end-of-line>" #'+end-of-line-dwim)
 
 ;; [beginend] Better M-< M-> for programming
 (use-package beginend
@@ -233,18 +247,17 @@ receive a window."
 (use-package subword
   :hook (((prog-mode minibuffer-setup) . subword-mode)))
 
-;; [easy-kill] Kill & Mark things easily, extends functionality of M-w
-(use-package easy-kill
-  :straight t
-  :bind (([remap kill-ring-save] . easy-kill)
-         ([remap mark-sexp] . easy-mark)))
+;; [kill-region-dwim] Emacs 31.1 built-in DWIM C-w (replaces easy-kill)
+(setq kill-region-dwim 'emacs-word)
 
-;; [sudo-edit] edit file with su permissions
-(use-package sudo-edit
-  :straight t
-  :init
-  (with-eval-after-load 'tramp
-    (sudo-edit-indicator-mode 1)))
+;; [root-indicator] Warn in header-line when visiting a file/dir as root (replaces sudo-edit)
+(defun +warn-root-buffer-h ()
+  "Show a red header-line banner when visiting a buffer as root via TRAMP."
+  (when (equal (file-remote-p default-directory 'user) "root")
+    (setq header-line-format
+          (propertize "--- WARNING: EDITING AS ROOT! %-"
+                      'face '(:background "red3" :foreground "white")))))
+(add-hook! (find-file-hook dired-mode-hook) #'+warn-root-buffer-h)
 
 ;; [puni]
 (use-package puni

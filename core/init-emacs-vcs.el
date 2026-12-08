@@ -62,10 +62,6 @@
   (with-eval-after-load 'magit
     (add-hook! magit-post-refresh-hook #'diff-hl-magit-post-refresh))
 
-  ;; WORKAROUND: Integration with ws-butler
-  (with-eval-after-load 'ws-butler
-    (advice-add #'ws-butler-after-save :after #'diff-hl-update))
-
   ;; HACK: Update after vc-state refreshed
   (advice-add #'vc-refresh-state :after #'diff-hl-update)
 

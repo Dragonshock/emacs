@@ -38,10 +38,7 @@
    org-startup-indented t
    ;; Respect #+startup visibility, archived trees, drawers, and hidden blocks.
    org-startup-folded nil
-   org-pretty-entities nil
    org-ellipsis "…"
-   org-hide-emphasis-markers nil
-   org-link-descriptive nil
    ;; Sparse trees should filter visibility without making every match look
    ;; like an active region.
    org-highlight-sparse-tree-matches nil
@@ -173,105 +170,6 @@
   (let ((config (no-littering-expand-etc-file-name "mermaid/config.json")))
     (when (file-exists-p config)
       (setq ob-mermaid-default-config-file config))))
-
-;; [org-appear] Make invisible parts of Org elements appear visible.
-;; `init-modal' is not loaded, so this does not depend on Meow.
-(use-package org-appear
-  :straight t
-  :commands (org-appear-mode)
-  :config
-  (setq org-appear-autosubmarkers t
-        org-appear-autoentities t
-        org-appear-autokeywords t
-        org-appear-autolinks t
-        org-appear-inside-latex t
-        org-appear-delay 0.1
-        org-appear-trigger 'always)
-
-  ;; Match `org-emphasis-regexp-components' ([:nonascii:] + 1-newline bound)
-  ;; inside `org-appear' without altering global `org-element' parsing.
-  (defvar +org-appear--allow-nonascii-emphasis nil
-    "Non-nil inside `org-appear' so `org-element' matches CJK emphasis boundaries.")
-
-  (defadvice! +org-appear-enable-nonascii-a (fn &rest args)
-    :around '(org-appear--post-cmd
-              org-appear--pre-cmd
-              org-appear--show-with-lock
-              org-appear-mode
-              org-appear-manual-stop)
-    (let ((+org-appear--allow-nonascii-emphasis t))
-      (apply fn args)))
-
-  (defadvice! +org-element--parse-generic-emphasis-nonascii-a (fn mark type)
-    :around #'org-element--parse-generic-emphasis
-    (if (not +org-appear--allow-nonascii-emphasis)
-        (funcall fn mark type)
-      (save-excursion
-        (let ((origin (point))
-              (limit (save-excursion (forward-line 2) (point))))
-          (unless (bolp) (forward-char -1))
-          (let ((opening-re
-                 (rx-to-string
-                  `(seq (or line-start (any space ?- ?\( ?\' ?\" ?\{ nonascii))
-                        ,mark
-                        (not space)))))
-            (when (looking-at-p opening-re)
-              (goto-char (1+ origin))
-              (let ((closing-re
-                     (rx-to-string
-                      `(seq
-                        (not space)
-                        (group ,mark)
-                        (or (any space ?- ?. ?, ?\; ?: ?! ?? ?\' ?\" ?\) ?\} ?\\ ?\[ nonascii)
-                            line-end)))))
-                (when (re-search-forward closing-re limit t)
-                  (let ((closing (match-end 1)))
-                    (goto-char closing)
-                    (let* ((post-blank (skip-chars-forward " \t"))
-                           (contents-begin (1+ origin))
-                           (contents-end (1- closing)))
-                      (org-element-create
-                       type
-                       (append
-                        (list :begin origin
-                              :end (point)
-                              :post-blank post-blank)
-                        (if (memq type '(code verbatim))
-                            (list :value
-                                  (org-element-deferred-create
-                                   t #'org-element--substring
-                                   (- contents-begin origin)
-                                   (- contents-end origin)))
-                          (list :contents-begin contents-begin
-                                :contents-end contents-end))))))))))))))
-
-  ;; Default Org buffers show raw markup; conceal emphasis/entities/links only
-  ;; while `org-appear-mode' is active in the buffer.
-  (defadvice! +org-appear-sync-conceal-a (fn &rest args)
-    :around #'org-appear-mode
-    (let* ((arg (car args))
-           (enable (if (or (null arg) (eq arg 'toggle))
-                       (not org-appear-mode)
-                     (> (prefix-numeric-value arg) 0))))
-      ;; Must be set BEFORE `org-appear-mode' calls `org-appear--set-elements'.
-      (if enable
-          (setq-local org-hide-emphasis-markers t
-                      org-pretty-entities t
-                      org-link-descriptive t)
-        (dolist (v '(org-hide-emphasis-markers org-pretty-entities org-link-descriptive))
-          (kill-local-variable v)))
-      (unwind-protect
-          (apply fn args)
-        (let ((active (bound-and-true-p org-appear-mode)))
-          (unless active
-            (dolist (v '(org-hide-emphasis-markers org-pretty-entities org-link-descriptive))
-              (kill-local-variable v)))
-          (when (derived-mode-p 'org-mode)
-            (org-restart-font-lock)
-            (unless (or active font-lock-mode)
-              (save-restriction
-                (widen)
-                (decompose-region (point-min) (point-max))))))))))
 
 ;; [ox]
 (use-package ox

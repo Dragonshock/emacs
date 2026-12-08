@@ -82,7 +82,7 @@
          ("M-;" . embark-dwim)
          ("C-h E" . embark-bindings)
          :map embark-file-map
-         ("s" . sudo-edit)
+         ("s" . +find-file-with-sudo)
          ("g" . +embark-magit-status)
          ;; Collect/export only inside the minibuffer, as Prot does: a
          ;; global C-c C-c would be shadowed by org-ctrl-c-ctrl-c and
@@ -97,6 +97,11 @@
                '("\\`\\*Embark Collect \\(Live\\|Completions\\)\\*"
                  nil
                  (window-parameters (mode-line-format . none))))
+
+  (defun +find-file-with-sudo (file)
+    "Visit FILE with root privileges via TRAMP."
+    (interactive "FVisit file as root: ")
+    (find-file (concat "/sudo::" (expand-file-name file))))
 
   (defun +embark-magit-status (file)
     "Run `magit-status` on repo containing the embark target."

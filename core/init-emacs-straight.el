@@ -25,7 +25,7 @@
 
 ;; Pin Emacs 31.1 built-in packages that third-party packages otherwise pull
 ;; transitively from GNU ELPA (`tramp' <- tramp-rpc; `seq' <- symbol-overlay/
-;; mwim/magit/transient; `jsonrpc' <- dape; `peg' <- eglot-tempel).
+;; magit/transient; `jsonrpc' <- dape; `peg' <- eglot-tempel).
 ;; Must run AFTER bootstrap so upstream defaults (`emacs' `nadvice' `python'
 ;; `image-mode') are preserved.
 (dolist (pkg '(tramp seq jsonrpc peg))

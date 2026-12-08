@@ -277,7 +277,7 @@
   (dolist (mode '(font-lock-mode
                   eldoc-mode
                   flymake-mode
-                  ws-butler-mode
+                  delete-trailing-whitespace-mode
                   auto-composition-mode
                   diff-hl-mode
                   display-fill-column-indicator-mode
