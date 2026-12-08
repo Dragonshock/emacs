@@ -7672,9 +7672,10 @@ major mode，用纯文本」。本配置用的是 straight 从 =emacs-straight/o
 ~:config~ 里 30 多条变量按主题分成五组，逐组说要点。外观：~org-startup-folded nil~（默认
 ~showeverything~，即强制全展开；nil 表示听 ~#+STARTUP~ 与文件自己的可见性）、
 ~org-highlight-sparse-tree-matches nil~（默认 t，否则 sparse tree 会把每个匹配整行画成选区）、
-~org-ellipsis "…"~、~org-image-actual-width nil~（图片按原宽；~org-hide-emphasis-markers~、
-~org-pretty-entities~ 与 ~org-link-descriptive~ 保持 Org 10.0-pre 原生默认，可用原生
-~org-toggle-link-display~、~C-c C-x \~ 与 ~org-inside-mode~ 按需切换）、
+~org-ellipsis "…"~、~org-hide-emphasis-markers t~（默认 nil；默认隐藏 ~*~ / ~~~ / ~=~ / ~/~ /
+~_~ / ~+~ 强调定界符，想临时查看可用 Org 10.0-pre 原生 ~org-inside-mode~ 或
+~org-inside-toggle-hidden~）、~org-pretty-entities~ 与 ~org-link-descriptive~ 保持 Org 10.0-pre
+原生默认（可用 ~C-c C-x \~ 与 ~org-toggle-link-display~ 切换）、~org-image-actual-width nil~（图片按原宽）、
 ~org-priority-faces~ 用主题里的 error/warning/shadow。编辑：~org-auto-align-tags nil~（默认 t）、
 ~org-tags-column 0~（默认 -77，即右对齐到第 77 列；0 让 tags 紧跟标题）、
 ~org-M-RET-may-split-line nil~、~org-insert-heading-respect-content t~。源码块：最重要的一条是
@@ -7764,6 +7765,7 @@ Flymake 等编辑类 minor mode，同时不影响 ~font-lock-ensure~ 正常语�
    ;; Respect #+startup visibility, archived trees, drawers, and hidden blocks.
    org-startup-folded nil
    org-ellipsis "…"
+   org-hide-emphasis-markers t
    ;; Sparse trees should filter visibility without making every match look
    ;; like an active region.
    org-highlight-sparse-tree-matches nil

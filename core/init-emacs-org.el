@@ -61,6 +61,7 @@
    ;; Respect #+startup visibility, archived trees, drawers, and hidden blocks.
    org-startup-folded nil
    org-ellipsis "…"
+   org-hide-emphasis-markers t
    ;; Sparse trees should filter visibility without making every match look
    ;; like an active region.
    org-highlight-sparse-tree-matches nil
