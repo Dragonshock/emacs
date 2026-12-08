@@ -269,7 +269,26 @@
   :straight t
   :hook ((TeX-mode LaTeX-mode org-mode markdown-ts-mode) . +cape-tex-setup)
   :init
-  (setq cape-dabbrev-buffer-function #'buffer-list)
+  (defvar +cape-dabbrev-max-buffer-size (* 300 1024)
+    "Maximum size in bytes of other buffers scanned by `cape-dabbrev'.")
+
+  (defun +cape-dabbrev-buffers ()
+    "Return same-mode buffers eligible for `cape-dabbrev'.
+Excludes hidden buffers, other buffers larger than
+`+cape-dabbrev-max-buffer-size', and modes listed in
+`dabbrev-ignored-buffer-modes' (which `dabbrev' bypasses whenever
+`dabbrev-search-these-buffers-only' is non-nil)."
+    (let ((ignored (bound-and-true-p dabbrev-ignored-buffer-modes))
+          (cur (current-buffer)))
+      (seq-filter
+       (lambda (buf)
+         (and (not (+hidden-buffer-p buf))
+              (or (eq buf cur)
+                  (< (buffer-size buf) +cape-dabbrev-max-buffer-size))
+              (not (memq (buffer-local-value 'major-mode buf) ignored))))
+       (cape-same-mode-buffers))))
+
+  (setq cape-dabbrev-buffer-function #'+cape-dabbrev-buffers)
   (setq-default completion-at-point-functions
                 (append completion-at-point-functions (list #'cape-file #'cape-dabbrev)))
 
@@ -302,6 +321,12 @@
 
 (use-package dabbrev
   :config
-  (setq dabbrev-ignored-buffer-regexps '("\\.\\(?:pdf\\|jpe?g\\|png\\)\\'")))
+  (setq dabbrev-ignored-buffer-regexps '("\\.\\(?:pdf\\|jpe?g\\|png\\)\\'"))
+  (dolist (mode '(telega-chat-mode telega-root-mode
+                  elfeed-show-mode elfeed-search-mode
+                  comint-mode agent-shell-mode
+                  compilation-mode magit-status-mode
+                  help-mode Info-mode))
+    (add-to-list 'dabbrev-ignored-buffer-modes mode)))
 
 (provide 'init-emacs-completion)

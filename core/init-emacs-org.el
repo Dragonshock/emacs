@@ -12,13 +12,35 @@
   (calendar find-func format-spec org-macs org-compat org-faces
             org-entities org-fold-core org-fold oc org-keys ol org-table
             org-footnote org-list org-pcomplete org-src org-macro ob t)
+  :preface
+  (defvar +org-latex-preview-max-buffer-size (* 256 1024)
+    "Skip auto-enabling `org-latex-preview-mode' in buffers larger than this.")
+
+  (defvar +org-latex-preview-tools-available 'unchecked
+    "Cached availability of both `latex' and `dvisvgm' on `exec-path'.")
+
+  (defun +org-latex-preview-tools-available-p ()
+    "Return non-nil when both `latex' and `dvisvgm' are executable."
+    (when (eq +org-latex-preview-tools-available 'unchecked)
+      (setq +org-latex-preview-tools-available
+            (and (executable-find "latex")
+                 (executable-find "dvisvgm")
+                 t)))
+    +org-latex-preview-tools-available)
+
+  (defun +org-latex-preview-mode-maybe-h ()
+    "Enable `org-latex-preview-mode' when LaTeX/dvisvgm exist and buffer is modest."
+    (when (and (not (+hidden-buffer-p))
+               (+org-latex-preview-tools-available-p)
+               (< (buffer-size) +org-latex-preview-max-buffer-size))
+      (org-latex-preview-mode 1)))
   :init
   (setq org-modules '(org-habit)
         org-directory (file-truename "~/org/"))
   :custom-face
   (org-quote ((t (:inherit org-block-begin-line))))
   :hook ((org-babel-after-execute . org-link-preview-refresh)
-         (org-mode . org-latex-preview-mode)
+         (org-mode . +org-latex-preview-mode-maybe-h)
          (org-mode . (lambda () (setq-local dabbrev-abbrev-skip-leading-regexp "[=*]"))))
   :config
   ;; Keep generated LaTeX previews in org-persist's cache.
@@ -92,28 +114,61 @@
   (setf (alist-get 'file org-link-frame-setup) #'find-file)
   (add-to-list 'org-file-apps '(directory . emacs))
   (add-to-list 'org-file-apps '(remote . emacs))
+  (defvar +org-file-link-face-cache (make-hash-table :test #'equal)
+    "Memoized `+org-file-link-face' results: PATH -> (FACE . TIMESTAMP).")
+  (defvar +org-file-link-face-cache-ttl 60
+    "Seconds a cached `+org-file-link-face' stat result remains valid.")
+
   (defun +org-file-link-face (path)
-    "Use a warning face for a missing local Org file link at PATH."
-    (if (or (file-remote-p path)
-            (file-exists-p (expand-file-name (org-link-unescape path))))
+    "Use a warning face for a missing local Org file link at PATH.
+Caches local `file-exists-p' checks for `+org-file-link-face-cache-ttl'
+seconds to avoid repeated synchronous stat() calls during font-lock."
+    (if (file-remote-p path)
         'org-link
-      '(warning org-link)))
+      (let* ((key (expand-file-name (org-link-unescape path)))
+             (now (float-time))
+             (hit (gethash key +org-file-link-face-cache)))
+        (if (and hit (< (- now (cdr hit)) +org-file-link-face-cache-ttl))
+            (car hit)
+          (when (> (hash-table-count +org-file-link-face-cache) 512)
+            (clrhash +org-file-link-face-cache))
+          (let ((face (if (file-exists-p key) 'org-link '(warning org-link))))
+            (puthash key (cons face now) +org-file-link-face-cache)
+            face)))))
   (org-link-set-parameters "file" :face #'+org-file-link-face)
 
   (keymap-set org-src-mode-map "C-c C-c" #'org-edit-src-exit)
 
-  ;; Give custom blocks such as #+begin_question the usual block face.
+  ;; Fontifying source blocks runs the block's major mode in a hidden, reused
+  ;; " *org-src-fontification:<mode>*" buffer.  Suppress `prog-mode-hook'
+  ;; during that call so editing/linting minor modes (notably Flymake, which
+  ;; accumulates `flymake--recent-changes' forever in an undisplayed buffer)
+  ;; are never enabled there; `font-lock-ensure' still highlights normally.
+  (defadvice! +org-src-fontify-without-prog-mode-hooks-a (fn lang start end)
+    :around #'org-src-font-lock-fontify-block
+    "Fontify LANG between START and END without running `prog-mode-hook'."
+    (let ((prog-mode-hook nil))
+      (funcall fn lang start end)))
+
+  ;; Give custom blocks such as #+begin_question the usual block face,
+  ;; skipping built-in Org block types before invoking `org-element-at-point'.
+  (defconst +org-builtin-block-names
+    '("center" "comment" "example" "export" "quote" "src" "verse")
+    "Built-in Org block names handled natively and never `special-block's.")
+
   (defun +org-fontify-special-blocks (limit)
     "Add `org-block' to special block contents found before LIMIT."
     (let ((case-fold-search t))
-      (while (re-search-forward "^[ \t]*#\\+begin_\\S-+" limit t)
-        (let ((block (save-excursion
-                       (beginning-of-line)
-                       (org-element-at-point))))
-          (when (eq (org-element-type block) 'special-block)
-            (when-let* ((begin (org-element-property :contents-begin block))
-                        (end (org-element-property :contents-end block)))
-              (add-face-text-property begin end 'org-block t))))))
+      (while (re-search-forward "^[ \t]*#\\+begin_\\(\\S-+\\)" limit t)
+        (unless (member (downcase (match-string-no-properties 1))
+                        +org-builtin-block-names)
+          (let ((block (save-excursion
+                         (beginning-of-line)
+                         (org-element-at-point))))
+            (when (eq (org-element-type block) 'special-block)
+              (when-let* ((begin (org-element-property :contents-begin block))
+                          (end (org-element-property :contents-end block)))
+                (add-face-text-property begin end 'org-block t)))))))
     nil)
   (font-lock-add-keywords 'org-mode '((+org-fontify-special-blocks)) 'append)
 
@@ -185,9 +240,26 @@
 ;; [org-typst-preview] Render native Typst formulae asynchronously.
 (use-package org-typst-preview
   :straight (:host github :repo "roife/org-typst-preview")
-  :require-incrementally t
   :after org
-  :hook (org-mode . org-typst-preview-mode)
+  :preface
+  (defvar +org-typst-preview-max-buffer-size (* 256 1024)
+    "Skip auto-enabling `org-typst-preview-mode' in buffers larger than this.")
+
+  (defvar +org-typst-preview-tool-available 'unchecked
+    "Cached availability of the Typst executable on `exec-path'.")
+
+  (defun +org-typst-preview-mode-maybe-h ()
+    "Enable `org-typst-preview-mode' when Typst is installed and buffer is modest."
+    (when (eq +org-typst-preview-tool-available 'unchecked)
+      (setq +org-typst-preview-tool-available
+            (and (executable-find (or (bound-and-true-p org-typst-preview-executable)
+                                      "typst"))
+                 t)))
+    (when (and (not (+hidden-buffer-p))
+               +org-typst-preview-tool-available
+               (< (buffer-size) +org-typst-preview-max-buffer-size))
+      (org-typst-preview-mode 1)))
+  :hook (org-mode . +org-typst-preview-mode-maybe-h)
   :config
   (setq org-typst-preview-scale 1.5
         org-typst-preview-image-directory

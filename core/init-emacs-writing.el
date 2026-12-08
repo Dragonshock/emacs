@@ -18,8 +18,9 @@
   (setq-default markdown-ts-hide-markup t
                 markdown-ts-inline-images t)
   (setq
-   ;; Fold bodies on open, keep all heading levels visible
-   markdown-ts-default-folding 'fold-headings
+   ;; Keep headings unfolded on open; `'fold-headings' spawns dozens of
+   ;; Tree-sitter parsers per file (~300ms overhead on warm opens).
+   markdown-ts-default-folding nil
    ;; Highlight fenced code blocks with the embedded language's mode
    markdown-ts-fontify-code-blocks-natively t
    ;; TAB/newline run in the code block's language when point is inside it

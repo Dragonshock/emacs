@@ -230,7 +230,6 @@ so `set-cursor-color' calls during input-source switches cannot overwrite it."
     (use-package liberime
       :straight (liberime :type git :host github :repo "emacs-rime/liberime"
                           :pre-build ("make"))
-      :require-incrementally t
       :init
       (setq liberime-shared-data-dir (expand-file-name "rime/" user-emacs-directory)
             liberime-user-data-dir liberime-shared-data-dir)
@@ -243,6 +242,16 @@ so `set-cursor-color' calls during input-source switches cannot overwrite it."
                   `(progn ,native-comp-async-env-modifier-form
                           (setq liberime-load-on-require nil))
                 '(setq liberime-load-on-require nil))))
+      ;; Warm Rime after a longer idle pause (20s) instead of the 5s `once'
+      ;; burst; pressing `toggle-input-method' earlier autoloads `rimel' ->
+      ;; `liberime' immediately and triggers `liberime-after-start-hook'.
+      (unless noninteractive
+        (run-with-idle-timer
+         20 nil
+         (lambda ()
+           (unless (featurep 'liberime)
+             (require 'liberime)
+             (require 'rimel)))))
       (defun +rime-sync (&optional no-squirrel)
         "Sync Emacs Rime userdb safely and trigger Squirrel sync on macOS.
 `liberime-sync' starts librime's maintenance thread asynchronously without
@@ -276,7 +285,6 @@ Squirrel merges the newly exported .userdb.txt."
 (when +liberime-available
   (use-package liberime-regexp
     :straight (:host github :repo "roife/liberime-regexp")
-    :require-incrementally (liberime t)
     :hook ((liberime-after-start . liberime-regexp-enable)
            (liberime-after-start . liberime-regexp-segment-mode))
     :config
@@ -285,7 +293,6 @@ Squirrel merges the newly exported .userdb.txt."
 (when +liberime-available
   (use-package rimel
     :straight t
-    :require-incrementally (liberime liberime-regexp t)
     :custom-face
     (rimel-candidate-label-face ((t (:inherit font-lock-comment-face :height 0.85))))
     (rimel-page-indicator-face ((t (:inherit font-lock-comment-face :height 0.85))))

@@ -101,4 +101,10 @@ This command does the inverse of `fill-region'."
               scroll-down-aggressively nil
               auto-window-vscroll t))
 
+(defun +hidden-buffer-p (&optional buffer)
+  "Return non-nil when BUFFER (default current) is an internal hidden buffer.
+Emacs names internal buffers with a leading space (e.g. Org's reused
+\" *org-src-fontification:<mode>*\" buffers)."
+  (string-prefix-p " " (buffer-name buffer)))
+
 (provide 'init-emacs-util)

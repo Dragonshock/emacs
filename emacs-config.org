@@ -221,8 +221,9 @@ prot 的 =early-init.el= 长在多桌面环境（bspwm/i3/GNOME）与两种 Emac
 ** 启动静默与告警抑制
 
 ~jka-compr-verbose~ 与两条 native-comp 告警只在 ~init-file-debug~ 时为真——启动期看到的告警应当是真
-问题，不是这几类预期内的噪音。~warning-suppress-types~ 过滤 ~defvaralias~ 与 ~lexical-binding~，
-~warning-inhibit-types~ 再压掉「缺 lexical-binding cookie」这一类。
+问题，不是这几类预期内的噪音。~native-comp-async-jobs-number~ 限制后台异步 native-comp 最多并发
+2 个子进程，避免在多核机器上争抢主线程与磁盘 I/O。~warning-suppress-types~ 过滤 ~defvaralias~ 与
+~lexical-binding~，~warning-inhibit-types~ 再压掉「缺 lexical-binding cookie」这一类。
 
 #+begin_src emacs-lisp :tangle early-init.el
 ;; Keep early startup quiet unless we're debugging init.
@@ -230,6 +231,7 @@ prot 的 =early-init.el= 长在多桌面环境（bspwm/i3/GNOME）与两种 Emac
       native-comp-async-report-warnings-errors init-file-debug
       native-comp-warning-on-missing-source init-file-debug
       native-comp-async-on-battery-power nil
+      native-comp-async-jobs-number 2
       warning-suppress-types '((defvaralias) (lexical-binding))
       warning-inhibit-types '((files missing-lexbind-cookie)))
 #+end_src
@@ -658,10 +660,11 @@ DOCSTRING and BODY are as in `defun'.
 
 *** The =init-emacs-util.el= section for ~+unfill-region~ and ~+enable-conservative-scrolling~
 
-这一块没有包，只有本配置的两个私有函数，所以用 ~+~ 前缀命名，与上游符号区分。
-~+enable-conservative-scrolling~ 让滚动尽量不跳屏，它在 ~init-emacs-agenda~ 里被 calfw 的 hook 复用，
-是这一节唯一被别人调用的函数。~+unfill-region~ 是 ~fill-region~ 的反操作，把换行还原成空格；全文
-目前只有定义、没有调用点，它属于「迟早要用」的小工具，不要以为它已经在生效。
+这一块没有包，只有本配置的几个私有辅助函数，所以用 ~+~ 前缀命名，与上游符号区分。
+~+enable-conservative-scrolling~ 让滚动尽量不跳屏，它在 ~init-emacs-agenda~ 里被 calfw 的 hook 复用；
+~+hidden-buffer-p~ 判定 buffer 名是否以前导空格开头（Emacs 的内部隐藏 buffer 约定，例如 Org 复用的
+~*org-src-fontification:<mode>*~），供编辑/检查类 hook 与 ~cape-dabbrev~ 跳过内部临时 buffer；
+~+unfill-region~ 是 ~fill-region~ 的反操作，把换行还原成空格。
 
 #+begin_src emacs-lisp :tangle core/init-emacs-util.el :mkdirp yes
 (defun +unfill-region (start end)
@@ -678,6 +681,12 @@ This command does the inverse of `fill-region'."
               scroll-up-aggressively nil
               scroll-down-aggressively nil
               auto-window-vscroll t))
+
+(defun +hidden-buffer-p (&optional buffer)
+  "Return non-nil when BUFFER (default current) is an internal hidden buffer.
+Emacs names internal buffers with a leading space (e.g. Org's reused
+\" *org-src-fontification:<mode>*\" buffers)."
+  (string-prefix-p " " (buffer-name buffer)))
 #+end_src
 
 *** The =init-emacs-util.el= section to provide the feature
@@ -2690,7 +2699,6 @@ LevelDB SSTable 引发鼠须管 compaction 报错。=~/.config/emacs/rime/= 中�
     (use-package liberime
       :straight (liberime :type git :host github :repo "emacs-rime/liberime"
                           :pre-build ("make"))
-      :require-incrementally t
       :init
       (setq liberime-shared-data-dir (expand-file-name "rime/" user-emacs-directory)
             liberime-user-data-dir liberime-shared-data-dir)
@@ -2703,6 +2711,16 @@ LevelDB SSTable 引发鼠须管 compaction 报错。=~/.config/emacs/rime/= 中�
                   `(progn ,native-comp-async-env-modifier-form
                           (setq liberime-load-on-require nil))
                 '(setq liberime-load-on-require nil))))
+      ;; Warm Rime after a longer idle pause (20s) instead of the 5s `once'
+      ;; burst; pressing `toggle-input-method' earlier autoloads `rimel' ->
+      ;; `liberime' immediately and triggers `liberime-after-start-hook'.
+      (unless noninteractive
+        (run-with-idle-timer
+         20 nil
+         (lambda ()
+           (unless (featurep 'liberime)
+             (require 'liberime)
+             (require 'rimel)))))
       (defun +rime-sync (&optional no-squirrel)
         "Sync Emacs Rime userdb safely and trigger Squirrel sync on macOS.
 `liberime-sync' starts librime's maintenance thread asynchronously without
@@ -2749,7 +2767,6 @@ liberime-regexp 在 librime-lua 之上提供正则候选；2026-10 重构（c106
 (when +liberime-available
   (use-package liberime-regexp
     :straight (:host github :repo "roife/liberime-regexp")
-    :require-incrementally (liberime t)
     :hook ((liberime-after-start . liberime-regexp-enable)
            (liberime-after-start . liberime-regexp-segment-mode))
     :config
@@ -2762,8 +2779,10 @@ rimel 是 Rime 的 input-method 前端：图形帧用 posframe 横排候选，�
 inline preedit 与一组 disable predicate 让它在代码与公式环境里自动退到英文。注意
 ~default-input-method~ 在这里设为 ~"rimel"~——所有权从 core 的编码小节移交到此。~rimel~ 自身的
 autoload（=rimel-autoloads.el=）已执行 ~register-input-method~ 将 rimel 登记成输入法，
-~toggle-input-method~ 无需重复注册即可切换。整段同样守在
-~+liberime-available~ 下，确保无 librime 时不会传递安装 ~liberime~，也不会在空闲加载时弹出
+~toggle-input-method~ 无需重复注册即可切换。~liberime~ / ~liberime-regexp~ / ~rimel~ 三者统一移出
+~once~ 的 5 秒空闲队列，改由 ~liberime~ 在空闲 20 秒后单次预热（提前按 ~s-SPC~ 则直接经 autoload 即时加载），
+避免启动 5 秒后主线程被 ~librime~ 初始化卡顿。整段同样守在
+~+liberime-available~ 下，确保无 librime 时不会传递安装 ~liberime~，也不会在后台预热时弹出
 ~*liberime load*~ 窗口。
 
 TTY 为什么不用 posframe（2026-11-25 复核）：posframe 1.5.4 在 Emacs 31 的 ~tty-child-frames~
@@ -2795,7 +2814,6 @@ TTY 为什么不用 posframe（2026-11-25 复核）：posframe 1.5.4 在 Emacs 3
 (when +liberime-available
   (use-package rimel
     :straight t
-    :require-incrementally (liberime liberime-regexp t)
     :custom-face
     (rimel-candidate-label-face ((t (:inherit font-lock-comment-face :height 0.85))))
     (rimel-page-indicator-face ((t (:inherit font-lock-comment-face :height 0.85))))
@@ -4677,7 +4695,10 @@ capf」，也能把 Company 的 backend 转成 capf，所以配 corfu、company 
 
 本配置只用它的三个 capf 与一个转换器。~cape-file~ 与 ~cape-dabbrev~ 被 append 到全局的
 ~completion-at-point-functions~ 默认值，凡是没自带文件补全的 mode 也能补路径与词；
-~cape-dabbrev-buffer-function~ 改成 ~buffer-list~，让它从所有 buffer 取词而不只是当前 buffer。
+~cape-dabbrev-buffer-function~ 使用 ~+cape-dabbrev-buffers~，基于 ~cape-same-mode-buffers~ 仅扫描同
+major-mode 缓冲区，并过滤掉内部隐藏 buffer、超过 300 KiB 的其他大 buffer 以及
+~dabbrev-ignored-buffer-modes~ 中的噪音模式（因为 ~cape--dabbrev-list~ 绑定了
+~dabbrev-search-these-buffers-only~，会绕过 ~dabbrev~ 自身的模式忽略表）。
 ~cape-tex~ 只在 TeX、LaTeX、Org、Markdown 里挂，深度 90，排在多数 major mode 自带的 capf 之后。
 
 + 包名（MELPA）：~cape~
@@ -4689,7 +4710,26 @@ capf」，也能把 Company 的 backend 转成 capf，所以配 corfu、company 
   :straight t
   :hook ((TeX-mode LaTeX-mode org-mode markdown-ts-mode) . +cape-tex-setup)
   :init
-  (setq cape-dabbrev-buffer-function #'buffer-list)
+  (defvar +cape-dabbrev-max-buffer-size (* 300 1024)
+    "Maximum size in bytes of other buffers scanned by `cape-dabbrev'.")
+
+  (defun +cape-dabbrev-buffers ()
+    "Return same-mode buffers eligible for `cape-dabbrev'.
+Excludes hidden buffers, other buffers larger than
+`+cape-dabbrev-max-buffer-size', and modes listed in
+`dabbrev-ignored-buffer-modes' (which `dabbrev' bypasses whenever
+`dabbrev-search-these-buffers-only' is non-nil)."
+    (let ((ignored (bound-and-true-p dabbrev-ignored-buffer-modes))
+          (cur (current-buffer)))
+      (seq-filter
+       (lambda (buf)
+         (and (not (+hidden-buffer-p buf))
+              (or (eq buf cur)
+                  (< (buffer-size buf) +cape-dabbrev-max-buffer-size))
+              (not (memq (buffer-local-value 'major-mode buf) ignored))))
+       (cape-same-mode-buffers))))
+
+  (setq cape-dabbrev-buffer-function #'+cape-dabbrev-buffers)
   (setq-default completion-at-point-functions
                 (append completion-at-point-functions (list #'cape-file #'cape-dabbrev)))
 
@@ -4759,8 +4799,10 @@ capf」，也能把 Company 的 backend 转成 capf，所以配 corfu、company 
 ~dabbrev~ 是内置的动态缩写补全，从 buffer 里就地取词，上面 ~cape~ 的 ~cape-dabbrev~ 也是拿它当后
 端。
 
-本配置只改一条：~dabbrev-ignored-buffer-regexps~ 排除文件名形如 =.pdf= / ~.jpeg~ / ~.png~ 的
-buffer。二进制内容里没有可用的词，扫一遍只是浪费。
+本配置改两条：~dabbrev-ignored-buffer-regexps~ 排除文件名形如 =.pdf= / =.jpeg= / =.png= 的
+buffer（二进制内容里没有可用的词，扫一遍只是浪费）；并在 ~:config~ 里向
+~dabbrev-ignored-buffer-modes~ 追加聊天、RSS、终端与诊断等高噪音大 buffer 的 major mode，同时服务
+原生 ~M-/~ 与上面的 ~+cape-dabbrev-buffers~。
 
 + 包名（Emacs 内置）：~dabbrev~
 + Git 仓库：
@@ -4769,7 +4811,13 @@ buffer。二进制内容里没有可用的词，扫一遍只是浪费。
 #+begin_src emacs-lisp :tangle core/init-emacs-completion.el :mkdirp yes
 (use-package dabbrev
   :config
-  (setq dabbrev-ignored-buffer-regexps '("\\.\\(?:pdf\\|jpe?g\\|png\\)\\'")))
+  (setq dabbrev-ignored-buffer-regexps '("\\.\\(?:pdf\\|jpe?g\\|png\\)\\'"))
+  (dolist (mode '(telega-chat-mode telega-root-mode
+                  elfeed-show-mode elfeed-search-mode
+                  comint-mode agent-shell-mode
+                  compilation-mode magit-status-mode
+                  help-mode Info-mode))
+    (add-to-list 'dabbrev-ignored-buffer-modes mode)))
 #+end_src
 
 *** The =init-emacs-completion.el= section to provide the feature
@@ -5463,7 +5511,8 @@ buffer 时在 header-line 显示红色警示条，替代原 ~sudo-edit-indicator
 ~dtrt-indent~（Do The Right Thing）猜出文件原本用的缩进宽度并自动调整 Emacs 的设置，README 的定
 位是「编辑外来文件时更顺手」——不只是 2/4/8 这类常见偏移，它能猜出的范围更宽。
 
-本配置一行：~prog-mode~ 里开 ~dtrt-indent-mode~。它与 ~editorconfig~ 是分工关系：~editorconfig~
+本配置在 ~prog-mode~ 里通过 ~+dtrt-indent-mode-h~ 开启 ~dtrt-indent-mode~（借助 ~+hidden-buffer-p~
+跳过 Org 源码块着色等内部隐藏 buffer）。它与 ~editorconfig~ 是分工关系：~editorconfig~
 读项目里声明的规则，~dtrt-indent~ 在没有任何声明时从文件内容反推。
 
 + 包名（MELPA）：~dtrt-indent~
@@ -5474,7 +5523,12 @@ buffer 时在 header-line 显示红色警示条，替代原 ~sudo-edit-indicator
 ;; [dtdr-indent] Detect indentation size
 (use-package dtrt-indent
   :straight t
-  :hook (prog-mode . dtrt-indent-mode)
+  :preface
+  (defun +dtrt-indent-mode-h ()
+    "Enable `dtrt-indent-mode' in non-hidden buffers only."
+    (unless (+hidden-buffer-p)
+      (dtrt-indent-mode 1)))
+  :hook (prog-mode . +dtrt-indent-mode-h)
   :config
   ;; Cap scan depth from default 5000 lines for faster cold file opens.
   (setq dtrt-indent-max-lines 1000))
@@ -6710,9 +6764,14 @@ Diagnostics for all files are published separately for project listings."
     '(c-mode c++-mode rust-mode python-mode java-mode
              c-ts-mode c++-ts-mode rust-ts-mode python-ts-mode java-ts-mode)
     "Major modes where Eglot should start automatically.")
+
+  (defun +eglot-ensure-h ()
+    "Start Eglot in non-hidden buffers only."
+    (unless (+hidden-buffer-p)
+      (eglot-ensure)))
   :init
   (dolist (mode +eglot-auto-start-modes)
-    (add-hook (intern (format "%s-hook" mode)) #'eglot-ensure))
+    (add-hook (intern (format "%s-hook" mode)) #'+eglot-ensure-h))
   :custom-face (eglot-highlight-symbol-face ((t (:underline t))))
   :bind (:map eglot-mode-map
               ("M-<return>" . eglot-code-actions)
@@ -6904,7 +6963,8 @@ README：「~Dape~ is a debug adapter client for Emacs. The debug adapter protoc
 
 内置的即时语法检查：docstring 的说法是它「collects diagnostic information from multiple sources, called backends, and visually annotates the buffer」。本配置在这里定的是「谁有资格当 backend」这条规则，以及一处 Emacs 31 的适配。
 
-~+flymake-mode-h~ 挂在 ~prog-mode~ 上，顺序就是正确性：先对 eglot 名单里的 mode 摘掉原生 backend（~rust-ts-flymake~、~flymake-cc~、~python-flymake~），再把自己那两个（~hl-todo-flymake~、~+compilation-flymake-backend~）加进 buffer-local 的 ~flymake-diagnostic-functions~，最后才 ~flymake-mode 1~。不先摘，异步 checker 会在 Eglot 接管之后继续报旧结果。
+~+flymake-mode-h~ 挂在 ~prog-mode~ 上，首先通过 ~+hidden-buffer-p~ 跳过内部隐藏 buffer（避免在 Org
+源码块着色等不可见缓冲区中常驻 Flymake 并持续堆积 ~flymake--recent-changes~），然后按顺序处理 backend：先对 eglot 名单里的 mode 摘掉原生 backend（~rust-ts-flymake~、~flymake-cc~、~python-flymake~），再把自己那两个（~hl-todo-flymake~、~+compilation-flymake-backend~）加进 buffer-local 的 ~flymake-diagnostic-functions~，最后才 ~flymake-mode 1~。不先摘，异步 checker 会在 Eglot 接管之后继续报旧结果。
 
 键位给了一组前缀：~C-c f ]~ / ~C-c f [~ 上下一个错、~C-c f b~ 本 buffer 诊断列表、~C-c f p~ 项目级列表。两处 fringe 的 ~<mouse-1>~ 被置 nil：左 fringe 在 31.1 里默认是 ~flymake-show-buffer-diagnostics~，点一下就会让诊断列表抢焦点，所以关掉；右 fringe 本来没绑，写 nil 是防止将来意外绑上。~flymake-show-diagnostics-at-end-of-line 'short~（默认 nil）在行尾显示短标记。
 
@@ -6926,16 +6986,17 @@ separate argument, although the command accepts only one."
     (if (cdr args) (list (car args)) args))
 
   (defun +flymake-mode-h ()
-    "Enable Flymake with local shared backends."
-    ;; Eglot will supply diagnostics for these modes.  Remove their native
-    ;; backends before enabling Flymake so an asynchronous checker cannot
-    ;; report after Eglot has taken over (notably `rust-ts-flymake').
-    (when (memq major-mode +eglot-auto-start-modes)
-      (dolist (backend '(rust-ts-flymake flymake-cc python-flymake))
-        (remove-hook 'flymake-diagnostic-functions backend t)))
-    (dolist (backend '(hl-todo-flymake +compilation-flymake-backend))
-      (add-hook 'flymake-diagnostic-functions backend nil t))
-    (flymake-mode 1))
+    "Enable Flymake with local shared backends in non-hidden buffers."
+    (unless (+hidden-buffer-p)
+      ;; Eglot will supply diagnostics for these modes.  Remove their native
+      ;; backends before enabling Flymake so an asynchronous checker cannot
+      ;; report after Eglot has taken over (notably `rust-ts-flymake').
+      (when (memq major-mode +eglot-auto-start-modes)
+        (dolist (backend '(rust-ts-flymake flymake-cc python-flymake))
+          (remove-hook 'flymake-diagnostic-functions backend t)))
+      (dolist (backend '(hl-todo-flymake +compilation-flymake-backend))
+        (add-hook 'flymake-diagnostic-functions backend nil t))
+      (flymake-mode 1)))
   :hook ((prog-mode . +flymake-mode-h))
   :bind (("C-c f ]" . flymake-goto-next-error)
          ("C-c f [" . flymake-goto-prev-error)
@@ -6952,7 +7013,7 @@ separate argument, although the command accepts only one."
 
 *** The =init-emacs-prog.el= section for ~indent-bars~
 
-README：「This package provides fast, flexible indentation guide bars in Emacs, with optional tree-sitter enhancement」——用显示属性画缩进竖线，可选按 tree-sitter 的层级着色。本配置挂在 ~prog-mode~ 上开。
+README：「This package provides fast, flexible indentation guide bars in Emacs, with optional tree-sitter enhancement」——用显示属性画缩进竖线，可选按 tree-sitter 的层级着色。本配置在 ~prog-mode~ 上通过 ~+indent-bars-mode-h~ 开启，借助 ~+hidden-buffer-p~ 跳过内部隐藏 buffer。
 
 这块开头几步是技术性的，不是外观：把 ~indent-bars-display~ 记进 ~text-property-default-nonsticky~，否则终端上的显示属性会漏进新插入的文本（代码注释原话）；~indent-bars-defer-setup t~（默认 nil，v1.0.1 引入）把 ~indent-bars-setup~ 延后到 ~after-change-major-mode-hook~，确保 ~dtrt-indent~ 与文件/目录局部变量算出的缩进宽度先生效。其余是外观，且绝大多数是把默认值往「更细更淡」调：~indent-bars-display-on-blank-lines nil~（默认 t，空行不画）、~indent-bars-depth-update-delay 0.15~（默认 0.075）、~indent-bars-width-frac 0.1~（默认 0.25）、~indent-bars-color~ 的 ~:blend~ 从 0.325 降到 0.2、~indent-bars-highlight-current-depth nil~（默认 ~(:pattern ".")~，不再高亮当前层）、~indent-bars-pattern "."~（默认 ~" . . ."~，改成每格一个点）。~indent-bars-zigzag nil~ 是默认值。换主题后的重画不用手动挂钩：上游已内置 ~indent-bars-reset-styles~ 挂在 ~enable-theme-functions~ 上，原先手动加的 ~indent-bars-reset~ 钩子已删除。
 
@@ -6964,7 +7025,12 @@ README：「This package provides fast, flexible indentation guide bars in Emacs
 ;; [indent-bars] Show indent guides
 (use-package indent-bars
   :straight (:host github :repo "jdtsmith/indent-bars")
-  :hook (prog-mode . indent-bars-mode)
+  :preface
+  (defun +indent-bars-mode-h ()
+    "Enable `indent-bars-mode' in non-hidden buffers only."
+    (unless (+hidden-buffer-p)
+      (indent-bars-mode 1)))
+  :hook (prog-mode . +indent-bars-mode-h)
   :config
   ;; Prevent terminal display properties from leaking into inserted text.
   (setf (alist-get 'indent-bars-display
@@ -7346,8 +7412,8 @@ Emacs 31 自带的 Markdown major mode，基于 tree-sitter（解析两个语法
 =.md= / =.markdown= 文件稳定进入原生 tree-sitter 实现，同时不影响第三方包在代码里显式调用
 ~(markdown-mode)~。
 
-配置分两类。四个开关对应 Org 用户的四种期待：~markdown-ts-default-folding 'fold-headings~
-（默认 ~show-all~，改动：打开时折起正文、六级标题全留着）、~markdown-ts-fontify-code-blocks-natively t~
+配置分两类。四个开关控制打开时的展示与编辑行为：~markdown-ts-default-folding nil~
+（打开时保持全部展开，避免 ~'fold-headings~ 为每个小节派生大量 Tree-sitter 解析器拖慢打开速度）、~markdown-ts-fontify-code-blocks-natively t~
 （默认即 t，代码块按内嵌语言上色）、~markdown-ts-enable-code-block-context-mode t~（默认即 t，
 在代码块里按该语言的行为处理 TAB 与换行）、~markdown-ts-enable-table-mode t~（默认即 t，
 管道表格按 ~org-table~ 的习惯编辑）；两个 buffer-local 的 ~setq-default~ 打开标记隐藏与行内图片，
@@ -7377,8 +7443,9 @@ Emacs 31 自带的 Markdown major mode，基于 tree-sitter（解析两个语法
   (setq-default markdown-ts-hide-markup t
                 markdown-ts-inline-images t)
   (setq
-   ;; Fold bodies on open, keep all heading levels visible
-   markdown-ts-default-folding 'fold-headings
+   ;; Keep headings unfolded on open; `'fold-headings' spawns dozens of
+   ;; Tree-sitter parsers per file (~300ms overhead on warm opens).
+   markdown-ts-default-folding nil
    ;; Highlight fenced code blocks with the embedded language's mode
    markdown-ts-fontify-code-blocks-natively t
    ;; TAB/newline run in the code block's language when point is inside it
@@ -7599,7 +7666,7 @@ major mode，用纯文本」。本配置用的是 straight 从 =emacs-straight/o
 （bbdb、gnus、rmail、eww 等），这一条等于把它们全关掉、只留 habit，代价是那些链接前缀不再内建；
 ~org-directory (file-truename "~/org/")~——~file-truename~ 解掉符号链接，之后 agenda 里所有
 ~expand-file-name~ 都基于这个绝对路径。另有一条 ~:custom-face~ 让 ~org-quote~ 继承 begin-line 的
-脸，三条 ~:hook~（Babel 执行后刷新链接预览；启用 Org 10.0-pre 内置的 ~org-latex-preview-mode~，替代旧外部包 ~org-fragtog~ 在光标进出 LaTeX 片段时自动切换预览；进 ~org-mode~ 时把 ~dabbrev~ 的前导字符跳过集合设成
+脸，三条 ~:hook~（Babel 执行后刷新链接预览；经 ~+org-latex-preview-mode-maybe-h~ 按需启用 Org 10.0-pre 内置的 ~org-latex-preview-mode~，仅在非隐藏、体积小于 256 KiB 且检测到 ~latex~ 与 ~dvisvgm~ 可用时自动开启，替代旧外部包 ~org-fragtog~；进 ~org-mode~ 时把 ~dabbrev~ 的前导字符跳过集合设成
 ~[=*]~，于是 ~=code=~ 里补全不会把等号带进去）。
 
 ~:config~ 里 30 多条变量按主题分成五组，逐组说要点。外观：~org-startup-folded nil~（默认
@@ -7619,8 +7686,14 @@ major mode，用纯文本」。本配置用的是 straight 从 =emacs-straight/o
 链接这一段是这里仅有的逻辑之外的补充：~org-link-abbrev-alist~ 加了 7 条缩写
 （github/youtube/google/gmap/wiki/wolfram 与本地 ~org:~ 前缀）；~(setf (alist-get 'file
 org-link-frame-setup) #'find-file)~ 让 file 链接原地打开；~+org-file-link-face~ 给缺失的本地文件
-链接换成 warning 脸（远端路径与存在的文件仍用 ~org-link~），挂在 ~org-link-set-parameters~ 上；
-~org-src-mode-map~ 里把 ~C-c C-c~ 绑成 ~org-edit-src-exit~（在源码块编辑 buffer 里直接收工）。
+链接换成 warning 脸（先判断 ~file-remote-p~ 避免触发 TRAMP，本地 ~file-exists-p~ 结果按规范路径做
+60 秒 TTL 缓存以避开 jit-lock 期间重复同步 stat），挂在 ~org-link-set-parameters~ 上；
+~org-src-mode-map~ 里把 ~C-c C-c~ 绑成 ~org-edit-src-exit~（在源码块编辑 buffer 里直接收工）；
+~+org-src-fontify-without-prog-mode-hooks-a~ 在 ~org-src-font-lock-fontify-block~ 执行期间临时将
+~prog-mode-hook~ 绑定为 ~nil~，避免内部复用的 ~*org-src-fontification:<mode>*~ 隐藏 buffer 拉起
+Flymake 等编辑类 minor mode，同时不影响 ~font-lock-ensure~ 正常语法着色；
+~+org-fontify-special-blocks~ 在调用 ~org-element-at-point~ 前先跳过 7 类内建块（~center~ / ~comment~ /
+~example~ / ~export~ / ~quote~ / ~src~ / ~verse~），只为真正的自定义 special block 附加 ~org-block~ face。
 （表格那条 post-command 自动重对齐 hook ~+org-realign-table-maybe-h~ 已于 2026-11-22 移除。）
 
 预览那条链值得单独读：~org-latex-preview-cache 'persist~（用 ~setopt~ 写明走 org-persist 缓存）、
@@ -7642,13 +7715,35 @@ org-link-frame-setup) #'find-file)~ 让 file 链接原地打开；~+org-file-lin
   (calendar find-func format-spec org-macs org-compat org-faces
             org-entities org-fold-core org-fold oc org-keys ol org-table
             org-footnote org-list org-pcomplete org-src org-macro ob t)
+  :preface
+  (defvar +org-latex-preview-max-buffer-size (* 256 1024)
+    "Skip auto-enabling `org-latex-preview-mode' in buffers larger than this.")
+
+  (defvar +org-latex-preview-tools-available 'unchecked
+    "Cached availability of both `latex' and `dvisvgm' on `exec-path'.")
+
+  (defun +org-latex-preview-tools-available-p ()
+    "Return non-nil when both `latex' and `dvisvgm' are executable."
+    (when (eq +org-latex-preview-tools-available 'unchecked)
+      (setq +org-latex-preview-tools-available
+            (and (executable-find "latex")
+                 (executable-find "dvisvgm")
+                 t)))
+    +org-latex-preview-tools-available)
+
+  (defun +org-latex-preview-mode-maybe-h ()
+    "Enable `org-latex-preview-mode' when LaTeX/dvisvgm exist and buffer is modest."
+    (when (and (not (+hidden-buffer-p))
+               (+org-latex-preview-tools-available-p)
+               (< (buffer-size) +org-latex-preview-max-buffer-size))
+      (org-latex-preview-mode 1)))
   :init
   (setq org-modules '(org-habit)
         org-directory (file-truename "~/org/"))
   :custom-face
   (org-quote ((t (:inherit org-block-begin-line))))
   :hook ((org-babel-after-execute . org-link-preview-refresh)
-         (org-mode . org-latex-preview-mode)
+         (org-mode . +org-latex-preview-mode-maybe-h)
          (org-mode . (lambda () (setq-local dabbrev-abbrev-skip-leading-regexp "[=*]"))))
   :config
   ;; Keep generated LaTeX previews in org-persist's cache.
@@ -7722,28 +7817,61 @@ org-link-frame-setup) #'find-file)~ 让 file 链接原地打开；~+org-file-lin
   (setf (alist-get 'file org-link-frame-setup) #'find-file)
   (add-to-list 'org-file-apps '(directory . emacs))
   (add-to-list 'org-file-apps '(remote . emacs))
+  (defvar +org-file-link-face-cache (make-hash-table :test #'equal)
+    "Memoized `+org-file-link-face' results: PATH -> (FACE . TIMESTAMP).")
+  (defvar +org-file-link-face-cache-ttl 60
+    "Seconds a cached `+org-file-link-face' stat result remains valid.")
+
   (defun +org-file-link-face (path)
-    "Use a warning face for a missing local Org file link at PATH."
-    (if (or (file-remote-p path)
-            (file-exists-p (expand-file-name (org-link-unescape path))))
+    "Use a warning face for a missing local Org file link at PATH.
+Caches local `file-exists-p' checks for `+org-file-link-face-cache-ttl'
+seconds to avoid repeated synchronous stat() calls during font-lock."
+    (if (file-remote-p path)
         'org-link
-      '(warning org-link)))
+      (let* ((key (expand-file-name (org-link-unescape path)))
+             (now (float-time))
+             (hit (gethash key +org-file-link-face-cache)))
+        (if (and hit (< (- now (cdr hit)) +org-file-link-face-cache-ttl))
+            (car hit)
+          (when (> (hash-table-count +org-file-link-face-cache) 512)
+            (clrhash +org-file-link-face-cache))
+          (let ((face (if (file-exists-p key) 'org-link '(warning org-link))))
+            (puthash key (cons face now) +org-file-link-face-cache)
+            face)))))
   (org-link-set-parameters "file" :face #'+org-file-link-face)
 
   (keymap-set org-src-mode-map "C-c C-c" #'org-edit-src-exit)
 
-  ;; Give custom blocks such as #+begin_question the usual block face.
+  ;; Fontifying source blocks runs the block's major mode in a hidden, reused
+  ;; " *org-src-fontification:<mode>*" buffer.  Suppress `prog-mode-hook'
+  ;; during that call so editing/linting minor modes (notably Flymake, which
+  ;; accumulates `flymake--recent-changes' forever in an undisplayed buffer)
+  ;; are never enabled there; `font-lock-ensure' still highlights normally.
+  (defadvice! +org-src-fontify-without-prog-mode-hooks-a (fn lang start end)
+    :around #'org-src-font-lock-fontify-block
+    "Fontify LANG between START and END without running `prog-mode-hook'."
+    (let ((prog-mode-hook nil))
+      (funcall fn lang start end)))
+
+  ;; Give custom blocks such as #+begin_question the usual block face,
+  ;; skipping built-in Org block types before invoking `org-element-at-point'.
+  (defconst +org-builtin-block-names
+    '("center" "comment" "example" "export" "quote" "src" "verse")
+    "Built-in Org block names handled natively and never `special-block's.")
+
   (defun +org-fontify-special-blocks (limit)
     "Add `org-block' to special block contents found before LIMIT."
     (let ((case-fold-search t))
-      (while (re-search-forward "^[ \t]*#\\+begin_\\S-+" limit t)
-        (let ((block (save-excursion
-                       (beginning-of-line)
-                       (org-element-at-point))))
-          (when (eq (org-element-type block) 'special-block)
-            (when-let* ((begin (org-element-property :contents-begin block))
-                        (end (org-element-property :contents-end block)))
-              (add-face-text-property begin end 'org-block t))))))
+      (while (re-search-forward "^[ \t]*#\\+begin_\\(\\S-+\\)" limit t)
+        (unless (member (downcase (match-string-no-properties 1))
+                        +org-builtin-block-names)
+          (let ((block (save-excursion
+                         (beginning-of-line)
+                         (org-element-at-point))))
+            (when (eq (org-element-type block) 'special-block)
+              (when-let* ((begin (org-element-property :contents-begin block))
+                          (end (org-element-property :contents-end block)))
+                (add-face-text-property begin end 'org-block t)))))))
     nil)
   (font-lock-add-keywords 'org-mode '((+org-fontify-special-blocks)) 'append)
 
@@ -7881,7 +8009,8 @@ README.org：用与 ~org-latex-preview~ 相同的界面渲染原生 Typst 公式
 「边界明确」：行内写成 ~#( ... #)~、行间写成 ~#[ ... #]~，于是 LaTeX 的 ~$...$~ 完全不受影响，
 两种语言可以在同一份 Org 文件里共存。要求 Typst CLI 在 ~exec-path~ 上、Emacs 带 SVG 支持。
 
-~:after org~ 加 ~org-mode~ hook 打开 ~org-typst-preview-mode~；~:config~ 里两项：缩放 1.5、
+~:after org~ 加 ~org-mode~ hook，经 ~+org-typst-preview-mode-maybe-h~ 仅在非隐藏、体积小于 256 KiB
+且检测到 ~typst~ 可用时自动打开 ~org-typst-preview-mode~（不再走启动空闲预加载）；~:config~ 里两项：缩放 1.5、
 图片目录挪到 no-littering 的 var 下。它按 README 的说明重绑了 ~C-c C-x C-l~ 这一组键，因此同一个
 按键对 LaTeX 与 Typst 都管用。注：由于 ~org-typst-preview~ 生成的 overlay 带有 ~org-latex-overlay~
 标记但缺少 ~'org-preview-image~，Org 内置 ~org-latex-preview-mode~ 在光标进入 Typst 预览时会将其
@@ -7895,9 +8024,26 @@ README.org：用与 ~org-latex-preview~ 相同的界面渲染原生 Typst 公式
 ;; [org-typst-preview] Render native Typst formulae asynchronously.
 (use-package org-typst-preview
   :straight (:host github :repo "roife/org-typst-preview")
-  :require-incrementally t
   :after org
-  :hook (org-mode . org-typst-preview-mode)
+  :preface
+  (defvar +org-typst-preview-max-buffer-size (* 256 1024)
+    "Skip auto-enabling `org-typst-preview-mode' in buffers larger than this.")
+
+  (defvar +org-typst-preview-tool-available 'unchecked
+    "Cached availability of the Typst executable on `exec-path'.")
+
+  (defun +org-typst-preview-mode-maybe-h ()
+    "Enable `org-typst-preview-mode' when Typst is installed and buffer is modest."
+    (when (eq +org-typst-preview-tool-available 'unchecked)
+      (setq +org-typst-preview-tool-available
+            (and (executable-find (or (bound-and-true-p org-typst-preview-executable)
+                                      "typst"))
+                 t)))
+    (when (and (not (+hidden-buffer-p))
+               +org-typst-preview-tool-available
+               (< (buffer-size) +org-typst-preview-max-buffer-size))
+      (org-typst-preview-mode 1)))
+  :hook (org-mode . +org-typst-preview-mode-maybe-h)
   :config
   (setq org-typst-preview-scale 1.5
         org-typst-preview-image-directory
@@ -8596,10 +8742,13 @@ stage/unstage——也就是通常说的「source control gutter indicators」�
 
 三个 hook 分别覆盖全局、~vc-dir~ 与 dired；五个键在 ~C-c v~ 下（显示 hunk、revert、前后跳、stage）。
 ~vc-git-diff-switches '("--histogram")~ 换 diff 算法；~diff-hl-fallback-to-margin t~ 是上面那条终端
-路径。两处 fringe face 被换成 ~diff-refine-*~ 系列，好处是颜色跟着主题的 diff 面走，不必单独调。
+路径；~diff-hl-update-async t~ 启用 Emacs 31.1 原生主线程异步 diff（远端文件与 ~with-editor~ 默认仍保持抑制）。两处 fringe face 被换成 ~diff-refine-*~ 系列，好处是颜色跟着主题的 diff 面走，不必单独调。
 
-它画的是 ~vc~ 的状态，所以「什么时候重算」要自己接三根线：advice ~vc-refresh-state~（状态刷新之后）、
-~after-focus-change-function~（切窗口后不同 buffer 的 diff 各自重算）、以及 ~magit-post-refresh-hook~
+它画的是 ~vc~ 的状态：~diff-hl-mode~ 本身已经挂接了 ~find-file-hook~ / ~after-save-hook~ /
+~after-change-functions~ / ~after-revert-hook~ / ~vc-checkin-hook~，因此不再给 ~vc-refresh-state~ 加冗余
+advice（首次打开文件时在 ~+diff-hl-enable-once~ 里补一次 ~diff-hl-update-once~ 即可覆盖深度 -90
+先于 ~vc-mode~ 的边界情况）；另接两根线：~after-focus-change-function~（仅在失焦到聚焦的边沿触发，
+并经防抖 ~diff-hl-update-once~ 与 ~+auto-revert-after-focus-h~ 合并刷新）以及 ~magit-post-refresh-hook~
 （放在 ~with-eval-after-load 'magit~ 里，没装 Magit 就不挂）。
 （此前还有一条对 ~ws-butler-after-save~ 的 advice；改用内置 ~delete-trailing-whitespace-mode~ 后保存前清理空白、保存后不再改写 buffer，已移除该 advice。）
 
@@ -8620,7 +8769,8 @@ stage/unstage——也就是通常说的「source control gutter indicators」�
       (unless (bound-and-true-p global-diff-hl-mode)
         (global-diff-hl-mode 1))
       (when (and buffer-file-name (not (bound-and-true-p diff-hl-mode)))
-        (diff-hl-mode 1))))
+        (diff-hl-mode 1)
+        (diff-hl-update-once))))
   (add-hook 'find-file-hook #'+diff-hl-enable-once -90)
   (run-with-idle-timer 1.5 nil
                        (lambda ()
@@ -8639,7 +8789,10 @@ stage/unstage——也就是通常说的「source control gutter indicators」�
    ;; A slightly faster algorithm for diffing
    vc-git-diff-switches '("--histogram")
    ;; Use margins in terminal frames where fringes don't exist.
-   diff-hl-fallback-to-margin t)
+   diff-hl-fallback-to-margin t
+   ;; Run `git diff' asynchronously on the main thread (Emacs 31.1+);
+   ;; remote files and `with-editor' buffers stay inhibited by default.
+   diff-hl-update-async t)
 
   (defun +diff-hl--vc-face (type _pos)
     (pcase type
@@ -8653,18 +8806,19 @@ stage/unstage——也就是通常说的「source control gutter indicators」�
   (with-eval-after-load 'magit
     (add-hook! magit-post-refresh-hook #'diff-hl-magit-post-refresh))
 
-  ;; HACK: Update after vc-state refreshed
-  (advice-add #'vc-refresh-state :after #'diff-hl-update)
-
-  ;; Update after focus-in for different modes.
+  ;; Update on unfocused -> focused transitions only, coalescing via
+  ;; `diff-hl-update-once' with any revert triggered by `+auto-revert-after-focus-h'.
+  (defvar +diff-hl--frame-focused-p nil)
   (defun +diff-hl-update-after-focus-change ()
-    (when (seq-some #'frame-focus-state (frame-list))
-      (cond ((bound-and-true-p diff-hl-mode)
-             (diff-hl-update))
-            ((bound-and-true-p diff-hl-dir-mode)
-             (diff-hl-dir-update))
-            ((bound-and-true-p diff-hl-dired-mode)
-             (diff-hl-dired-update)))))
+    (let ((focused (and (seq-some #'frame-focus-state (frame-list)) t)))
+      (when (and focused (not +diff-hl--frame-focused-p))
+        (cond ((bound-and-true-p diff-hl-mode)
+               (diff-hl-update-once))
+              ((bound-and-true-p diff-hl-dir-mode)
+               (diff-hl-dir-update))
+              ((bound-and-true-p diff-hl-dired-mode)
+               (diff-hl-dired-update))))
+      (setq +diff-hl--frame-focused-p focused)))
   (add-function :after after-focus-change-function
                 #'+diff-hl-update-after-focus-change))
 #+end_src
@@ -8759,7 +8913,7 @@ Magit section——每个改动文件一个 file section，正文按可折叠的
 recipe 指向 rschmukler 的仓库而不是 MELPA，所以装的是这个 fork。三个 setq 都是显示层：内联渲染、
 不要行号、不要语法高亮（diff 里两种颜色已经够用，再加上语法着色反而更难扫）。
 
-~:after magit~ 让它等 Magit 加载后再进惰性队列；真正的加载时机是上一节的 "D" 开关第一次被按。
+~:after magit~ 保持惰性加载，不再挂进启动空闲队列；真正的加载时机是上一节的 "D" 开关第一次被按。
 
 + 包名（GitHub rschmukler/magit-difftastic）：~magit-difftastic~
 + Git 仓库：
@@ -8768,7 +8922,6 @@ recipe 指向 rschmukler 的仓库而不是 MELPA，所以装的是这个 fork�
 #+begin_src emacs-lisp :tangle core/init-emacs-vcs.el :mkdirp yes
 (use-package magit-difftastic
   :straight (:host github :repo "rschmukler/magit-difftastic")
-  :require-incrementally t
   :after magit
   :config
   (setq magit-difftastic-display "inline"
@@ -8829,7 +8982,9 @@ forge 为 ~nil~/~github~ 时改道，其它 forge 交给原函数——因为这
 README：在 Magit 里操作 Git forge 上的 issue、PR 与 topic（README 只有一句「Work with Git forges,
 such as Github and Gitlab, from the comfort of Magit」，细节都在手册里）。
 
-它依赖 ghub 取 token，所以上一节那条 advice 就是它能用 GitHub 的原因。~:init~ 里把
+它依赖 ghub 取 token，所以上一节那条 advice 就是它能用 GitHub 的原因。不再走启动空闲预加载
+（避免在启动期拉起 ~closql~ / ~emacsql~），改由 ~magit-status-mode~ hook 上的
+~+forge-ensure-loaded-h~ 在首个 Magit status buffer 渲染 section 之前按需加载 ~forge~。~:init~ 里把
 ~forge-post-fallback-directory~ 指到 no-littering 的 =var/= 下并立刻 ~make-directory~——草稿目录要
 在第一次用它之前就存在；这个变量是「远端没有 draft 功能时的落点」。一个 ~custom-face~ 让 topic
 label 用 variable-pitch 且小一号，是纯显示层。
@@ -8841,8 +8996,13 @@ label 用 variable-pitch 且小一号，是纯显示层。
 #+begin_src emacs-lisp :tangle core/init-emacs-vcs.el :mkdirp yes
 (use-package forge
   :straight t
-  :require-incrementally t
-  :after magit
+  :commands (forge-dispatch forge-pull forge-add-repository)
+  :preface
+  (defun +forge-ensure-loaded-h ()
+    "Load Forge before the first Magit status buffer renders sections."
+    (unless (featurep 'forge)
+      (require 'forge)))
+  :hook (magit-status-mode . +forge-ensure-loaded-h)
   :init
   (setq forge-post-fallback-directory
         (no-littering-expand-var-file-name "forge/drafts/"))
@@ -8856,11 +9016,12 @@ label 用 variable-pitch 且小一号，是纯显示层。
 README：把源码注释与 Org 文件里的关键字条目汇总到 Magit status buffer 里，激活一项就跳到它在文件里
 的位置；默认用 ~hl-todo~ 的关键字表，去掉 ~NOTE~ 之类的几个。
 
-~magit-todos-update nil~ 关掉自动扫描：默认值 ~t~ 会在每次 magit status 刷新时扫仓库，这里改成只在
-手动调用 ~magit-todos-update~ 时扫，启动后的第一个 status 就不会因为扫全仓库而卡住。
-~:after magit~ 配合 ~:demand t~ 让它等到 ~magit~ 加载后再立刻加载，并在 ~:config~ 里设好
-~magit-todos-update~ 与启用 ~(magit-todos-mode 1)~：既不在启动时提前拉起 ~magit~，也能赶在第一个
-status buffer 渲染之前生效。
+~magit-todos-update nil~ 放在 ~:init~ 中预先关掉自动扫描：默认值 ~t~ 会在每次 magit status 刷新时扫仓库，
+这里改成只在手动调用 ~magit-todos-update~ 时扫，启动后的第一个 status 就不会因为扫全仓库而卡住。
+移除 ~:demand t~，改由 ~magit-status-mode~ hook 上的一次性函数 ~+magit-todos-enable-h~ 在首个 status buffer
+进入时摘除自身、启用 ~(magit-todos-mode 1)~ 并为该首个 buffer 补挂
+~magit-todos--add-to-status-buffer-kill-hook~：既不在空闲加载 ~magit~ 时跟着拉起，也能赶在第一个
+status buffer 渲染之前生效，且后续手动关闭 ~magit-todos-mode~ 不会被重新拉起。
 
 + 包名（MELPA）：~magit-todos~
 + Git 仓库：
@@ -8870,11 +9031,19 @@ status buffer 渲染之前生效。
 ;; Show TODOs in magit
 (use-package magit-todos
   :straight t
-  :after magit
-  :demand t
-  :config
-  (setq magit-todos-update nil)
-  (magit-todos-mode 1))
+  :commands magit-todos-mode
+  :preface
+  (defun +magit-todos-enable-h ()
+    "Enable `magit-todos-mode' once on the first Magit status buffer."
+    (remove-hook 'magit-status-mode-hook #'+magit-todos-enable-h)
+    (unless (bound-and-true-p magit-todos-mode)
+      (magit-todos-mode 1)
+      ;; `run-hooks' does not invoke functions newly appended during the active
+      ;; hook pass, so register the kill-buffer hook on this first buffer.
+      (magit-todos--add-to-status-buffer-kill-hook)))
+  :hook (magit-status-mode . +magit-todos-enable-h)
+  :init
+  (setq magit-todos-update nil))
 #+end_src
 
 *** The =init-emacs-vcs.el= section for ~remoto~
@@ -8993,8 +9162,9 @@ diff 即使开了 hunk refining 也很难读，这个包只显示改动的词和
 
 ~abridge-diff-mode~ 是 global minor mode，开启后会挂进 ~magit-diff-mode~ 与 ~magit-status-mode~，
 并往 diff transient 里加上 ~D a~ 开关（配合上面 ~magit~ 里的 ~magit-diff-refine-hunk 'all~ 生效）。
-这里用 ~:after magit~ 加 ~:demand t~，在 ~magit~ 加载后立即加载并在 ~:config~ 里启用；临时关掉它用
-~D a~ 或 ~M-x abridge-diff-mode~。
+这里移除 ~:demand t~，改由一次性函数 ~+abridge-diff-setup-h~ 挂在 ~magit-diff-mode~ 与 ~magit-status-mode~ 上，
+在首次打开 Magit diff/status buffer 时从两个 hook 摘除自身、启用 ~abridge-diff-mode~ 并为当前 buffer 调用
+~abridge-diff-enable-hiding~；临时关掉它用 ~D a~ 或 ~M-x abridge-diff-mode~。
 
 + 包名（MELPA）：~abridge-diff~
 + Git 仓库：
@@ -9004,10 +9174,16 @@ diff 即使开了 hunk refining 也很难读，这个包只显示改动的词和
 ;; [abridge-diff]
 (use-package abridge-diff
   :straight t
-  :after magit
-  :demand t
-  :config
-  (abridge-diff-mode 1))
+  :commands abridge-diff-mode
+  :preface
+  (defun +abridge-diff-setup-h ()
+    "Enable `abridge-diff-mode' once and hide abridged text in this buffer."
+    (remove-hook 'magit-diff-mode-hook #'+abridge-diff-setup-h)
+    (remove-hook 'magit-status-mode-hook #'+abridge-diff-setup-h)
+    (unless (bound-and-true-p abridge-diff-mode)
+      (abridge-diff-mode 1)
+      (abridge-diff-enable-hiding)))
+  :hook ((magit-diff-mode magit-status-mode) . +abridge-diff-setup-h))
 #+end_src
 
 *** The =init-emacs-vcs.el= section to provide the feature
@@ -9546,7 +9722,6 @@ Magpie 管），脚本自身不持任何密钥；启动前用 ~GET /v1/models~ �
 ;; [elfeed] Read rss within Emacs
 (use-package elfeed
   :straight t
-  :require-incrementally t
   :init
   ;; Local generators rewrite Atom files, then the original update fetches
   ;; file:// + remote feeds.  All local atoms live under var/rss/ (no-littering).
@@ -10373,7 +10548,7 @@ host 不是 ~api.openai.com~ 所以走 =/v1/chat/completions=；~:stream t~ 必�
 
 (use-package gptel
   :straight t
-  :require-incrementally t
+  :commands (gptel gptel-send gptel-mode gptel-menu gptel-rewrite)
   :init
   (setq gptel-model 'auto/deepseek-flash
         gptel-default-mode 'org-mode)
@@ -10450,7 +10625,6 @@ recipe 指向 roife 的 fork 而不是 MELPA，原因就是上面那些上游没
 #+begin_src emacs-lisp :tangle core/init-emacs-ai.el :mkdirp yes
 (use-package gptel-magit
   :straight (gptel-magit :type git :host github :repo "roife/gptel-magit")
-  :require-incrementally (magit t)
   :hook ((magit-mode . gptel-magit-install))
   :config
   (setq gptel-magit-body-length 72
@@ -10558,7 +10732,7 @@ When LIMIT-RESPONSE is non-nil, cap `gptel-max-tokens' from QUERY-TEXT
 length and WORD-COUNT (defaulting to `+gptel-quick-word-count')."
   (when (or (null query-text) (string-empty-p query-text))
     (user-error "Nothing to send to gptel"))
-  (unless (fboundp 'gptel-request)
+  (unless (featurep 'gptel)
     (require 'gptel))
   (let* ((action (or action 'quick))
          (count (or word-count +gptel-quick-word-count))
@@ -10687,12 +10861,6 @@ shell-maker 的 ~S-<return>~，两者不能互换。
 #+begin_src emacs-lisp :tangle core/init-emacs-ai.el :mkdirp yes
 (use-package agent-shell
   :straight t
-  :require-incrementally
-  (acp-traffic acp comint shell shell-maker transient
-               agent-shell-faces agent-shell-work-buffer agent-shell-project
-               agent-shell-config agent-shell-markdown agent-shell-diff
-               agent-shell-styles agent-shell-usage agent-shell-list-edit
-               agent-shell-viewport agent-shell-ui t)
   :bind (("C-c g a" . agent-shell)
          ("C-c g p" . agent-shell-prompt-compose)
          ("C-c g w" . agent-shell-send-dwim)
@@ -10809,9 +10977,9 @@ Pi treats the text before the first slash as the provider, so
 TRAMP buffer 里跑，transcript 存在本地。~agent-shell-attention~ README：跟踪哪些 agent buffer 在等
 输入，在 mode line 显示一个紧凑指示（~AS:n~），busy 但未 pending 的不计数。
 
-各自的接线就一句话：fork-tree 关掉自动 rebuild、全局绑 ~C-c g f~（不占全局翻译键 ~C-c g t~）；btw 到处绑 ~C-c b~；
-links（~:demand t~ 随 ~agent-shell~ 立即激活）调 ~agent-shell-links-bookmark-setup~ 并在 ~ol~ 加载后注册 ~agent-shell:~ 链接类型；tramp（~:demand t~ 随 ~agent-shell~ 立即激活）把
-transcript 目录改到 =var/agent-shell/remote-transcripts/= 后开 mode；attention 等到第一次进入
+各自的接线均保持按需加载：fork-tree 关掉自动 rebuild、挂 ~agent-shell-mode~ hook 并全局绑 ~C-c g f~（不占全局翻译键 ~C-c g t~）；btw 全局绑 ~C-c g b~ 并在 ~agent-shell~ / ~agent-shell-viewport~ 加载后于各 keymap 绑 ~C-c b~；
+links 通过 ~agent-shell-mode~ hook 调用 ~agent-shell-links-bookmark-enable~，并在 ~:init~ 的 ~with-eval-after-load 'ol~ 中注册 ~agent-shell:~ 链接类型（在 ~agent-shell~ 尚未加载时也能直接从 Org 跟进链接）；tramp 把
+transcript 目录改到 =var/agent-shell/remote-transcripts/= 并通过 ~:after agent-shell :demand t~ 在 ~agent-shell~ 载入时启用 ~agent-shell-tramp-mode~（因 ~agent-shell~ 本身延迟加载，不会拖累启动，同时赶在 ~agent-shell--start~ 计算 transcript 路径和启动 ACP 前就绪）；attention 等到第一次进入
 ~agent-shell-mode~ 才启 global mode，并明确不要零计数、不发系统通知。
 
 + 包名（GitHub roife/agent-shell-fork-tree）：~agent-shell-fork-tree~
@@ -10829,8 +10997,6 @@ transcript 目录改到 =var/agent-shell/remote-transcripts/= 后开 mode；atte
 #+begin_src emacs-lisp :tangle core/init-emacs-ai.el :mkdirp yes
 (use-package agent-shell-fork-tree
   :straight (:type git :host github :repo "roife/agent-shell-fork-tree")
-  :after agent-shell
-  :demand t
   :hook (agent-shell-mode . agent-shell-fork-tree-mode)
   :custom
   (agent-shell-fork-tree-auto-rebuild nil)
@@ -10840,24 +11006,23 @@ transcript 目录改到 =var/agent-shell/remote-transcripts/= 后开 mode；atte
 #+begin_src emacs-lisp :tangle core/init-emacs-ai.el :mkdirp yes
 (use-package agent-shell-btw
   :straight (:type git :host github :repo "roife/agent-shell-btw")
-  :after agent-shell
-  :demand t
-  :bind (("C-c g b" . agent-shell-btw)
-         :map agent-shell-mode-map
-         ("C-c b" . agent-shell-btw)
-         :map agent-shell-viewport-edit-mode-map
-         ("C-c b" . agent-shell-btw)
-         :map agent-shell-viewport-view-mode-map
-         ("C-c b" . agent-shell-btw)))
+  :bind (("C-c g b" . agent-shell-btw))
+  :init
+  (with-eval-after-load 'agent-shell
+    (keymap-set agent-shell-mode-map "C-c b" #'agent-shell-btw))
+  (with-eval-after-load 'agent-shell-viewport
+    (keymap-set agent-shell-viewport-edit-mode-map "C-c b" #'agent-shell-btw)
+    (keymap-set agent-shell-viewport-view-mode-map "C-c b" #'agent-shell-btw)))
 #+end_src
 
 #+begin_src emacs-lisp :tangle core/init-emacs-ai.el :mkdirp yes
 (use-package agent-shell-links
   :straight (:type git :host github :repo "ultronozm/agent-shell-links.el")
-  :after agent-shell
-  :demand t
-  :config
-  (agent-shell-links-bookmark-setup)
+  :commands (agent-shell-links-bookmark-enable
+             agent-shell-links-org-follow
+             agent-shell-links-org-store)
+  :hook (agent-shell-mode . agent-shell-links-bookmark-enable)
+  :init
   (with-eval-after-load 'ol
     (org-link-set-parameters
      "agent-shell"

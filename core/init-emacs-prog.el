@@ -186,9 +186,14 @@ Diagnostics for all files are published separately for project listings."
     '(c-mode c++-mode rust-mode python-mode java-mode
              c-ts-mode c++-ts-mode rust-ts-mode python-ts-mode java-ts-mode)
     "Major modes where Eglot should start automatically.")
+
+  (defun +eglot-ensure-h ()
+    "Start Eglot in non-hidden buffers only."
+    (unless (+hidden-buffer-p)
+      (eglot-ensure)))
   :init
   (dolist (mode +eglot-auto-start-modes)
-    (add-hook (intern (format "%s-hook" mode)) #'eglot-ensure))
+    (add-hook (intern (format "%s-hook" mode)) #'+eglot-ensure-h))
   :custom-face (eglot-highlight-symbol-face ((t (:underline t))))
   :bind (:map eglot-mode-map
               ("M-<return>" . eglot-code-actions)
@@ -315,16 +320,17 @@ separate argument, although the command accepts only one."
     (if (cdr args) (list (car args)) args))
 
   (defun +flymake-mode-h ()
-    "Enable Flymake with local shared backends."
-    ;; Eglot will supply diagnostics for these modes.  Remove their native
-    ;; backends before enabling Flymake so an asynchronous checker cannot
-    ;; report after Eglot has taken over (notably `rust-ts-flymake').
-    (when (memq major-mode +eglot-auto-start-modes)
-      (dolist (backend '(rust-ts-flymake flymake-cc python-flymake))
-        (remove-hook 'flymake-diagnostic-functions backend t)))
-    (dolist (backend '(hl-todo-flymake +compilation-flymake-backend))
-      (add-hook 'flymake-diagnostic-functions backend nil t))
-    (flymake-mode 1))
+    "Enable Flymake with local shared backends in non-hidden buffers."
+    (unless (+hidden-buffer-p)
+      ;; Eglot will supply diagnostics for these modes.  Remove their native
+      ;; backends before enabling Flymake so an asynchronous checker cannot
+      ;; report after Eglot has taken over (notably `rust-ts-flymake').
+      (when (memq major-mode +eglot-auto-start-modes)
+        (dolist (backend '(rust-ts-flymake flymake-cc python-flymake))
+          (remove-hook 'flymake-diagnostic-functions backend t)))
+      (dolist (backend '(hl-todo-flymake +compilation-flymake-backend))
+        (add-hook 'flymake-diagnostic-functions backend nil t))
+      (flymake-mode 1)))
   :hook ((prog-mode . +flymake-mode-h))
   :bind (("C-c f ]" . flymake-goto-next-error)
          ("C-c f [" . flymake-goto-prev-error)
@@ -341,7 +347,12 @@ separate argument, although the command accepts only one."
 ;; [indent-bars] Show indent guides
 (use-package indent-bars
   :straight (:host github :repo "jdtsmith/indent-bars")
-  :hook (prog-mode . indent-bars-mode)
+  :preface
+  (defun +indent-bars-mode-h ()
+    "Enable `indent-bars-mode' in non-hidden buffers only."
+    (unless (+hidden-buffer-p)
+      (indent-bars-mode 1)))
+  :hook (prog-mode . +indent-bars-mode-h)
   :config
   ;; Prevent terminal display properties from leaking into inserted text.
   (setf (alist-get 'indent-bars-display

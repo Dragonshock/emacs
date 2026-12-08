@@ -98,7 +98,6 @@ Shell gate remains ELFEED_HN_LLM (see scripts/update-elfeed-feeds).")
 ;; [elfeed] Read rss within Emacs
 (use-package elfeed
   :straight t
-  :require-incrementally t
   :init
   ;; Local generators rewrite Atom files, then the original update fetches
   ;; file:// + remote feeds.  All local atoms live under var/rss/ (no-littering).

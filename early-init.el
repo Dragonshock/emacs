@@ -18,6 +18,7 @@
       native-comp-async-report-warnings-errors init-file-debug
       native-comp-warning-on-missing-source init-file-debug
       native-comp-async-on-battery-power nil
+      native-comp-async-jobs-number 2
       warning-suppress-types '((defvaralias) (lexical-binding))
       warning-inhibit-types '((files missing-lexbind-cookie)))
 

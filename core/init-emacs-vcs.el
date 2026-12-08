@@ -29,7 +29,8 @@
       (unless (bound-and-true-p global-diff-hl-mode)
         (global-diff-hl-mode 1))
       (when (and buffer-file-name (not (bound-and-true-p diff-hl-mode)))
-        (diff-hl-mode 1))))
+        (diff-hl-mode 1)
+        (diff-hl-update-once))))
   (add-hook 'find-file-hook #'+diff-hl-enable-once -90)
   (run-with-idle-timer 1.5 nil
                        (lambda ()
@@ -48,7 +49,10 @@
    ;; A slightly faster algorithm for diffing
    vc-git-diff-switches '("--histogram")
    ;; Use margins in terminal frames where fringes don't exist.
-   diff-hl-fallback-to-margin t)
+   diff-hl-fallback-to-margin t
+   ;; Run `git diff' asynchronously on the main thread (Emacs 31.1+);
+   ;; remote files and `with-editor' buffers stay inhibited by default.
+   diff-hl-update-async t)
 
   (defun +diff-hl--vc-face (type _pos)
     (pcase type
@@ -62,18 +66,19 @@
   (with-eval-after-load 'magit
     (add-hook! magit-post-refresh-hook #'diff-hl-magit-post-refresh))
 
-  ;; HACK: Update after vc-state refreshed
-  (advice-add #'vc-refresh-state :after #'diff-hl-update)
-
-  ;; Update after focus-in for different modes.
+  ;; Update on unfocused -> focused transitions only, coalescing via
+  ;; `diff-hl-update-once' with any revert triggered by `+auto-revert-after-focus-h'.
+  (defvar +diff-hl--frame-focused-p nil)
   (defun +diff-hl-update-after-focus-change ()
-    (when (seq-some #'frame-focus-state (frame-list))
-      (cond ((bound-and-true-p diff-hl-mode)
-             (diff-hl-update))
-            ((bound-and-true-p diff-hl-dir-mode)
-             (diff-hl-dir-update))
-            ((bound-and-true-p diff-hl-dired-mode)
-             (diff-hl-dired-update)))))
+    (let ((focused (and (seq-some #'frame-focus-state (frame-list)) t)))
+      (when (and focused (not +diff-hl--frame-focused-p))
+        (cond ((bound-and-true-p diff-hl-mode)
+               (diff-hl-update-once))
+              ((bound-and-true-p diff-hl-dir-mode)
+               (diff-hl-dir-update))
+              ((bound-and-true-p diff-hl-dired-mode)
+               (diff-hl-dired-update))))
+      (setq +diff-hl--frame-focused-p focused)))
   (add-function :after after-focus-change-function
                 #'+diff-hl-update-after-focus-change))
 
@@ -135,7 +140,6 @@ checking afterwards would test the wrong buffer and never kill."
 
 (use-package magit-difftastic
   :straight (:host github :repo "rschmukler/magit-difftastic")
-  :require-incrementally t
   :after magit
   :config
   (setq magit-difftastic-display "inline"
@@ -174,8 +178,13 @@ checking afterwards would test the wrong buffer and never kill."
 
 (use-package forge
   :straight t
-  :require-incrementally t
-  :after magit
+  :commands (forge-dispatch forge-pull forge-add-repository)
+  :preface
+  (defun +forge-ensure-loaded-h ()
+    "Load Forge before the first Magit status buffer renders sections."
+    (unless (featurep 'forge)
+      (require 'forge)))
+  :hook (magit-status-mode . +forge-ensure-loaded-h)
   :init
   (setq forge-post-fallback-directory
         (no-littering-expand-var-file-name "forge/drafts/"))
@@ -186,11 +195,19 @@ checking afterwards would test the wrong buffer and never kill."
 ;; Show TODOs in magit
 (use-package magit-todos
   :straight t
-  :after magit
-  :demand t
-  :config
-  (setq magit-todos-update nil)
-  (magit-todos-mode 1))
+  :commands magit-todos-mode
+  :preface
+  (defun +magit-todos-enable-h ()
+    "Enable `magit-todos-mode' once on the first Magit status buffer."
+    (remove-hook 'magit-status-mode-hook #'+magit-todos-enable-h)
+    (unless (bound-and-true-p magit-todos-mode)
+      (magit-todos-mode 1)
+      ;; `run-hooks' does not invoke functions newly appended during the active
+      ;; hook pass, so register the kill-buffer hook on this first buffer.
+      (magit-todos--add-to-status-buffer-kill-hook)))
+  :hook (magit-status-mode . +magit-todos-enable-h)
+  :init
+  (setq magit-todos-update nil))
 
 ;; [remoto] Browse GitHub repositories without cloning
 (use-package remoto
@@ -253,9 +270,15 @@ checking afterwards would test the wrong buffer and never kill."
 ;; [abridge-diff]
 (use-package abridge-diff
   :straight t
-  :after magit
-  :demand t
-  :config
-  (abridge-diff-mode 1))
+  :commands abridge-diff-mode
+  :preface
+  (defun +abridge-diff-setup-h ()
+    "Enable `abridge-diff-mode' once and hide abridged text in this buffer."
+    (remove-hook 'magit-diff-mode-hook #'+abridge-diff-setup-h)
+    (remove-hook 'magit-status-mode-hook #'+abridge-diff-setup-h)
+    (unless (bound-and-true-p abridge-diff-mode)
+      (abridge-diff-mode 1)
+      (abridge-diff-enable-hiding)))
+  :hook ((magit-diff-mode magit-status-mode) . +abridge-diff-setup-h))
 
 (provide 'init-emacs-vcs)

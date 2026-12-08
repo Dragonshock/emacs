@@ -2,7 +2,7 @@
 
 (use-package gptel
   :straight t
-  :require-incrementally t
+  :commands (gptel gptel-send gptel-mode gptel-menu gptel-rewrite)
   :init
   (setq gptel-model 'auto/deepseek-flash
         gptel-default-mode 'org-mode)
@@ -63,7 +63,6 @@ WebKit stores the value as a UTF-16LE blob.  Fall back to whatever
 
 (use-package gptel-magit
   :straight (gptel-magit :type git :host github :repo "roife/gptel-magit")
-  :require-incrementally (magit t)
   :hook ((magit-mode . gptel-magit-install))
   :config
   (setq gptel-magit-body-length 72
@@ -154,7 +153,7 @@ When LIMIT-RESPONSE is non-nil, cap `gptel-max-tokens' from QUERY-TEXT
 length and WORD-COUNT (defaulting to `+gptel-quick-word-count')."
   (when (or (null query-text) (string-empty-p query-text))
     (user-error "Nothing to send to gptel"))
-  (unless (fboundp 'gptel-request)
+  (unless (featurep 'gptel)
     (require 'gptel))
   (let* ((action (or action 'quick))
          (count (or word-count +gptel-quick-word-count))
@@ -257,12 +256,6 @@ Use this format:
 
 (use-package agent-shell
   :straight t
-  :require-incrementally
-  (acp-traffic acp comint shell shell-maker transient
-               agent-shell-faces agent-shell-work-buffer agent-shell-project
-               agent-shell-config agent-shell-markdown agent-shell-diff
-               agent-shell-styles agent-shell-usage agent-shell-list-edit
-               agent-shell-viewport agent-shell-ui t)
   :bind (("C-c g a" . agent-shell)
          ("C-c g p" . agent-shell-prompt-compose)
          ("C-c g w" . agent-shell-send-dwim)
@@ -368,8 +361,6 @@ Pi treats the text before the first slash as the provider, so
 
 (use-package agent-shell-fork-tree
   :straight (:type git :host github :repo "roife/agent-shell-fork-tree")
-  :after agent-shell
-  :demand t
   :hook (agent-shell-mode . agent-shell-fork-tree-mode)
   :custom
   (agent-shell-fork-tree-auto-rebuild nil)
@@ -377,22 +368,21 @@ Pi treats the text before the first slash as the provider, so
 
 (use-package agent-shell-btw
   :straight (:type git :host github :repo "roife/agent-shell-btw")
-  :after agent-shell
-  :demand t
-  :bind (("C-c g b" . agent-shell-btw)
-         :map agent-shell-mode-map
-         ("C-c b" . agent-shell-btw)
-         :map agent-shell-viewport-edit-mode-map
-         ("C-c b" . agent-shell-btw)
-         :map agent-shell-viewport-view-mode-map
-         ("C-c b" . agent-shell-btw)))
+  :bind (("C-c g b" . agent-shell-btw))
+  :init
+  (with-eval-after-load 'agent-shell
+    (keymap-set agent-shell-mode-map "C-c b" #'agent-shell-btw))
+  (with-eval-after-load 'agent-shell-viewport
+    (keymap-set agent-shell-viewport-edit-mode-map "C-c b" #'agent-shell-btw)
+    (keymap-set agent-shell-viewport-view-mode-map "C-c b" #'agent-shell-btw)))
 
 (use-package agent-shell-links
   :straight (:type git :host github :repo "ultronozm/agent-shell-links.el")
-  :after agent-shell
-  :demand t
-  :config
-  (agent-shell-links-bookmark-setup)
+  :commands (agent-shell-links-bookmark-enable
+             agent-shell-links-org-follow
+             agent-shell-links-org-store)
+  :hook (agent-shell-mode . agent-shell-links-bookmark-enable)
+  :init
   (with-eval-after-load 'ol
     (org-link-set-parameters
      "agent-shell"
