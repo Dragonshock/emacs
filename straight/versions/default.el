@@ -116,7 +116,7 @@
  ("s.el" . "d7c04b84d03481a1ed62ee13dbe595224ccbe57c")
  ("separedit.el" . "5cb46a65fc6e12b753dce8f581fbfa144d011a80")
  ("shell-maker" . "6745635b4f5e62c3fe07a0f09b8dd4d92b79839d")
- ("stenel" . "84970c2c74f51a2db3657cfb237f2eb3963e2fe5")
+ ("stenel" . "01cdc34412a94a1e0c187dee660473e32ff9cff8")
  ("straight-overview" . "c00edee3fc72b87b8eca9fb901975dc988eb4e6f")
  ("straight.el" . "3ad4414072ba512e39e19e8a7101bdfcb8318410")
  ("substitute" . "a58635a5ed33d39d0f5b61ea6bc8cbfcfd6845ef")
