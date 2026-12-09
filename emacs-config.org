@@ -6213,7 +6213,7 @@ ibuffer 的分组是静态的话，这一节把它变活：README 把 ~ibuffer-p
 
 六条设置里只有一条是默认值的复述（~dired-recursive-deletes 'top~，默认就是 ~top~：整棵树只在顶层问一次），其余都是改动：~dired-recursive-copies 'always~（默认 ~top~，复制递归不追问）、~dired-dwim-target t~（默认 nil，两个 dired 窗口互为复制/移动目标）、~dired-auto-revert-buffer #'dired-buffer-stale-p~（默认 nil，只在 buffer 真的过期时重读，而不是每次访问都重读）、~dired-hide-details-hide-symlink-targets nil~（默认 t，显示软链指向）、~dired-free-space nil~（默认 ~first~，不在首行显示剩余空间）。另加一个键：~C-c C-p~ 进 ~wdired~，把目录列表当普通文本编辑后再写回文件系统。
 
-gls 逻辑只做一件事（2026-11-27 macOS-only 简化，去掉平台判断）：Emacs 30+ 在 macOS 上只要 PATH 里找得到 ~gls~，默认就会把 ~insert-directory-program~ 设为 ~"gls"~、把 ~ls-lisp-use-insert-directory-program~ 设为 ~t~；所以这里只在有 ~gls~ 时把默认的 ~-al~ 换成 ~-alh --group-directories-first~（GNU ls 的选项），否则关掉 ~dired-use-ls-dired~ 以消掉 ~ls does not support --dired~ 的告警。
+gls 逻辑只做一件事（2026-11-27 macOS-only 简化，去掉平台判断）：虽然 Emacs 30+ 的内置 ~insert-directory-program~ 默认会在 macOS 上查找 ~gls~，但它通过 ~custom-initialize-delay~ 在 ~startup.el~ 阶段求值——早于 ~early-init.el~、~init.el~ 与 ~exec-path-from-shell~，GUI/daemon 启动时的极简 ~PATH~ 里找不到 ~gls~，会直接冻结为 BSD ~"ls"~。因此这里在 ~init-emacs-core~ 补齐 ~exec-path~ 之后，只要找得到 ~gls~ 就显式把 ~insert-directory-program~ 设为 ~"gls"~、~dired-use-ls-dired~ 设为 ~t~、~dired-listing-switches~ 换成 ~-alh --group-directories-first~（GNU ls 的选项），否则关掉 ~dired-use-ls-dired~ 以消掉 ~ls does not support --dired~ 的告警。~ls-lisp-use-insert-directory-program~ 在 macOS 上默认即为 ~t~，无需再设。
 
 + 包名（Emacs 内置）：~dired~
 + Git 仓库：
@@ -6253,9 +6253,13 @@ gls 逻辑只做一件事（2026-11-27 macOS-only 简化，去掉平台判断）
    dired-do-revert-buffer (lambda (dir) (not (file-remote-p dir))))
 
   (if (executable-find "gls")
-      ;; Emacs 30+ on macOS already sets `insert-directory-program' to "gls"
-      ;; and `ls-lisp-use-insert-directory-program' to t when gls is on PATH.
-      (setq dired-listing-switches "-alh --group-directories-first")
+      ;; `insert-directory-program' is initialized via `custom-initialize-delay'
+      ;; in `startup.el' BEFORE `early-init.el' / `exec-path-from-shell', so in
+      ;; macOS GUI/daemon Emacs it freezes to BSD "ls".  Set it explicitly now
+      ;; that `exec-path' has been populated by `init-emacs-core'.
+      (setq insert-directory-program "gls"
+            dired-use-ls-dired t
+            dired-listing-switches "-alh --group-directories-first")
     ;; Suppress the warning: `ls does not support --dired'.
     (setq dired-use-ls-dired nil)))
 #+end_src

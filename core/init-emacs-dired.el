@@ -31,9 +31,13 @@
    dired-do-revert-buffer (lambda (dir) (not (file-remote-p dir))))
 
   (if (executable-find "gls")
-      ;; Emacs 30+ on macOS already sets `insert-directory-program' to "gls"
-      ;; and `ls-lisp-use-insert-directory-program' to t when gls is on PATH.
-      (setq dired-listing-switches "-alh --group-directories-first")
+      ;; `insert-directory-program' is initialized via `custom-initialize-delay'
+      ;; in `startup.el' BEFORE `early-init.el' / `exec-path-from-shell', so in
+      ;; macOS GUI/daemon Emacs it freezes to BSD "ls".  Set it explicitly now
+      ;; that `exec-path' has been populated by `init-emacs-core'.
+      (setq insert-directory-program "gls"
+            dired-use-ls-dired t
+            dired-listing-switches "-alh --group-directories-first")
     ;; Suppress the warning: `ls does not support --dired'.
     (setq dired-use-ls-dired nil)))
 
