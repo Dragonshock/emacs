@@ -458,7 +458,7 @@ echo area 被裁的问题。
 
 - ~init-emacs-prog~ —— 编程通用层：编译、Eglot、语法检查（Flymake）、跳转、调试（~dape~）与项目环境（~envrc~）等。
 - ~init-emacs-langs~ —— 各语言的专属配置。
-- ~init-emacs-writing~ —— 纯文本、写作与离线预览（Markdown / Typst / LaTeX / ~vellum~）。
+- ~init-emacs-writing~ —— 纯文本、写作与离线预览（Markdown / Typst / LaTeX）。
 - ~init-emacs-org~ —— Org 本体与导出/预览。
 - ~init-emacs-agenda~ —— 议程、捕获、refile，建立在 ~init-emacs-org~ 定下的目录结构上。
 
@@ -468,7 +468,7 @@ echo area 被裁的问题。
 - ~init-emacs-tools~ —— 零散工具与系统集成。
 - ~init-emacs-mail~ —— 邮件。
 - ~init-emacs-web~ —— RSS、浏览器、即时通讯等网络入口。
-- ~init-emacs-ai~ —— LLM 相关的模块（~gptel~、~agent-shell~ 与 macOS 实时语音转写纠错 ~stenel~）。
+- ~init-emacs-ai~ —— LLM 相关的模块（~gptel~、~agent-shell~ 与 macOS 实时语音转写 ~whispr~）。
 
 #+begin_src emacs-lisp :tangle init.el
 ;;; -*- lexical-binding: t -*-
@@ -798,10 +798,11 @@ straight.el 自称「purely functional 的包管理器」：每个包的来源�
 #+begin_src emacs-lisp :tangle core/init-emacs-straight.el :mkdirp yes
 ;; Pin Emacs 31.1 built-in packages that third-party packages otherwise pull
 ;; transitively from GNU ELPA (`tramp' <- tramp-rpc; `seq' <- symbol-overlay/
-;; magit/transient; `jsonrpc' <- dape; `peg' <- eglot-tempel).
+;; magit/transient; `jsonrpc' <- dape; `peg' <- eglot-tempel) or look up via
+;; `straight--package-built-in-p' -> `finder-inf' (`cl-lib' <- eshell-z).
 ;; Must run AFTER bootstrap so upstream defaults (`emacs' `nadvice' `python'
 ;; `image-mode') are preserved.
-(dolist (pkg '(tramp seq jsonrpc peg))
+(dolist (pkg '(tramp seq jsonrpc peg cl-lib))
   (add-to-list 'straight-built-in-pseudo-packages pkg))
 #+end_src
 
@@ -1030,8 +1031,18 @@ auto-save、elpa、ispell 个人词典、tramp-rpc 与 ghostel 的缓存目录�
  read-extended-command-predicate #'command-completion-default-include-p
  )
 
-;; Better wrapping for CJK (`word-wrap-by-category' is a C-level DEFVAR).
-(+setopt! word-wrap-by-category t)
+;; Better wrapping for CJK (`word-wrap-by-category' is a C-level DEFVAR whose
+;; `:set' handler requires `kinsoku').  Defer to the first file/buffer hook so
+;; `kinsoku.eln' is not mapped eagerly during init.el.
+(defun +enable-word-wrap-by-category-h ()
+  "Enable `word-wrap-by-category' (loading `kinsoku') once on first use."
+  (remove-hook 'text-mode-hook #'+enable-word-wrap-by-category-h)
+  (remove-hook 'prog-mode-hook #'+enable-word-wrap-by-category-h)
+  (remove-hook 'find-file-hook #'+enable-word-wrap-by-category-h)
+  (+setopt! word-wrap-by-category t))
+(add-hook 'text-mode-hook #'+enable-word-wrap-by-category-h)
+(add-hook 'prog-mode-hook #'+enable-word-wrap-by-category-h)
+(add-hook 'find-file-hook #'+enable-word-wrap-by-category-h)
 #+end_src
 
 *** The =init-emacs-core.el= section to enable disabled commands
@@ -1499,7 +1510,7 @@ buffer-local 的 ~hl-line-mode~，所以下面同时 advice ~global-hl-line-high
 键位用 ~bind-keys*~ 而不是 ~bind-keys~：前者写进 ~override-global-map~，不会被其它 mode 的同名键
 位盖掉——这正是滚动键需要的行为。同时 ~+scroll-window~ / ~+scroll-window-down~ 通过
 ~command-remapping~ 优先派发当前 mode 对 ~scroll-up-command~ / ~scroll-down-command~ 的重映射（如
-~vellum-view-mode~、~emureader-mode~），未重映射时再回退到内置 ~scroll-up~ / ~scroll-down~；
+~emureader-mode~），未重映射时再回退到内置 ~scroll-up~ / ~scroll-down~；
 ~+scroll-other-window~ / ~+scroll-other-window-down~ 调用的内置 ~scroll-other-window*~ 本身就会走
 相同的 remapping 路径。
 
@@ -1668,6 +1679,25 @@ GUI 启动时极简 PATH 找不到 Nix 的 ~fish~ 而静默回退到 ~/bin/zsh~�
     (no-littering-expand-var-file-name "exec-path-cache.el")
     "Cached shell environment alist for fast GUI/daemon startup.")
 
+  (defun +exec-path--dedup-path (path)
+    "Return colon-separated PATH with duplicate entries removed, preserving order."
+    (let ((seen (make-hash-table :test #'equal))
+          result)
+      (dolist (dir (split-string (or path "") path-separator t))
+        (let ((norm (directory-file-name dir)))
+          (unless (gethash norm seen)
+            (puthash norm t seen)
+            (push norm result))))
+      (mapconcat #'identity (nreverse result) path-separator)))
+
+  (defun +exec-path--sanitize-alist (alist)
+    "Return ALIST with any `PATH' entry deduplicated."
+    (mapcar (lambda (pair)
+              (if (and (string= (car pair) "PATH") (stringp (cdr pair)))
+                  (cons "PATH" (+exec-path--dedup-path (cdr pair)))
+                pair))
+            alist))
+
   (defun +exec-path--append-fallbacks ()
     "Append Homebrew fallback dirs to `exec-path' and `PATH' without overriding Nix."
     ;; AFTER `exec-path-from-shell-initialize', because it replaces PATH wholesale
@@ -1676,20 +1706,35 @@ GUI 启动时极简 PATH 找不到 Nix 的 ~fish~ 而静默回退到 ~/bin/zsh~�
     ;; gpg `epg-configuration' fails with "no usable configuration" — which
     ;; silently breaks every authinfo.gpg lookup (mu4e's mail credentials).
     ;; Appended, not prepended: Nix keeps priority, Homebrew is only a fallback.
+    ;; Normalize trailing slashes (from `parse-colon-path') so fallback dirs are
+    ;; never duplicated on repeated startups.
     ;; Guarded so non-Homebrew machines are unaffected.
-    (dolist (dir '("/opt/homebrew/bin" "/opt/homebrew/sbin" "/usr/local/bin"))
-      (when (and (file-directory-p dir) (not (member dir exec-path)))
-        (add-to-list 'exec-path dir t)
-        (setenv "PATH" (concat (getenv "PATH") path-separator dir)))))
+    (let* ((deduped (+exec-path--dedup-path (getenv "PATH")))
+           (path-dirs (split-string deduped path-separator t))
+           (exec-norms (delq nil (mapcar (lambda (d)
+                                           (and (stringp d)
+                                                (directory-file-name d)))
+                                         exec-path))))
+      (dolist (dir '("/opt/homebrew/bin" "/opt/homebrew/sbin" "/usr/local/bin"))
+        (let ((norm (directory-file-name dir)))
+          (when (file-directory-p norm)
+            (unless (member norm exec-norms)
+              (add-to-list 'exec-path norm t)
+              (push norm exec-norms))
+            (unless (member norm path-dirs)
+              (setq path-dirs (append path-dirs (list norm)))))))
+      (setenv "PATH" (mapconcat #'identity path-dirs path-separator))))
 
   (defun +exec-path--apply-alist (alist)
     "Apply cached (VAR . VAL) ALIST to Emacs's environment and `exec-path'."
     (dolist (pair alist)
       (when (stringp (cdr pair))
-        (setenv (car pair) (cdr pair))
-        (when (string= (car pair) "PATH")
-          (setq exec-path (append (parse-colon-path (cdr pair))
-                                  (list exec-directory))))))
+        (if (string= (car pair) "PATH")
+            (let* ((deduped (+exec-path--dedup-path (cdr pair)))
+                   (dirs (split-string deduped path-separator t)))
+              (setenv "PATH" deduped)
+              (setq exec-path (append dirs (list exec-directory))))
+          (setenv (car pair) (cdr pair)))))
     (+exec-path--append-fallbacks))
 
   (defun +exec-path--write-cache (alist)
@@ -1698,7 +1743,7 @@ GUI 启动时极简 PATH 找不到 Nix 的 ~fish~ 而静默回退到 ~/bin/zsh~�
     (with-temp-file +exec-path-cache-file
       (let ((print-length nil)
             (print-level nil))
-        (prin1 alist (current-buffer)))))
+        (prin1 (+exec-path--sanitize-alist alist) (current-buffer)))))
 
   (defun +exec-path--read-cache ()
     "Return cached environment alist, or nil if absent/unreadable."
@@ -1745,7 +1790,7 @@ GUI 启动时极简 PATH 找不到 Nix 的 ~fish~ 而静默回退到 ~/bin/zsh~�
                            (push (cons (substring entry 0 sep)
                                        (substring entry (1+ sep)))
                                  alist))))
-                     (setq alist (nreverse alist))
+                     (setq alist (+exec-path--sanitize-alist (nreverse alist)))
                      (when (and alist (not (equal alist (+exec-path--read-cache))))
                        (+exec-path--write-cache alist)
                        (+exec-path--apply-alist alist))))
@@ -2332,7 +2377,7 @@ Timer Must Run"。
   :straight t
   :bind ("C-c T" . tmr-prefix-map)
   :config
-  (setopt tmr-notification-urgency 'normal)
+  (+setopt! tmr-notification-urgency 'normal)
   (setq tmr-description-list 'tmr-description-history))
 #+end_src
 
@@ -2368,23 +2413,34 @@ Emacs 本体，关掉最后一个帧自然退出，出问题重启的也是一�
 ;; this one long-lived instance instead of re-running init per terminal.
 ;; No daemon: prot's reasons (crashed before; clearer lifecycle).
 (setq server-client-instructions nil)
-(require 'server)
 ;; [server] Raise the listen backlog: `:server t' means QLEN defaults to 5,
 ;; so a burst of emacsclient connections can be refused while Emacs is busy.
 ;; Only the server socket is rewritten; other network servers are untouched.
+;; Installed via `with-eval-after-load' so it covers both deferred startup
+;; and `--daemon' (where `startup.el' loads `server' after `init.el').
 ;; Bind `native-comp-enable-subr-trampolines' nil when installing the advice
 ;; so advising the C primitive does not eagerly load `comp' (~28ms); note this
 ;; turns `make-network-process' into a closure (`subr-primitive-p' -> nil),
 ;; while `server-start' still hits it via `(apply #'make-network-process ...)'.
 (defun +server-large-backlog-a (fn &rest args)
   (if (and (eq (plist-get args :server) t)
+           (boundp 'server-name)
            (equal (plist-get args :name) server-name))
       (apply fn (plist-put (copy-sequence args) :server 128))
     (apply fn args)))
-(let ((native-comp-enable-subr-trampolines nil))
-  (advice-add #'make-network-process :around #'+server-large-backlog-a))
-(unless (or (server-running-p) (daemonp))
-  (server-start))
+(with-eval-after-load 'server
+  (let ((native-comp-enable-subr-trampolines nil))
+    (advice-add #'make-network-process :around #'+server-large-backlog-a)))
+;; Defer loading `server.eln' until shortly after startup finishes so it does
+;; not block first frame paint; daemon mode starts its own server.
+(defun +server-start-deferred ()
+  "Start the Emacs server if none is running and we are not a daemon."
+  (unless (daemonp)
+    (require 'server)
+    (unless (server-running-p)
+      (server-start))))
+(unless (daemonp)
+  (run-with-idle-timer 0.1 nil #'+server-start-deferred))
 #+end_src
 
 *** The =init-emacs-core.el= section to provide the feature
@@ -2812,55 +2868,70 @@ TTY 为什么不用 posframe（2026-11-25 复核）：posframe 1.5.4 在 Emacs 3
 
 #+begin_src emacs-lisp :tangle core/init-emacs-ime.el :mkdirp yes
 (when +liberime-available
-  (use-package rimel
-    :straight t
-    :custom-face
-    (rimel-candidate-label-face ((t (:inherit font-lock-comment-face :height 0.85))))
-    (rimel-page-indicator-face ((t (:inherit font-lock-comment-face :height 0.85))))
-    (rimel-highlight-face ((t (:inherit hl-line))))
-    :init
-    (setq default-input-method "rimel"
-          rimel-show-candidate 'posframe
-          rimel-inline-preedit t
-          rimel-candidate-show-preedit nil
-          rimel-posframe-style 'horizontal
-          rimel-posframe-properties nil
-          rimel-candidate-label-format "%d "
-          rimel-page-indicator-format "%d%s"
-          rimel-disable-predicates '(rimel-predicate-prog-in-code-p
-                                     rimel-predicate-after-alphabet-char-p
-                                     rimel-predicate-current-uppercase-letter-p
-                                     rimel-predicate-org-in-src-block-p
-                                     rimel-predicate-org-latex-mode-p
-                                     rimel-predicate-tex-math-or-command-p))
-    :config
-    ;; TTY: candidates in the echo area; posframe would draw a tty child
-    ;; frame over buffer text and can flicker on redraw (TUI analysis P3-4).
-    ;; `rimel-show-candidate' is a global defcustom read at show time, so
-    ;; bind it per selected frame instead of fixing it once at init: a
-    ;; daemon would otherwise decide from its own startup frame.
-    (defun +rimel-show-candidate-for-frame (fn &rest args)
-      "Call FN with `rimel-show-candidate' fitted to the selected frame."
-      (let ((rimel-show-candidate
-             (if (display-graphic-p)
-                 rimel-show-candidate
-               'prompt)))
-        (apply fn args)))
-    (dolist (target '(rimel--show-candidates rimel--hide-candidates))
-      (unless (advice-member-p #'+rimel-show-candidate-for-frame target)
-        (advice-add target :around #'+rimel-show-candidate-for-frame)))
-    ;; Align composing keybindings with Squirrel / default.custom.yaml:
-    ;; deletion (S-<delete>, C-<delete> alongside built-in C-k), syllable
-    ;; navigation (S-<tab>/<backtab>, M-<left>/<right> -> Alt), and S-<return>.
-    (dolist (binding '(("S-<delete>" . "S-<delete>")
-                       ("C-<delete>" . "C-<delete>")
-                       ("S-<tab>"    . "S-<tab>")
-                       ("<backtab>"  . "S-<tab>")
-                       ("M-<left>"   . "A-<left>")
-                       ("M-<right>"  . "A-<right>")
-                       ("S-<return>" . "S-<return>")))
-      (unless (assoc (car binding) rimel-keymap)
-        (setq rimel-keymap (append rimel-keymap (list binding)))))))
+  ;; `rimel-autoloads.el' calls `(char-displayable-p 12563)' (U+3113 ㄓ) at
+  ;; autoload activation time just to pick the input-method title string
+  ;; (which `+ime-hide-input-method-title' hides anyway).  On macOS GUI,
+  ;; querying a Bopomofo glyph before font setup triggers a ~265ms CoreText
+  ;; system font scan.  Short-circuit `char-displayable-p' while registering
+  ;; `rimel' so `register-input-method' falls back to "中" instantaneously.
+  (let ((orig-cdp (symbol-function 'char-displayable-p)))
+    (unwind-protect
+        (progn
+          (fset 'char-displayable-p #'ignore)
+          (use-package rimel
+            :straight t
+            :init
+            (setq default-input-method "rimel"
+                  rimel-show-candidate 'posframe
+                  rimel-inline-preedit t
+                  rimel-candidate-show-preedit nil
+                  rimel-posframe-style 'horizontal
+                  rimel-posframe-properties nil
+                  rimel-candidate-label-format "%d "
+                  rimel-page-indicator-format "%d%s"
+                  rimel-disable-predicates '(rimel-predicate-prog-in-code-p
+                                             rimel-predicate-after-alphabet-char-p
+                                             rimel-predicate-current-uppercase-letter-p
+                                             rimel-predicate-org-in-src-block-p
+                                             rimel-predicate-org-latex-mode-p
+                                             rimel-predicate-tex-math-or-command-p))
+            :config
+            ;; Apply faces here rather than in `:custom-face' (which expands eagerly at
+            ;; top level before theme/font init).
+            (set-face-attribute 'rimel-candidate-label-face nil
+                                :inherit 'font-lock-comment-face :height 0.85)
+            (set-face-attribute 'rimel-page-indicator-face nil
+                                :inherit 'font-lock-comment-face :height 0.85)
+            (set-face-attribute 'rimel-highlight-face nil
+                                :inherit 'hl-line)
+            ;; TTY: candidates in the echo area; posframe would draw a tty child
+            ;; frame over buffer text and can flicker on redraw (TUI analysis P3-4).
+            ;; `rimel-show-candidate' is a global defcustom read at show time, so
+            ;; bind it per selected frame instead of fixing it once at init: a
+            ;; daemon would otherwise decide from its own startup frame.
+            (defun +rimel-show-candidate-for-frame (fn &rest args)
+              "Call FN with `rimel-show-candidate' fitted to the selected frame."
+              (let ((rimel-show-candidate
+                     (if (display-graphic-p)
+                         rimel-show-candidate
+                       'prompt)))
+                (apply fn args)))
+            (dolist (target '(rimel--show-candidates rimel--hide-candidates))
+              (unless (advice-member-p #'+rimel-show-candidate-for-frame target)
+                (advice-add target :around #'+rimel-show-candidate-for-frame)))
+            ;; Align composing keybindings with Squirrel / default.custom.yaml:
+            ;; deletion (S-<delete>, C-<delete> alongside built-in C-k), syllable
+            ;; navigation (S-<tab>/<backtab>, M-<left>/<right> -> Alt), and S-<return>.
+            (dolist (binding '(("S-<delete>" . "S-<delete>")
+                               ("C-<delete>" . "C-<delete>")
+                               ("S-<tab>"    . "S-<tab>")
+                               ("<backtab>"  . "S-<tab>")
+                               ("M-<left>"   . "A-<left>")
+                               ("M-<right>"  . "A-<right>")
+                               ("S-<return>" . "S-<return>")))
+              (unless (assoc (car binding) rimel-keymap)
+                (setq rimel-keymap (append rimel-keymap (list binding)))))))
+      (fset 'char-displayable-p orig-cdp))))
 #+end_src
 
 *** The =init-emacs-ime.el= section to provide the feature
@@ -3781,7 +3852,7 @@ face，~hl-todo-require-punctuation t~ 则要求那个冒号必须存在，于�
         hl-todo-highlight-punctuation ":")
   ;; Use face symbols rather than single-theme hex strings so `hl-todo' and
   ;; `magit-todos' adapt per-frame across GUI (light) and TTY (dark).
-  (setopt hl-todo-keyword-faces
+  (+setopt! hl-todo-keyword-faces
           '(("TODO"       . +hl-todo-error-face)
             ("FIXME"      . +hl-todo-error-face)
             ("FAIL"       . +hl-todo-error-face)
@@ -5221,7 +5292,7 @@ Markdown 是反引号代码、代码块、模板插值（~{{…}}~）与数学�
                     ("^\\\\begin{[^}]+}" "^\\\\end{[^}]+}")))
       (add-to-list 'ispell-skip-region-alist pair)))
 
-  (setopt ispell-program-name "aspell")
+  (+setopt! ispell-program-name "aspell")
   (setq ispell-dictionary "en_US"
         ispell-personal-dictionary (no-littering-expand-var-file-name "ispell/.pws"))
   (make-directory (file-name-directory ispell-personal-dictionary) t))
@@ -5275,7 +5346,7 @@ buffer 少两行提示，~flyspell-use-meta-tab nil~ 把 ~M-TAB~ 让给别处，
     (interactive)
     (flyspell-goto-next-error t))
 
-  (setopt flyspell-use-meta-tab nil)
+  (+setopt! flyspell-use-meta-tab nil)
   (setq flyspell-issue-message-flag nil
         flyspell-issue-welcome-flag nil
         flyspell-delay-use-timer t))
@@ -5321,7 +5392,7 @@ buffer 少两行提示，~flyspell-use-meta-tab nil~ 把 ~M-TAB~ 让给别处，
         ediff-split-window-function 'split-window-horizontally
         ediff-merge-split-window-function 'split-window-horizontally)
   ;; turn off whitespace checking
-  (setopt ediff-diff-options "-w"))
+  (+setopt! ediff-diff-options "-w"))
 #+end_src
 
 *** The =init-emacs-edit.el= section for ~elec-pair~
@@ -5788,7 +5859,7 @@ key"。这里显式补上 ~(autoload 'substitute-prefix-map "substitute" nil t '
   ;; today.  Follow up when upstream fixes the inconsistency.
   :hook (substitute-post-replace . substitute-report-operation)
   :config
-  (setopt substitute-highlight t)
+  (+setopt! substitute-highlight t)
   (setq substitute-fixed-letter-case nil))
 #+end_src
 
@@ -6885,7 +6956,7 @@ README：「Simple shim adapter to use the tempel templating library with eglot,
   :config
   (setq eldoc-echo-area-prefer-doc-buffer t
         eldoc-echo-area-use-multiline-p nil)
-  (setopt eldoc-help-at-pt t))
+  (+setopt! eldoc-help-at-pt t))
 #+end_src
 
 *** The =init-emacs-prog.el= section for ~help~
@@ -7359,15 +7430,18 @@ defcustom ~:set~ 函数，导致 ~major-mode-remap-alist~ 为空；换用 ~setop
 (use-package treesit
   :when (treesit-available-p)
   :init
-  ;; Load the library explicitly: the `treesit-enabled-modes' setter lives in
-  ;; treesit.el, and early-init's setopt advice suppresses auto-loading for
-  ;; type checks during startup.  Without this require, `setopt' degrades to
-  ;; a plain set and `major-mode-remap-alist' stays empty.
-  (require 'treesit)
-  ;; NOTE: `+setopt!' is load-bearing here: it runs the `treesit-enabled-modes'
-  ;; defcustom `:set' function (installing all mode remappings) without
-  ;; autoloading `cus-edit'; `setq' bypasses `:set' and leaves
-  ;; `major-mode-remap-alist' empty.
+  ;; Avoid eager `(require 'treesit)' during startup: in Emacs 31.1,
+  ;; `treesit-major-mode-remap-alist' is already preloaded (26 entries), so we
+  ;; can install all mode remappings immediately (including for files passed on
+  ;; the CLI) without mapping `treesit.eln'.
+  (+setopt! treesit-enabled-modes t
+            treesit-auto-install-grammar 'always)
+  (when (boundp 'treesit-major-mode-remap-alist)
+    (dolist (m treesit-major-mode-remap-alist)
+      (add-to-list 'major-mode-remap-alist m)))
+  :config
+  ;; Re-run via `treesit-enabled-modes' `:set' handler once `treesit' actually
+  ;; loads so any dynamically registered remappings are picked up too.
   (+setopt! treesit-enabled-modes t
             treesit-auto-install-grammar 'always))
 #+end_src
@@ -7469,52 +7543,6 @@ Emacs 31 自带的 Markdown major mode，基于 tree-sitter（解析两个语法
                                           :weight unspecified)))))))
 #+end_src
 
-*** The =init-emacs-writing.el= section for ~vellum~
-
-自研的纯 Emacs 内置 Org-mode / Markdown / 独立 Mermaid（=.mmd= / ~mermaid-mode~）离线实时预览器
-（见 ~Dragonshock/vellum~）。零第三方
-Elisp 依赖，仅用 Emacs 29.1+ 内置原语（~make-network-process~ 单端口回环 HTTP/1.1 + RFC 6455
-WebSocket、~ox-html~ 派生后端、内嵌 ~xwidget-webkit~ 与离线静态 ~web/~ 前端壳）实现类 Antigravity
-GUI 排印、双主题联动、Mermaid / KaTeX / 代码高亮、本地图片白名单、大纲目录、双向滚动同步与点击
-~file://#L~ 回跳源码。
-
-预览窗 ~vellum-view-mode~ 内置类 Emacs 原生自适应字宽块光标与无鼠标键盘交互，全部通过
-~<remap>~ 复用已有键位而不引入额外自定义键：光标移动（~C-f/b/n/p~、~M-f/b~、~C-a/e~、~M-{/}~、
-~M-</>~、~C-l~）与选区复制（~C-SPC~、~C-x C-x~、~C-x h~、~M-w~、~C-g~，复制公式时保留 TeX 源码）；
-~C-s~ / ~C-r~ / ~M-s M-l~（~consult-line~）提供 minibuffer 实时候选跳转并按
-~isearch-open-invisible-temporary~ 语义临时展开/复原折叠块；~M-s M-i~ / ~M-g i~（~consult-imenu~）
-与 ~M-g g~（~consult-goto-line~）分别跳转标题与源码行；~C-, j~ / ~C-, c~（~link-hint~）直接触发页面
-链接与交互元素 Hint；~TAB~ / ~S-TAB~ / ~RET~ 切换并激活按钮、链接或折叠块，~e~ / ~o~ 回跳源码。
-滚动键 ~C-v~ / ~M-v~ 通过 =init-emacs-core.el= 中 ~+scroll-window~ / ~+scroll-window-down~ 的
-~command-remapping~ 派发至预览窗，源码窗侧的 ~C-M-v~ / ~C-M-S-v~（~M-<down>~ / ~M-<up>~）则经
-~other-window-scroll-default~ 直接驱动预览滚动。
-
-仓库采用根目录平铺布局，~:files (:defaults "web")~ 将 ~web/~ 离线资产一并收入 straight 构建目录
-（包内 ~vellum-assets~ 亦具备穿透符号链接回溯仓内 ~web/~ 的兜底逻辑）。~vellum-theme~
-设为 ~'auto~，自动跟随 ~modus-operandi~ / ~modus-vivendi~ 切换；~vellum-enable-typst~ 维持
-默认 ~nil~（零外部非 Emacs 二进制调用；若要在 Org 预览中启用本机 ~typst~ 渲染 ~#(...#)~ 公式可自行
-改为 ~t~）；~vellum-tty-fallback~ 保持默认 ~nil~，终端帧下自动提示改用
-~M-x vellum-open-in-browser~。
-
-+ 包名（GitHub Dragonshock）：~vellum~
-+ Git 仓库：
-  - GitHub：<https://github.com/Dragonshock/vellum>
-
-#+begin_src emacs-lisp :tangle core/init-emacs-writing.el :mkdirp yes
-;; [vellum] Offline Org/Markdown preview via built-in xwidget-webkit
-(use-package vellum
-  :straight (:host github :repo "Dragonshock/vellum" :files (:defaults "web"))
-  :commands (vellum-open
-             vellum-open-in-browser
-             vellum-toggle-toc
-             vellum-cycle-width
-             vellum-cycle-font-size
-             vellum-export-pdf
-             vellum-close)
-  :custom
-  (vellum-theme 'auto))
-#+end_src
-
 *** The =init-emacs-writing.el= section for ~md-babel~
 
 README：在 ~markdown-ts-mode~ 的围栏代码块里执行代码，做法是把块交给已经配好的 Org Babel——
@@ -7603,8 +7631,7 @@ README：编辑 Mermaid 图的 major mode（流程图、时序图的语法高亮
 （mermaid-cli）在 Emacs 里把图编出来。
 
 只设 ~mermaid-output-format ".svg"~（默认 ~.png~，改动）：SVG 在 Org 里直接可看、缩放不糊。
-它与 ~init-emacs-org~ 的 ~ob-mermaid~ 互为补充——这里编辑独立的 ~.mmd~ 文件（也可用
-~M-x vellum-open~ 直接离线实时预览），那边执行 Org / Markdown 源码块。
+它与 ~init-emacs-org~ 的 ~ob-mermaid~ 互为补充——这里编辑独立的 ~.mmd~ 文件，那边执行 Org / Markdown 源码块。
 
 + 包名（MELPA）：~mermaid-mode~
 + Git 仓库：
@@ -7629,7 +7656,7 @@ README：编辑 Mermaid 图的 major mode（流程图、时序图的语法高亮
 
 这个模块只管「Org 作为文档格式长什么样」：链接、源码块、表格、折叠、预览、导出。任务流（TODO、
 refile、capture、agenda）在 ~init-emacs-agenda~。所以这里几乎全是变量，逻辑只有几段 hook 与三个小函数。
-~org-directory~ 定在 ==/org/= 是一个对外前提：=init-emacs-agenda~ 的文件名全部由它推出。
+~org-directory~ 定在 ==/notes/= 是一个对外前提：=init-emacs-agenda~ 的文件名全部由它推出。
 
 下面 8 个块，一块一个包：~org-persist~、~org~（最大的一块）、~org-element~、~ob-mermaid~、
 ~ox~、~htmlize~、~org-typst-preview~，最后是 ~provide~。
@@ -7668,7 +7695,7 @@ major mode，用纯文本」。本配置用的是 straight 从 =emacs-straight/o
 
 两处在 ~:init~ 里，都改变全局默认：~org-modules '(org-habit)~——默认会加载 11 个 ~ol-*~ 链接模块
 （bbdb、gnus、rmail、eww 等），这一条等于把它们全关掉、只留 habit，代价是那些链接前缀不再内建；
-~org-directory (file-truename "~/org/")~——~file-truename~ 解掉符号链接，之后 agenda 里所有
+~org-directory (file-truename "~/notes/")~——~file-truename~ 解掉符号链接，之后 agenda 里所有
 ~expand-file-name~ 都基于这个绝对路径。另有一条 ~:custom-face~ 让 ~org-quote~ 继承 begin-line 的
 脸，三条 ~:hook~（Babel 执行后刷新链接预览；经 ~+org-latex-preview-mode-maybe-h~ 按需启用 Org 10.0-pre 内置的 ~org-latex-preview-mode~，仅在非隐藏、体积小于 256 KiB 且检测到 ~latex~ 与 ~dvisvgm~ 可用时自动开启，替代旧外部包 ~org-fragtog~；进 ~org-mode~ 时把 ~dabbrev~ 的前导字符跳过集合设成
 ~[=*]~，于是 ~=code=~ 里补全不会把等号带进去）。
@@ -7694,9 +7721,13 @@ org-link-frame-setup) #'find-file)~ 让 file 链接原地打开；~+org-file-lin
 链接换成 warning 脸（先判断 ~file-remote-p~ 避免触发 TRAMP，本地 ~file-exists-p~ 结果按规范路径做
 60 秒 TTL 缓存以避开 jit-lock 期间重复同步 stat），挂在 ~org-link-set-parameters~ 上；
 ~org-src-mode-map~ 里把 ~C-c C-c~ 绑成 ~org-edit-src-exit~（在源码块编辑 buffer 里直接收工）；
-~+org-src-fontify-without-prog-mode-hooks-a~ 在 ~org-src-font-lock-fontify-block~ 执行期间临时将
-~prog-mode-hook~ 绑定为 ~nil~，避免内部复用的 ~*org-src-fontification:<mode>*~ 隐藏 buffer 拉起
-Flymake 等编辑类 minor mode，同时不影响 ~font-lock-ensure~ 正常语法着色；
+~+org-src-fontify-delay-mode-hooks-a~ 在 ~org-src-font-lock-fontify-block~ 执行期间用
+~unwind-protect~ 临时把 ~delay-mode-hooks~ 的 default 值设为 ~t~（该变量是 buffer-local，
+而函数内部会切到复用的隐藏 buffer ~*org-src-fontification:<mode>*~，故只有 ~setq-default~
+能跨 buffer 生效），避免隐藏 buffer 拉起 Flymake、Flyspell、Envrc、Symbol-Overlay 等
+minor mode，同时不影响 ~font-lock-ensure~ 正常语法着色；并把 ~org-src-lang-modes~ 的
+~"conf"~ 显式映射到 ~conf-unix~（~delay-mode-hooks~ 非 nil 时 ~conf-mode~ 不会自动派发，
+否则会丢掉 ~#~ 注释高亮）；
 ~+org-fontify-special-blocks~ 在调用 ~org-element-at-point~ 前先跳过 7 类内建块（~center~ / ~comment~ /
 ~example~ / ~export~ / ~quote~ / ~src~ / ~verse~），只为真正的自定义 special block 附加 ~org-block~ face。
 （表格那条 post-command 自动重对齐 hook ~+org-realign-table-maybe-h~ 已于 2026-11-22 移除。）
@@ -7744,7 +7775,7 @@ Flymake 等编辑类 minor mode，同时不影响 ~font-lock-ensure~ 正常语�
       (org-latex-preview-mode 1)))
   :init
   (setq org-modules '(org-habit)
-        org-directory (file-truename "~/org/"))
+        org-directory (file-truename "~/notes/"))
   :custom-face
   (org-quote ((t (:inherit org-block-begin-line))))
   :hook ((org-babel-after-execute . org-link-preview-refresh)
@@ -7752,7 +7783,7 @@ Flymake 等编辑类 minor mode，同时不影响 ~font-lock-ensure~ 正常语�
          (org-mode . (lambda () (setq-local dabbrev-abbrev-skip-leading-regexp "[=*]"))))
   :config
   ;; Keep generated LaTeX previews in org-persist's cache.
-  (setopt org-latex-preview-cache 'persist)
+  (+setopt! org-latex-preview-cache 'persist)
   (setq
    ;; Recognize a), A), a., and A. as list markers.
    org-list-allow-alphabetical t
@@ -7849,15 +7880,24 @@ seconds to avoid repeated synchronous stat() calls during font-lock."
   (keymap-set org-src-mode-map "C-c C-c" #'org-edit-src-exit)
 
   ;; Fontifying source blocks runs the block's major mode in a hidden, reused
-  ;; " *org-src-fontification:<mode>*" buffer.  Suppress `prog-mode-hook'
-  ;; during that call so editing/linting minor modes (notably Flymake, which
-  ;; accumulates `flymake--recent-changes' forever in an undisplayed buffer)
-  ;; are never enabled there; `font-lock-ensure' still highlights normally.
-  (defadvice! +org-src-fontify-without-prog-mode-hooks-a (fn lang start end)
+  ;; " *org-src-fontification:<mode>*" buffer.  The `delay-mode-hooks' macro
+  ;; only binds the variable buffer-locally, which does not survive the buffer
+  ;; switch inside `org-src-font-lock-fontify-block'.  Binding its default value
+  ;; suppresses all major-mode and `after-change-major-mode-hook' minor modes
+  ;; (Flymake, Flyspell, Envrc, Symbol-Overlay, Corfu, etc.) and prevents
+  ;; `bash-ts-mode' from redirecting to `sh-mode' on every `sh' block under zsh.
+  ;; Map generic `conf' blocks to `conf-unix' because `conf-mode' skips its
+  ;; auto-dispatch when `delay-mode-hooks' is non-nil.
+  (add-to-list 'org-src-lang-modes '("conf" . conf-unix))
+  (defadvice! +org-src-fontify-delay-mode-hooks-a (fn lang start end)
     :around #'org-src-font-lock-fontify-block
-    "Fontify LANG between START and END without running `prog-mode-hook'."
-    (let ((prog-mode-hook nil))
-      (funcall fn lang start end)))
+    "Fontify LANG between START and END with `delay-mode-hooks' defaulted to t."
+    (let ((old (default-value 'delay-mode-hooks)))
+      (unwind-protect
+          (progn
+            (setq-default delay-mode-hooks t)
+            (funcall fn lang start end))
+        (setq-default delay-mode-hooks old))))
 
   ;; Give custom blocks such as #+begin_question the usual block face,
   ;; skipping built-in Org block types before invoking `org-element-at-point'.
@@ -8067,7 +8107,7 @@ README.org：用与 ~org-latex-preview~ 相同的界面渲染原生 Typst 公式
 ** The =init-emacs-agenda.el= module
 
 这个模块是任务流：TODO 状态、refile、capture、agenda 视图、日历与提醒。与 ~init-emacs-org~ 的分界是——
-那边管「Org 文件长什么样」，这边管「任务怎么流动」。所有设置都围绕 =~/org/agenda/= 下那份固定的
+那边管「Org 文件长什么样」，这边管「任务怎么流动」。所有设置都围绕 =~/notes/agenda/= 下那份固定的
 文件名清单展开（~org-directory~ 在 ~init-emacs-org~ 里定）。
 
 一共 13 个块：10 个条目（~calfw~ 那一节有三块，三个包来自同一个仓库）、最后一块是 ~provide~。
@@ -8587,7 +8627,7 @@ Org 的计时模块（源文件 Commentary：Org mode 的 clocking 代码）。�
 ~org-show-notification~ 的函数，于是提醒不走 appt 自己的窗口，而是变成桌面通知（格式是
 「N min · 内容」）。数据来源不是 diary 而是 Org：~+appt-refresh~ 用 0.75 秒的 idle timer 去重并调度
 ~+appt-refresh-now~，后者先用 ~seq-filter #'file-exists-p~ 过滤 ~org-agenda-files~，仅在至少存在一个
-议程文件时才调 ~org-agenda-to-appt~（既保留全局 ~org-agenda-files~ 不影响日后创建 ~~/org/agenda/~
+议程文件时才调 ~org-agenda-to-appt~（既保留全局 ~org-agenda-files~ 不影响日后创建 ~~/notes/agenda/~
 与 capture/refile，又避免新机器首次空闲时连弹 7 次文件缺失提示）；另有
 ~after-save-hook~（只对 ~org-agenda-files~ 里的文件）与一个每天 00:01 的定时器保证跨天不漏。
 五条设置都是改动：~appt-message-warning-time 15~（默认 12）、~appt-display-interval 5~（默认 3）、
@@ -9408,7 +9448,7 @@ Emacs default."
 (defun +mu4e-apply ()
   "Apply the local mu4e settings. Safe to call again after private.el changes."
   (require 'message)
-  (setopt mu4e-mu-binary (+mu4e-program "mu")
+  (+setopt! mu4e-mu-binary (+mu4e-program "mu")
           mu4e-get-mail-command (format "%s -a" (+mu4e-program "mbsync"))
           mu4e-update-interval 300
           mu4e-attachment-dir "~/Desktop"
@@ -10527,8 +10567,9 @@ Emacs 的 X 后端完成，不再依赖外部的 ~twitter-cli~；Chirp 只做 bu
 当前 buffer 或一个结果 buffer 里，生命周期随请求结束；~agent-shell~ 面向「一个有状态的命令行会话」
 （ACP 协议，会话可恢复、可 fork、可 steer）。键位、数据目录、失败模式都不同，所以不是替代关系——
 ~C-c g~ 下可以同时看到两组。这两块共用本机 Magpie 网关的 picker 模型 id。模块末尾另挂 macOS
-实时语音听写与纠错包 ~stenel~（提供 ~stenel-mic~ 麦克风+AEC3 会议转写与 ~stenel-audio~/~stenel-app~
-系统音频实时转写双模式，不经过 Magpie，经隐藏托管 Helper 直连 ~ai.ctaigw.cn~）。
+实时语音听写包 ~whispr~（~whispr-dictate~ 麦克风听写与 ~whispr-meeting~ 会议转写，识别在纯
+C/C++/ObjC 写的隐藏 Helper 里本地完成、零 Python 依赖，只有可选 AI 总结才经 Elisp 原生 SSE 流
+走网络）。
 
 *** The =init-emacs-ai.el= section for ~gptel~
 
@@ -11134,52 +11175,69 @@ grok config 调 ~agent-review~——于是「评审者」固定成 Grok Build，
     (agent-review (agent-shell-xai-make-grok-config))))
 #+end_src
 
-*** The =init-emacs-ai.el= section for ~stenel~
+*** The =init-emacs-ai.el= section for ~whispr~
 
-统一封装的 macOS 实时语音转写与原地无打扰三方合并前端（~Dragonshock/stenel~），同一隐藏托管
-Helper（位于 =~/.config/emacs/var/stenel.noindex/StenelHelper.app=，从 Alfred / Spotlight / Dock
-完全隐身，停录 0 ms 释放硬件并在 60 s 空闲或 Emacs 退出时自动退出归零内存）承载两条独立模式：
+统一封装的 macOS 实时语音转写前端（=longzhen-project/emacs-whispr=，V3）。语音的采集、VAD、识别全在
+一个隐藏托管 Helper 里完成：位于 =~/Library/Application Support/emacs-whispr/WhisperCore.app=，
+以 =LSUIElement = true= 从 Dock / Cmd-Tab / Spotlight 彻底隐身，Bundle ID 固定为
+=com.emacs-whispr.whispercore=，麦克风与系统音频捕获这两项 TCC 权限只由它独自承载（授权落在
+Helper 上，不散进 Emacs 本体，日常换 Emacs 构建不用重新授权）。停录后由 Emacs 空闲定时器断开
+socket，核心在无客户端 60 秒后自动退出，把常驻内存归零；下次命令自动重连并按需重新加载模型。
 
-- ~stenel-mic~：单轨本地麦克风 + Core Audio Process Tap 48 kHz WebRTC AEC3 外放回声消除。
-- ~stenel-audio~ / ~stenel-app~：主机系统音频或指定发声进程 Tap-Only 实时转写（零麦克风 API +
-  GTCRN 侧链 VAD + 渐进两步云端复核与跨句批纠错）。
+整条链路是纯 C/C++/ObjC，零 Python：V3 默认后端是 ~FireRedASR-2~ 高精度中英定稿，前置 480 ms
+流式 Zipformer 双语预览、GTCRN 神经降噪 VAD、CT-Transformer 标点恢复与 CAM++ 声纹聚类；系统
+内录不再依赖 BlackHole 之类的虚拟声卡，直接吃 macOS 14.2+ 的 Core Audio Process Tap；历史库用
+Emacs 自带的原生 ~sqlite3~（WAL + FTS5）落盘并做全文检索；可选的 AI 会议纪要与实时微批纠错在
+Elisp 侧直接消费 SSE 流式响应，中间不插任何进程。
 
-这里按四点边界接线：外层 ~(when (eq system-type 'darwin) ...)~ 守卫防止 ~straight~ 在非 macOS 机器
-于 ~:if~ 之前克隆仓库；绝不挂 ~:pre-build~，全部 14 个 ~stenel-*~ 命令经 ~:commands~ 延迟加载，实现
-0 ms 启动开销且不绑任何快捷键（全部通过 ~M-x~ 调用）；首次启动或执行 ~M-x stenel-install~ 时后台
-异步校验并安装预编译 Helper 与模型；API 密钥保存于本机私有文件 =~/.config/stenel/credentials.env=
-（自动回退 =~/.config/emacs-speech/credentials.env= → =~/.config/emacs-meeting/credentials.env=，
-~0600~），绝不写入本公开仓库。
+这里按四点边界接线：外层 ~(when (eq system-type 'darwin) ...)~ 守卫把整段限制在本机平台；
+~:straight nil~ 加 ~:load-path~ 指向本地检出目录（写带 =~= 的字符串路径 ~"~/repo/..."~，
+不写绝对路径，本仓库是 public 的）——这个包还没进任何 ELPA / straight 食谱，加载时不联网、不克隆；
+命令全部经 ~:commands~ 延迟加载，实现 0 ms 启动开销且不绑任何快捷键（全部通过 ~M-x~ 调用）；
+~:init~ 里定引擎、语言、流式预览、停录自动断连、实时纠错与 AI 纪要的 Magpie 端点。
+~:load-path~ 只接受字符串或字符串列表，不要写成 ~(expand-file-name ...)~，否则内置
+use-package 2.5 会把它当变量求值并静默跳过整块配置。
 
-+ 包名（GitHub Dragonshock）：~stenel~
-+ Git 仓库：
-  - GitHub：<https://github.com/Dragonshock/stenel>
+当前配置把听写与会议引擎都设为 ~"firered"~，语言固定为 ~"zh"~，开启
+~whispr-streaming-preview~（设为 ~nil~ 可省约 540 MB 内存）与 ~whispr-live-refine~ 异步微批
+纠错；停录 60 秒后 ~whispr-idle-disconnect-seconds~ 自动断连回收核心内存；热词统一由
+=~/.whispr/hotwords.txt= 管理。AI 会议纪要由 Elisp 侧原生 SSE 流式生成，走本机 Magpie 路由
+（~http://127.0.0.1:3425/v1~，~openai-chat~ 协议，模型 ~group/deepseek-flash~，
+key 固定为 ~"magpie"~，与 ~gptel~ 共用同一网关）。
+
++ 包名：~whispr~
++ 代码目录：=~/repo/longzhen-project/emacs-whispr/code-root/emacs-whispr/lisp=
++ Helper：=~/Library/Application Support/emacs-whispr/WhisperCore.app=
 
 #+begin_src emacs-lisp :tangle core/init-emacs-ai.el :mkdirp yes
 (when (eq system-type 'darwin)
-  (use-package stenel
-    :straight (:type git
-               :host github
-               :repo "Dragonshock/stenel"
-               :files (:defaults "scripts" "bundle" "assets.sha256"))
-    :commands (stenel-mic
-               stenel-audio
-               stenel-app
-               stenel-stop
-               stenel-toggle
-               stenel-accept-hunk
-               stenel-reject-hunk
-               stenel-accept-clean-hunks
-               stenel-reject-segment
-               stenel-next-hunk
-               stenel-prev-hunk
-               stenel-install
-               stenel-build-from-source
-               stenel-doctor)
+  (use-package whispr
+    :straight nil
+    ;; :load-path 只接受字符串或字符串列表；写 "~/..." 即可，由 Emacs load 展开。
+    :load-path "~/repo/longzhen-project/emacs-whispr/code-root/emacs-whispr/lisp"
+    :commands (whispr-dictate
+               whispr-meeting
+               whispr-stop
+               whispr-pause-or-resume
+               whispr-transcribe-file
+               whispr-history
+               whispr-search
+               whispr-export
+               whispr-doctor
+               whispr-meeting-rename-speaker)
     :init
-    (setq stenel-asr-model "qwen-audio-3.0-asr-flash"
-          stenel-mic-correction-model "deepseek-v4.1-flash-1017"
-          stenel-audio-correction-model "deepseek-v4.1-flash-1017")))
+    ;; V3：FireRedASR-2 高精度定稿 + 480ms 流式预览；停录 60 秒自动断连回收核心内存。
+    (setq whispr-engine "firered"
+          whispr-meeting-engine "firered"
+          whispr-language "zh"
+          ;; 设为 nil 可关闭流式预览，约省 540 MB 内存。
+          whispr-streaming-preview t
+          whispr-idle-disconnect-seconds 60
+          whispr-live-refine t
+          whispr-llm-base-url "http://127.0.0.1:3425/v1"
+          whispr-llm-api-format 'openai-chat
+          whispr-llm-model "group/deepseek-flash"
+          whispr-llm-api-key "magpie")))
 #+end_src
 
 *** The =init-emacs-ai.el= section to provide the feature

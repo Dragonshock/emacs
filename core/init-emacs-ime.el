@@ -291,54 +291,69 @@ Squirrel merges the newly exported .userdb.txt."
     (setq liberime-regexp-candidate-limit 40)))
 
 (when +liberime-available
-  (use-package rimel
-    :straight t
-    :custom-face
-    (rimel-candidate-label-face ((t (:inherit font-lock-comment-face :height 0.85))))
-    (rimel-page-indicator-face ((t (:inherit font-lock-comment-face :height 0.85))))
-    (rimel-highlight-face ((t (:inherit hl-line))))
-    :init
-    (setq default-input-method "rimel"
-          rimel-show-candidate 'posframe
-          rimel-inline-preedit t
-          rimel-candidate-show-preedit nil
-          rimel-posframe-style 'horizontal
-          rimel-posframe-properties nil
-          rimel-candidate-label-format "%d "
-          rimel-page-indicator-format "%d%s"
-          rimel-disable-predicates '(rimel-predicate-prog-in-code-p
-                                     rimel-predicate-after-alphabet-char-p
-                                     rimel-predicate-current-uppercase-letter-p
-                                     rimel-predicate-org-in-src-block-p
-                                     rimel-predicate-org-latex-mode-p
-                                     rimel-predicate-tex-math-or-command-p))
-    :config
-    ;; TTY: candidates in the echo area; posframe would draw a tty child
-    ;; frame over buffer text and can flicker on redraw (TUI analysis P3-4).
-    ;; `rimel-show-candidate' is a global defcustom read at show time, so
-    ;; bind it per selected frame instead of fixing it once at init: a
-    ;; daemon would otherwise decide from its own startup frame.
-    (defun +rimel-show-candidate-for-frame (fn &rest args)
-      "Call FN with `rimel-show-candidate' fitted to the selected frame."
-      (let ((rimel-show-candidate
-             (if (display-graphic-p)
-                 rimel-show-candidate
-               'prompt)))
-        (apply fn args)))
-    (dolist (target '(rimel--show-candidates rimel--hide-candidates))
-      (unless (advice-member-p #'+rimel-show-candidate-for-frame target)
-        (advice-add target :around #'+rimel-show-candidate-for-frame)))
-    ;; Align composing keybindings with Squirrel / default.custom.yaml:
-    ;; deletion (S-<delete>, C-<delete> alongside built-in C-k), syllable
-    ;; navigation (S-<tab>/<backtab>, M-<left>/<right> -> Alt), and S-<return>.
-    (dolist (binding '(("S-<delete>" . "S-<delete>")
-                       ("C-<delete>" . "C-<delete>")
-                       ("S-<tab>"    . "S-<tab>")
-                       ("<backtab>"  . "S-<tab>")
-                       ("M-<left>"   . "A-<left>")
-                       ("M-<right>"  . "A-<right>")
-                       ("S-<return>" . "S-<return>")))
-      (unless (assoc (car binding) rimel-keymap)
-        (setq rimel-keymap (append rimel-keymap (list binding)))))))
+  ;; `rimel-autoloads.el' calls `(char-displayable-p 12563)' (U+3113 ㄓ) at
+  ;; autoload activation time just to pick the input-method title string
+  ;; (which `+ime-hide-input-method-title' hides anyway).  On macOS GUI,
+  ;; querying a Bopomofo glyph before font setup triggers a ~265ms CoreText
+  ;; system font scan.  Short-circuit `char-displayable-p' while registering
+  ;; `rimel' so `register-input-method' falls back to "中" instantaneously.
+  (let ((orig-cdp (symbol-function 'char-displayable-p)))
+    (unwind-protect
+        (progn
+          (fset 'char-displayable-p #'ignore)
+          (use-package rimel
+            :straight t
+            :init
+            (setq default-input-method "rimel"
+                  rimel-show-candidate 'posframe
+                  rimel-inline-preedit t
+                  rimel-candidate-show-preedit nil
+                  rimel-posframe-style 'horizontal
+                  rimel-posframe-properties nil
+                  rimel-candidate-label-format "%d "
+                  rimel-page-indicator-format "%d%s"
+                  rimel-disable-predicates '(rimel-predicate-prog-in-code-p
+                                             rimel-predicate-after-alphabet-char-p
+                                             rimel-predicate-current-uppercase-letter-p
+                                             rimel-predicate-org-in-src-block-p
+                                             rimel-predicate-org-latex-mode-p
+                                             rimel-predicate-tex-math-or-command-p))
+            :config
+            ;; Apply faces here rather than in `:custom-face' (which expands eagerly at
+            ;; top level before theme/font init).
+            (set-face-attribute 'rimel-candidate-label-face nil
+                                :inherit 'font-lock-comment-face :height 0.85)
+            (set-face-attribute 'rimel-page-indicator-face nil
+                                :inherit 'font-lock-comment-face :height 0.85)
+            (set-face-attribute 'rimel-highlight-face nil
+                                :inherit 'hl-line)
+            ;; TTY: candidates in the echo area; posframe would draw a tty child
+            ;; frame over buffer text and can flicker on redraw (TUI analysis P3-4).
+            ;; `rimel-show-candidate' is a global defcustom read at show time, so
+            ;; bind it per selected frame instead of fixing it once at init: a
+            ;; daemon would otherwise decide from its own startup frame.
+            (defun +rimel-show-candidate-for-frame (fn &rest args)
+              "Call FN with `rimel-show-candidate' fitted to the selected frame."
+              (let ((rimel-show-candidate
+                     (if (display-graphic-p)
+                         rimel-show-candidate
+                       'prompt)))
+                (apply fn args)))
+            (dolist (target '(rimel--show-candidates rimel--hide-candidates))
+              (unless (advice-member-p #'+rimel-show-candidate-for-frame target)
+                (advice-add target :around #'+rimel-show-candidate-for-frame)))
+            ;; Align composing keybindings with Squirrel / default.custom.yaml:
+            ;; deletion (S-<delete>, C-<delete> alongside built-in C-k), syllable
+            ;; navigation (S-<tab>/<backtab>, M-<left>/<right> -> Alt), and S-<return>.
+            (dolist (binding '(("S-<delete>" . "S-<delete>")
+                               ("C-<delete>" . "C-<delete>")
+                               ("S-<tab>"    . "S-<tab>")
+                               ("<backtab>"  . "S-<tab>")
+                               ("M-<left>"   . "A-<left>")
+                               ("M-<right>"  . "A-<right>")
+                               ("S-<return>" . "S-<return>")))
+              (unless (assoc (car binding) rimel-keymap)
+                (setq rimel-keymap (append rimel-keymap (list binding)))))))
+      (fset 'char-displayable-p orig-cdp))))
 
 (provide 'init-emacs-ime)

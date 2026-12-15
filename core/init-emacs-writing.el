@@ -39,19 +39,6 @@
                             ((t (:inherit ,(intern (format "org-level-%d" i))
                                           :weight unspecified)))))))
 
-;; [vellum] Offline Org/Markdown preview via built-in xwidget-webkit
-(use-package vellum
-  :straight (:host github :repo "Dragonshock/vellum" :files (:defaults "web"))
-  :commands (vellum-open
-             vellum-open-in-browser
-             vellum-toggle-toc
-             vellum-cycle-width
-             vellum-cycle-font-size
-             vellum-export-pdf
-             vellum-close)
-  :custom
-  (vellum-theme 'auto))
-
 ;; [md-babel] Execute Markdown fenced blocks through Org Babel
 (use-package md-babel
   :straight (:host github :repo "roife/md-babel")

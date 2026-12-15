@@ -102,8 +102,18 @@
  read-extended-command-predicate #'command-completion-default-include-p
  )
 
-;; Better wrapping for CJK (`word-wrap-by-category' is a C-level DEFVAR).
-(+setopt! word-wrap-by-category t)
+;; Better wrapping for CJK (`word-wrap-by-category' is a C-level DEFVAR whose
+;; `:set' handler requires `kinsoku').  Defer to the first file/buffer hook so
+;; `kinsoku.eln' is not mapped eagerly during init.el.
+(defun +enable-word-wrap-by-category-h ()
+  "Enable `word-wrap-by-category' (loading `kinsoku') once on first use."
+  (remove-hook 'text-mode-hook #'+enable-word-wrap-by-category-h)
+  (remove-hook 'prog-mode-hook #'+enable-word-wrap-by-category-h)
+  (remove-hook 'find-file-hook #'+enable-word-wrap-by-category-h)
+  (+setopt! word-wrap-by-category t))
+(add-hook 'text-mode-hook #'+enable-word-wrap-by-category-h)
+(add-hook 'prog-mode-hook #'+enable-word-wrap-by-category-h)
+(add-hook 'find-file-hook #'+enable-word-wrap-by-category-h)
 
 ;; Enable [disabled cmds]
 ;; Enable the disabled narrow commands
@@ -473,6 +483,25 @@
     (no-littering-expand-var-file-name "exec-path-cache.el")
     "Cached shell environment alist for fast GUI/daemon startup.")
 
+  (defun +exec-path--dedup-path (path)
+    "Return colon-separated PATH with duplicate entries removed, preserving order."
+    (let ((seen (make-hash-table :test #'equal))
+          result)
+      (dolist (dir (split-string (or path "") path-separator t))
+        (let ((norm (directory-file-name dir)))
+          (unless (gethash norm seen)
+            (puthash norm t seen)
+            (push norm result))))
+      (mapconcat #'identity (nreverse result) path-separator)))
+
+  (defun +exec-path--sanitize-alist (alist)
+    "Return ALIST with any `PATH' entry deduplicated."
+    (mapcar (lambda (pair)
+              (if (and (string= (car pair) "PATH") (stringp (cdr pair)))
+                  (cons "PATH" (+exec-path--dedup-path (cdr pair)))
+                pair))
+            alist))
+
   (defun +exec-path--append-fallbacks ()
     "Append Homebrew fallback dirs to `exec-path' and `PATH' without overriding Nix."
     ;; AFTER `exec-path-from-shell-initialize', because it replaces PATH wholesale
@@ -481,20 +510,35 @@
     ;; gpg `epg-configuration' fails with "no usable configuration" — which
     ;; silently breaks every authinfo.gpg lookup (mu4e's mail credentials).
     ;; Appended, not prepended: Nix keeps priority, Homebrew is only a fallback.
+    ;; Normalize trailing slashes (from `parse-colon-path') so fallback dirs are
+    ;; never duplicated on repeated startups.
     ;; Guarded so non-Homebrew machines are unaffected.
-    (dolist (dir '("/opt/homebrew/bin" "/opt/homebrew/sbin" "/usr/local/bin"))
-      (when (and (file-directory-p dir) (not (member dir exec-path)))
-        (add-to-list 'exec-path dir t)
-        (setenv "PATH" (concat (getenv "PATH") path-separator dir)))))
+    (let* ((deduped (+exec-path--dedup-path (getenv "PATH")))
+           (path-dirs (split-string deduped path-separator t))
+           (exec-norms (delq nil (mapcar (lambda (d)
+                                           (and (stringp d)
+                                                (directory-file-name d)))
+                                         exec-path))))
+      (dolist (dir '("/opt/homebrew/bin" "/opt/homebrew/sbin" "/usr/local/bin"))
+        (let ((norm (directory-file-name dir)))
+          (when (file-directory-p norm)
+            (unless (member norm exec-norms)
+              (add-to-list 'exec-path norm t)
+              (push norm exec-norms))
+            (unless (member norm path-dirs)
+              (setq path-dirs (append path-dirs (list norm)))))))
+      (setenv "PATH" (mapconcat #'identity path-dirs path-separator))))
 
   (defun +exec-path--apply-alist (alist)
     "Apply cached (VAR . VAL) ALIST to Emacs's environment and `exec-path'."
     (dolist (pair alist)
       (when (stringp (cdr pair))
-        (setenv (car pair) (cdr pair))
-        (when (string= (car pair) "PATH")
-          (setq exec-path (append (parse-colon-path (cdr pair))
-                                  (list exec-directory))))))
+        (if (string= (car pair) "PATH")
+            (let* ((deduped (+exec-path--dedup-path (cdr pair)))
+                   (dirs (split-string deduped path-separator t)))
+              (setenv "PATH" deduped)
+              (setq exec-path (append dirs (list exec-directory))))
+          (setenv (car pair) (cdr pair)))))
     (+exec-path--append-fallbacks))
 
   (defun +exec-path--write-cache (alist)
@@ -503,7 +547,7 @@
     (with-temp-file +exec-path-cache-file
       (let ((print-length nil)
             (print-level nil))
-        (prin1 alist (current-buffer)))))
+        (prin1 (+exec-path--sanitize-alist alist) (current-buffer)))))
 
   (defun +exec-path--read-cache ()
     "Return cached environment alist, or nil if absent/unreadable."
@@ -550,7 +594,7 @@
                            (push (cons (substring entry 0 sep)
                                        (substring entry (1+ sep)))
                                  alist))))
-                     (setq alist (nreverse alist))
+                     (setq alist (+exec-path--sanitize-alist (nreverse alist)))
                      (when (and alist (not (equal alist (+exec-path--read-cache))))
                        (+exec-path--write-cache alist)
                        (+exec-path--apply-alist alist))))
@@ -922,29 +966,40 @@ Like normal Emacs `C-k'.  Kill to end of line and put content in kill-ring."
   :straight t
   :bind ("C-c T" . tmr-prefix-map)
   :config
-  (setopt tmr-notification-urgency 'normal)
+  (+setopt! tmr-notification-urgency 'normal)
   (setq tmr-description-list 'tmr-description-history))
 
 ;; [server] The terminal is only a VIEW: `emacsclient -t' attaches to
 ;; this one long-lived instance instead of re-running init per terminal.
 ;; No daemon: prot's reasons (crashed before; clearer lifecycle).
 (setq server-client-instructions nil)
-(require 'server)
 ;; [server] Raise the listen backlog: `:server t' means QLEN defaults to 5,
 ;; so a burst of emacsclient connections can be refused while Emacs is busy.
 ;; Only the server socket is rewritten; other network servers are untouched.
+;; Installed via `with-eval-after-load' so it covers both deferred startup
+;; and `--daemon' (where `startup.el' loads `server' after `init.el').
 ;; Bind `native-comp-enable-subr-trampolines' nil when installing the advice
 ;; so advising the C primitive does not eagerly load `comp' (~28ms); note this
 ;; turns `make-network-process' into a closure (`subr-primitive-p' -> nil),
 ;; while `server-start' still hits it via `(apply #'make-network-process ...)'.
 (defun +server-large-backlog-a (fn &rest args)
   (if (and (eq (plist-get args :server) t)
+           (boundp 'server-name)
            (equal (plist-get args :name) server-name))
       (apply fn (plist-put (copy-sequence args) :server 128))
     (apply fn args)))
-(let ((native-comp-enable-subr-trampolines nil))
-  (advice-add #'make-network-process :around #'+server-large-backlog-a))
-(unless (or (server-running-p) (daemonp))
-  (server-start))
+(with-eval-after-load 'server
+  (let ((native-comp-enable-subr-trampolines nil))
+    (advice-add #'make-network-process :around #'+server-large-backlog-a)))
+;; Defer loading `server.eln' until shortly after startup finishes so it does
+;; not block first frame paint; daemon mode starts its own server.
+(defun +server-start-deferred ()
+  "Start the Emacs server if none is running and we are not a daemon."
+  (unless (daemonp)
+    (require 'server)
+    (unless (server-running-p)
+      (server-start))))
+(unless (daemonp)
+  (run-with-idle-timer 0.1 nil #'+server-start-deferred))
 
 (provide 'init-emacs-core)

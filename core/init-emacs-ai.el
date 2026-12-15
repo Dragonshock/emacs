@@ -450,28 +450,32 @@ Pi treats the text before the first slash as the provider, so
     (agent-review (agent-shell-xai-make-grok-config))))
 
 (when (eq system-type 'darwin)
-  (use-package stenel
-    :straight (:type git
-               :host github
-               :repo "Dragonshock/stenel"
-               :files (:defaults "scripts" "bundle" "assets.sha256"))
-    :commands (stenel-mic
-               stenel-audio
-               stenel-app
-               stenel-stop
-               stenel-toggle
-               stenel-accept-hunk
-               stenel-reject-hunk
-               stenel-accept-clean-hunks
-               stenel-reject-segment
-               stenel-next-hunk
-               stenel-prev-hunk
-               stenel-install
-               stenel-build-from-source
-               stenel-doctor)
+  (use-package whispr
+    :straight nil
+    ;; :load-path 只接受字符串或字符串列表；写 "~/..." 即可，由 Emacs load 展开。
+    :load-path "~/repo/longzhen-project/emacs-whispr/code-root/emacs-whispr/lisp"
+    :commands (whispr-dictate
+               whispr-meeting
+               whispr-stop
+               whispr-pause-or-resume
+               whispr-transcribe-file
+               whispr-history
+               whispr-search
+               whispr-export
+               whispr-doctor
+               whispr-meeting-rename-speaker)
     :init
-    (setq stenel-asr-model "qwen-audio-3.0-asr-flash"
-          stenel-mic-correction-model "deepseek-v4.1-flash-1017"
-          stenel-audio-correction-model "deepseek-v4.1-flash-1017")))
+    ;; V3：FireRedASR-2 高精度定稿 + 480ms 流式预览；停录 60 秒自动断连回收核心内存。
+    (setq whispr-engine "firered"
+          whispr-meeting-engine "firered"
+          whispr-language "zh"
+          ;; 设为 nil 可关闭流式预览，约省 540 MB 内存。
+          whispr-streaming-preview t
+          whispr-idle-disconnect-seconds 60
+          whispr-live-refine t
+          whispr-llm-base-url "http://127.0.0.1:3425/v1"
+          whispr-llm-api-format 'openai-chat
+          whispr-llm-model "group/deepseek-flash"
+          whispr-llm-api-key "magpie")))
 
 (provide 'init-emacs-ai)

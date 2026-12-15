@@ -36,7 +36,7 @@
       (org-latex-preview-mode 1)))
   :init
   (setq org-modules '(org-habit)
-        org-directory (file-truename "~/org/"))
+        org-directory (file-truename "~/notes/"))
   :custom-face
   (org-quote ((t (:inherit org-block-begin-line))))
   :hook ((org-babel-after-execute . org-link-preview-refresh)
@@ -44,7 +44,7 @@
          (org-mode . (lambda () (setq-local dabbrev-abbrev-skip-leading-regexp "[=*]"))))
   :config
   ;; Keep generated LaTeX previews in org-persist's cache.
-  (setopt org-latex-preview-cache 'persist)
+  (+setopt! org-latex-preview-cache 'persist)
   (setq
    ;; Recognize a), A), a., and A. as list markers.
    org-list-allow-alphabetical t
@@ -141,15 +141,24 @@ seconds to avoid repeated synchronous stat() calls during font-lock."
   (keymap-set org-src-mode-map "C-c C-c" #'org-edit-src-exit)
 
   ;; Fontifying source blocks runs the block's major mode in a hidden, reused
-  ;; " *org-src-fontification:<mode>*" buffer.  Suppress `prog-mode-hook'
-  ;; during that call so editing/linting minor modes (notably Flymake, which
-  ;; accumulates `flymake--recent-changes' forever in an undisplayed buffer)
-  ;; are never enabled there; `font-lock-ensure' still highlights normally.
-  (defadvice! +org-src-fontify-without-prog-mode-hooks-a (fn lang start end)
+  ;; " *org-src-fontification:<mode>*" buffer.  The `delay-mode-hooks' macro
+  ;; only binds the variable buffer-locally, which does not survive the buffer
+  ;; switch inside `org-src-font-lock-fontify-block'.  Binding its default value
+  ;; suppresses all major-mode and `after-change-major-mode-hook' minor modes
+  ;; (Flymake, Flyspell, Envrc, Symbol-Overlay, Corfu, etc.) and prevents
+  ;; `bash-ts-mode' from redirecting to `sh-mode' on every `sh' block under zsh.
+  ;; Map generic `conf' blocks to `conf-unix' because `conf-mode' skips its
+  ;; auto-dispatch when `delay-mode-hooks' is non-nil.
+  (add-to-list 'org-src-lang-modes '("conf" . conf-unix))
+  (defadvice! +org-src-fontify-delay-mode-hooks-a (fn lang start end)
     :around #'org-src-font-lock-fontify-block
-    "Fontify LANG between START and END without running `prog-mode-hook'."
-    (let ((prog-mode-hook nil))
-      (funcall fn lang start end)))
+    "Fontify LANG between START and END with `delay-mode-hooks' defaulted to t."
+    (let ((old (default-value 'delay-mode-hooks)))
+      (unwind-protect
+          (progn
+            (setq-default delay-mode-hooks t)
+            (funcall fn lang start end))
+        (setq-default delay-mode-hooks old))))
 
   ;; Give custom blocks such as #+begin_question the usual block face,
   ;; skipping built-in Org block types before invoking `org-element-at-point'.

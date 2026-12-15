@@ -25,10 +25,11 @@
 
 ;; Pin Emacs 31.1 built-in packages that third-party packages otherwise pull
 ;; transitively from GNU ELPA (`tramp' <- tramp-rpc; `seq' <- symbol-overlay/
-;; magit/transient; `jsonrpc' <- dape; `peg' <- eglot-tempel).
+;; magit/transient; `jsonrpc' <- dape; `peg' <- eglot-tempel) or look up via
+;; `straight--package-built-in-p' -> `finder-inf' (`cl-lib' <- eshell-z).
 ;; Must run AFTER bootstrap so upstream defaults (`emacs' `nadvice' `python'
 ;; `image-mode') are preserved.
-(dolist (pkg '(tramp seq jsonrpc peg))
+(dolist (pkg '(tramp seq jsonrpc peg cl-lib))
   (add-to-list 'straight-built-in-pseudo-packages pkg))
 
 ;; [use-package] config

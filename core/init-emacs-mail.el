@@ -78,7 +78,7 @@ Emacs default."
 (defun +mu4e-apply ()
   "Apply the local mu4e settings. Safe to call again after private.el changes."
   (require 'message)
-  (setopt mu4e-mu-binary (+mu4e-program "mu")
+  (+setopt! mu4e-mu-binary (+mu4e-program "mu")
           mu4e-get-mail-command (format "%s -a" (+mu4e-program "mbsync"))
           mu4e-update-interval 300
           mu4e-attachment-dir "~/Desktop"

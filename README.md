@@ -41,7 +41,7 @@ program skip themselves instead of failing. Install what you actually use.
 
 - Native / IME: `librime` + `pkg-config` + `~/.config/emacs/rime/` schema data (`liberime`/`rimel`; isolated from macOS Squirrel's `~/Library/Rime/` to avoid LevelDB lock conflicts and Snappy compression incompatibility; static schema assets can be declaratively linked via `nix-config`'s Home Manager `rime.nix` module or placed manually, with optional plain-text userdb sync via `~/.local/share/rime-sync` and `M-x +rime-sync`; supports Homebrew and Nix, skipped safely if missing)
 - Document reader: `mupdf >= 1.26.0` + `pkg-config` (`emureader`; supports Homebrew and Nix, skipped safely if missing)
-- Preview: Emacs built with `--with-xwidgets` enables inline `xwidget-webkit` Org/Markdown/Mermaid (`.mmd`) preview (`vellum`; falls back to external browser in TTY via `M-x vellum-open-in-browser`)
+- Browser: Emacs built with `--with-xwidgets` enables `xwidget-webkit-browse-url` (`xwidget`; otherwise `eww` or the system browser is used)
 - Mail: `mu`, `msmtp`, `mbsync` (`mu4e`)
 - Passwords: `gpg` + `pinentry` (`~/.authinfo.gpg`)
 - Writing: `typst`, a TeX distribution (`pdflatex`) + `dvisvgm` (Org LaTeX previews), `mermaid-cli` (`mmdc`)
@@ -97,7 +97,7 @@ and/or `librime` (for `liberime`/`rimel`) via Homebrew or Nix.
    - Create `private.el` (gitignored) for personal identity settings (e.g. mail
      addresses) and `~/.authinfo.gpg` for encrypted credentials.
    - Populate `~/.config/emacs/rime/` (isolated Emacs Rime schemas, kept
-     separate from macOS Squirrel's `~/Library/Rime/`) or `~/org/agenda/` if
+     separate from macOS Squirrel's `~/Library/Rime/`) or `~/notes/agenda/` if
      used; missing agenda files are skipped automatically.
 
 ## Verify

@@ -73,7 +73,7 @@
         hl-todo-highlight-punctuation ":")
   ;; Use face symbols rather than single-theme hex strings so `hl-todo' and
   ;; `magit-todos' adapt per-frame across GUI (light) and TTY (dark).
-  (setopt hl-todo-keyword-faces
+  (+setopt! hl-todo-keyword-faces
           '(("TODO"       . +hl-todo-error-face)
             ("FIXME"      . +hl-todo-error-face)
             ("FAIL"       . +hl-todo-error-face)
