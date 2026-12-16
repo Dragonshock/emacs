@@ -7460,7 +7460,7 @@ defcustom ~:set~ 函数，导致 ~major-mode-remap-alist~ 为空；换用 ~setop
 buffer 里怎么显示、怎么折叠、怎么编译」，Org 文件自己的设置在 ~init-emacs-org~。两者共用软换行等写作习惯，
 但各写一遍比抽公共层更省事。
 
-一共 9 个块：7 个包节、一处不是包的 ~add-hook!~（软换行），最后一块是 ~provide~。
+一共 10 个块：8 个包节、一处不是包的 ~add-hook!~（软换行），最后一块是 ~provide~。
 
 *** The =init-emacs-writing.el= section for ~visual-line-mode~
 
@@ -7642,6 +7642,46 @@ README：编辑 Mermaid 图的 major mode（流程图、时序图的语法高亮
   :straight t
   :config
   (setq mermaid-output-format ".svg"))
+#+end_src
+
+*** The =init-emacs-writing.el= section for ~omd~
+
+自研纯离线 Markdown / Org-mode 即时预览插件：由本地常驻 Go 后端 ~omd-server~（=goldmark= + =go-org= + =chroma/v2=）
+经 =--stdio= NDJSON 管道增量渲染，配合 =morphdom= 块级 DOM Diff、KaTeX 数学公式与双引擎离线 Mermaid（=beautiful-mermaid=
+主渲染 6 类核心图型，其余图型自动静默回退本地 =mermaid.min.js=），支持内嵌 =xwidget-webkit= 与外置浏览器，全程零网络请求、零临时文件。
+
+这里通过 straight 直接从 GitHub 拉取并在构建前执行 ~make build~ 编译 =server/bin/omd-server=；~:files~ 显式带上
+=omd.el= 与编译出的二进制文件 =server/bin/omd-server=，这样 ~omd--directory~ 自动探测就能命中 ~straight/build/omd/server/bin/omd-server~，
+无需再单独配置 ~omd-server-binary~ 或把二进制拷到 ~exec-path~。使用 ~:commands~ 延迟加载，不增加启动耗时。
+
++ 包名（GitHub Dragonshock/emacs-omd）：~omd~
++ Git 仓库：
+  - GitHub：<https://github.com/Dragonshock/emacs-omd>
+
+#+begin_src emacs-lisp :tangle core/init-emacs-writing.el :mkdirp yes
+;; [omd] Offline Markdown/Org live preview via bundled Go omd-server
+(use-package omd
+  :straight (:host github
+             :repo "Dragonshock/emacs-omd"
+             ;; Include the compiled Go binary alongside omd.el so auto-detection finds it
+             :files ("omd.el" ("server/bin" "server/bin/omd-server"))
+             ;; Build server/bin/omd-server during straight installation/updates
+             :pre-build (("make" "build")))
+  :commands (omd-mode
+             omd-open-in-webkit
+             omd-open-in-browser
+             omd-restart-server
+             omd-stop-server)
+  :custom
+  ;; Prefer embedded xwidget-webkit in GUI Emacs; fall back to external browser otherwise
+  (omd-preview-target 'auto)
+  ;; Sync light/dark preview theme with the active Emacs frame
+  (omd-theme 'emacs)
+  ;; Keep cursor line synchronized with the preview scroll position
+  (omd-sync-scroll t)
+  ;; 80ms throttle + 100ms trailing debounce for smooth live updates while typing
+  (omd-throttle-interval 0.08)
+  (omd-debounce-delay 0.1))
 #+end_src
 
 *** The =init-emacs-writing.el= section to provide the feature

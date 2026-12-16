@@ -77,4 +77,28 @@
   :config
   (setq mermaid-output-format ".svg"))
 
+;; [omd] Offline Markdown/Org live preview via bundled Go omd-server
+(use-package omd
+  :straight (:host github
+             :repo "Dragonshock/emacs-omd"
+             ;; Include the compiled Go binary alongside omd.el so auto-detection finds it
+             :files ("omd.el" ("server/bin" "server/bin/omd-server"))
+             ;; Build server/bin/omd-server during straight installation/updates
+             :pre-build (("make" "build")))
+  :commands (omd-mode
+             omd-open-in-webkit
+             omd-open-in-browser
+             omd-restart-server
+             omd-stop-server)
+  :custom
+  ;; Prefer embedded xwidget-webkit in GUI Emacs; fall back to external browser otherwise
+  (omd-preview-target 'auto)
+  ;; Sync light/dark preview theme with the active Emacs frame
+  (omd-theme 'emacs)
+  ;; Keep cursor line synchronized with the preview scroll position
+  (omd-sync-scroll t)
+  ;; 80ms throttle + 100ms trailing debounce for smooth live updates while typing
+  (omd-throttle-interval 0.08)
+  (omd-debounce-delay 0.1))
+
 (provide 'init-emacs-writing)
