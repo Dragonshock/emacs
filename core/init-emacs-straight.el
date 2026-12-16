@@ -32,6 +32,24 @@
 (dolist (pkg '(tramp seq jsonrpc peg cl-lib))
   (add-to-list 'straight-built-in-pseudo-packages pkg))
 
+;; Emacs 31.1's `package--builtins' records built-in `tramp' with placeholder
+;; version `(0)' because `tramp.el' omits a `;; Version:' header (its real
+;; version lives in `trampver').  Patch the entry from `trampver.el[.gz]'
+;; without loading `trampver.eln' so `straight--check-dependency-versions'
+;; does not emit a false "requires tramp version ..., but only have 0" warning.
+(with-eval-after-load 'finder-inf
+  (when-let* ((entry (assq 'tramp package--builtins))
+              ((equal (aref (cdr entry) 0) '(0))))
+    (let ((ver (or (when-let* ((src (locate-file "trampver" load-path '(".el.gz" ".el"))))
+                     (with-temp-buffer
+                       (insert-file-contents src nil 0 4096)
+                       (when (re-search-forward "(defconst tramp-version \"\\([^\"]+\\)\"" nil t)
+                         (match-string 1))))
+                   (and (require 'trampver nil t)
+                        (bound-and-true-p tramp-version)))))
+      (when (stringp ver)
+        (aset (cdr entry) 0 (version-to-list ver))))))
+
 ;; [use-package] config
 (setq use-package-always-demand nil
       use-package-always-defer t
