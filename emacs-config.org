@@ -3575,6 +3575,8 @@ macOS 分支负责两件事：
    再用 ~s-~ 前缀把最常用的 macOS 习惯键接到编辑命令上（~s-a~ 全选、~s-x~ / ~s-c~ / ~s-v~ 剪贴板、
    ~s-z~ / ~s-Z~ 撤销与重做、~s-s~ 保存、~s-f~ 搜索、~s-t~ / ~s-w~ 新建与关闭标签；~s-o~ 切窗口在代码
    里是注释掉的），并解绑 ~s-,~——它默认弹出 Emacs 的相关选项，容易与系统偏好设置混淆。
+   切换输入法只用 Emacs 自带的 ~C-\~（~toggle-input-method~），不再占用 ~s-SPC~：
+   该键与 macOS 的 Spotlight / 输入法切换等系统级 ~Cmd+Space~ 冲突，早已注释掉。
 2. **后台 Emacs.app 拉起外部窗口置顶工具（2026-12-06）**：当 GUI ~Emacs.app~ 跑 ~server-start~ 且用户
    在前台 Ghostty 终端用 ~emacsclient -t~ 操作时，Emacs 进程本身处于后台，直接 ~open~ 网页/视频或起
    ~qlmanage~ 会被 macOS 协作激活策略压在 Ghostty 后面。这里提供两个基于 AppKit
@@ -3602,7 +3604,8 @@ macOS 分支负责两件事：
              ("s-w" . tab-close)
              ("s-t" . tab-new)
              ;; ("s-o" . other-window)
-             ("s-SPC" . toggle-input-method))
+             ;; ("s-SPC" . toggle-input-method) ; input method: C-\ only
+             )
 
   ;; [Foreground window raise for background Emacs.app / emacsclient -t]
   (defun +macos-raise-pid (pid)
@@ -11263,6 +11266,16 @@ use-package 2.5 会把它当变量求值并静默跳过整块配置。
 （~http://127.0.0.1:3425/v1~，~openai-chat~ 协议，模型 ~group/deepseek-flash~，
 key 固定为 ~"magpie"~，与 ~gptel~ 共用同一网关）。
 
+V4 起会议有双场景（零提问）：~M-x whispr-meeting~ 按 ~whispr-meeting-default-scene~ 开录，
+~C-u M-x whispr-meeting~ 一键翻转本次场景；~whispr-meeting-offline~ 直接开线下圆桌远场
+（单麦直录、硬短路系统内录，无菜单栏紫点），~whispr-meeting-online~ 开线上会议（按
+~whispr-meeting-system-audio~ 请求系统内录）。会中 ~C-c C-f~ 经 ~set_options~ 热切远场增强
+（0 ms 生效、不重启设备、不截断正在录的 WAV），~C-c C-a~ 切换线下/线上场景（系统内录通道
+下一次开录生效）。~whispr-meeting-default-scene~ 与 ~whispr-farfield-agc~ 的代码默认值都是
+~auto~：跟随 ~whispr-meeting-system-audio~ 与线下会议自动开启远场，与 V3 行为完全一致。
+~M-x whispr-doctor~ 新增「V4 macOS 27.3 远场与 ANE」诊断段（麦克风模式、上盖、远场、
+AVAudioSinkNode RealtimeSafe、Apple SpeechAnalyzer 可用性与已装离线语种）。
+
 + 包名：~whispr~
 + 代码目录：=~/repo/longzhen-project/emacs-whispr/code-root/emacs-whispr/lisp=
 + Helper：=~/Library/Application Support/emacs-whispr/WhisperCore.app=
@@ -11275,6 +11288,8 @@ key 固定为 ~"magpie"~，与 ~gptel~ 共用同一网关）。
     :load-path "~/repo/longzhen-project/emacs-whispr/code-root/emacs-whispr/lisp"
     :commands (whispr-dictate
                whispr-meeting
+               whispr-meeting-offline
+               whispr-meeting-online
                whispr-stop
                whispr-pause-or-resume
                whispr-transcribe-file
@@ -11285,9 +11300,12 @@ key 固定为 ~"magpie"~，与 ~gptel~ 共用同一网关）。
                whispr-meeting-rename-speaker)
     :init
     ;; V3：FireRedASR-2 高精度定稿 + 480ms 流式预览；停录 60 秒自动断连回收核心内存。
+    ;; V4：会议双场景默认 auto（跟随系统内录开关）、远场增强默认 auto（线下自动开启）。
     (setq whispr-engine "firered"
           whispr-meeting-engine "firered"
           whispr-language "zh"
+          whispr-meeting-default-scene 'auto
+          whispr-farfield-agc 'auto
           ;; 设为 nil 可关闭流式预览，约省 540 MB 内存。
           whispr-streaming-preview t
           whispr-idle-disconnect-seconds 60

@@ -16,7 +16,8 @@
              ("s-w" . tab-close)
              ("s-t" . tab-new)
              ;; ("s-o" . other-window)
-             ("s-SPC" . toggle-input-method))
+             ;; ("s-SPC" . toggle-input-method) ; input method: C-\ only
+             )
 
   ;; [Foreground window raise for background Emacs.app / emacsclient -t]
   (defun +macos-raise-pid (pid)

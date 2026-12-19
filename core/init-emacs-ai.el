@@ -456,6 +456,8 @@ Pi treats the text before the first slash as the provider, so
     :load-path "~/repo/longzhen-project/emacs-whispr/code-root/emacs-whispr/lisp"
     :commands (whispr-dictate
                whispr-meeting
+               whispr-meeting-offline
+               whispr-meeting-online
                whispr-stop
                whispr-pause-or-resume
                whispr-transcribe-file
@@ -466,9 +468,12 @@ Pi treats the text before the first slash as the provider, so
                whispr-meeting-rename-speaker)
     :init
     ;; V3：FireRedASR-2 高精度定稿 + 480ms 流式预览；停录 60 秒自动断连回收核心内存。
+    ;; V4：会议双场景默认 auto（跟随系统内录开关）、远场增强默认 auto（线下自动开启）。
     (setq whispr-engine "firered"
           whispr-meeting-engine "firered"
           whispr-language "zh"
+          whispr-meeting-default-scene 'auto
+          whispr-farfield-agc 'auto
           ;; 设为 nil 可关闭流式预览，约省 540 MB 内存。
           whispr-streaming-preview t
           whispr-idle-disconnect-seconds 60
