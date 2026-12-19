@@ -48,3 +48,8 @@ __pycache__/
 
 # One-off export/test artifacts
 /test-b4.html
+
+# Local runtime state and editable backups
+/eshell/
+/projects.eld
+emacs-config.org.bak-*
