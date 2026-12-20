@@ -130,13 +130,7 @@
 ;;   a/b/c/d/
 (use-package ffx
   :straight (:host github :repo "roife/ffx.el")
-  :init
-  (defun +ffx-enable-once ()
-    (remove-hook 'minibuffer-setup-hook #'+ffx-enable-once)
-    (unless (bound-and-true-p ffx-mode)
-      (ffx-mode 1)))
-  (add-hook 'minibuffer-setup-hook #'+ffx-enable-once -90)
-  (run-with-idle-timer 1.0 nil #'+ffx-enable-once))
+  :hook (after-init . ffx-mode))
 
 ;; [diredfl] Make dired colorful
 (use-package diredfl

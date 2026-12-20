@@ -183,12 +183,10 @@ prot 的 =early-init.el= 长在多桌面环境（bspwm/i3/GNOME）与两种 Emac
 =prot-lisp/= 像包一样被编译。这些都不适合本配置：单机 macOS + Linux、构建固定、自定义代码在
 =core/= 里用 ~require~ 加载，不需要再引入一个库目录。
 
-真正值得借鉴、并已采纳的有三项：
+真正值得借鉴、并已采纳的有两项：
 
 - 给默认 frame 命名（~set-frame-name "home"~），这样才能用 ~select-frame-by-name~ 或窗口管理器
   按名字选 frame。
-- 启动期清空 ~vc-handled-backends~。每次打开文件都会问「这个文件归哪个后端管」，启动阶段没必要。
-  本配置在 ~init-emacs-vcs~ 里最终把它收敛到 ~'(Git)~。
 - ~frame-inhibit-implied-resize~ 用 ~'force~ 而不是 ~t~：前者连「用户显式改字号」也不许隐式
   缩放 frame。
 
@@ -270,10 +268,9 @@ prot 的 =early-init.el= 长在多桌面环境（bspwm/i3/GNOME）与两种 Emac
 每次 ~require~ / ~load~ 都会查这张表，清空后启动更快。这里保留了旧值并在恢复时 ~delete-dups~，避免重
 复条目累积。
 
-同一节里把 ~vc-handled-backends~ 先置 nil（VC 后端探测留到 ~init-emacs-vcs~），再在裁剪前保存
-~load-suffixes~ 与 ~load-file-rep-suffixes~ 的原始值，保留 ~module-file-suffix~ 以免阻塞动态模块加载，
-于 ~emacs-startup-hook~ 里全部恢复，让整个 ~init.el~ 与 24 个核心模块的加载都能受益，同时保证动态
-模块与 ~.gz~ 压缩文件正常加载。
+这一节在裁剪前保存 ~load-suffixes~ 与 ~load-file-rep-suffixes~ 的原始值，保留 ~module-file-suffix~
+以免阻塞动态模块加载，于 ~emacs-startup-hook~ 里全部恢复，让整个 ~init.el~ 与 24 个核心模块的加载
+都能受益，同时保证动态模块与 ~.gz~ 压缩文件正常加载。
 
 #+begin_src emacs-lisp :tangle early-init.el
 ;; `file-name-handler-alist' is consulted on each call to `require', `load', or
@@ -297,10 +294,6 @@ prot 的 =early-init.el= 长在多桌面环境（bspwm/i3/GNOME）与两种 Emac
                           old-value)))
                 (advice-remove 'command-line-1 'command-line-1@restore-file-name-handlers))
               101)))
-
-;; Skip VC backend detection until init-emacs-vcs has decided which backends to
-;; keep; probing every backend on each file is wasted work during startup.
-(setq vc-handled-backends nil)
 
 ;; Trim `load-suffixes' and `load-file-rep-suffixes' during startup (keeping
 ;; dynamic module suffixes), then restore their original values on startup hook.
@@ -1123,9 +1116,10 @@ tty 帧单独处理：编码系统是 per-frame 的，图形帧与终端帧可�
 ~saveplace~ 是内置库，Commentary 的说法是：自动记住上次在文件里的位置，之后再打开（哪怕换了一个
 session）就跳回去。
 
-三个包（这里与下面两个）都用同一套写法，原因写在各自的注释里：这些包的自动保存间隔是 ~:set~ 函数
-装定时器，而 ~setq~ 只把数字存进变量、不调用函数。所以统一改成「在 mode hook 里 ~setopt~」并判断
-mode 真的开着——定时器归属跟着模式走，而不是跟着变量走。另外一条 advice 与一条 hook 各有理由：
+三个包（这里与下面两个）都挂在 ~after-init~ 上启用，而不是顶层立即开或等第一次输入：这些包的自动保存间隔是 ~:set~ 函数装定时器，而 ~setq~ 只把数字存进变量、不调用函数。所以统一改成
+「在 mode hook 里 ~setopt~」并判断 mode 真的开着——定时器归属跟着模式走，而不是跟着变量走。~:hook~
+里的 mode 函数是 autoload，调用时才加载包，而 ~:config~ 在包加载时（即挂上 hook 之后、模式激活之前）
+已经跑完，所以下面的设置都赶在 mode 动手之前就位。另外一条 advice 与一条 hook 各有理由：
 advice 在规范化保存路径时摘掉 TRAMP 的 autoload handler，免得为了看一眼本地文件就把 TRAMP 拉起来；
 ~save-place-after-find-file-hook~ 在跳转之后 ~recenter~，否则光标可能落在屏幕外。
 
@@ -1137,20 +1131,7 @@ advice 在规范化保存路径时摘掉 TRAMP 的 autoload handler，免得为�
 ;; History
 ;;; [save-place-mode] save place lastly visited
 (use-package saveplace
-  :init
-  (defun +saveplace-enable-once (&rest _)
-    ;; Run on `find-file-hook' at depth -100 (before `save-place-find-file-hook')
-    ;; so the very first opened file restores its cursor position; skip while
-    ;; `emacs-call' suppresses `vc-handled-backends'.
-    (when (or vc-handled-backends (null buffer-file-name))
-      (remove-hook 'find-file-hook #'+saveplace-enable-once)
-      (unless (bound-and-true-p save-place-mode)
-        (save-place-mode 1))))
-  (add-hook 'find-file-hook #'+saveplace-enable-once -100)
-  (run-with-idle-timer 1.5 nil
-                       (lambda ()
-                         (unless (bound-and-true-p save-place-mode)
-                           (save-place-mode 1))))
+  :hook (after-init . save-place-mode)
   :config
   ;; The :set function arms the timer, but only while the mode is on.
   ;; `setq' stores the number and never calls it.
@@ -1195,15 +1176,7 @@ File 菜单里的子项、以及列出成 buffer 的 ~recentf-open-files~（这�
 ;;; [recentf] recently visited files
 (use-package recentf
   :bind (("C-x C-r" . recentf-open-files))
-  :init
-  (defun +recentf-enable-once (&rest _)
-    (remove-hook 'find-file-hook #'+recentf-enable-once)
-    (advice-remove #'consult-buffer #'+recentf-enable-once)
-    (unless (bound-and-true-p recentf-mode)
-      (recentf-mode 1)))
-  (add-hook 'find-file-hook #'+recentf-enable-once -90)
-  (advice-add #'consult-buffer :before #'+recentf-enable-once)
-  (run-with-idle-timer 1.0 nil #'+recentf-enable-once)
+  :hook (after-init . recentf-mode)
   :config
   ;; Set `recentf-auto-cleanup' before `recentf-mode' executes its body so
   ;; startup cleanup is actually skipped; `recentf-autosave-interval' needs
@@ -1254,13 +1227,7 @@ kill-ring 里带属性的字符串会显著撑大历史文件。
 #+begin_src emacs-lisp :tangle core/init-emacs-core.el :mkdirp yes
 ;;; [savehist] Save variables to file
 (use-package savehist
-  :init
-  (defun +savehist-enable-once (&rest _)
-    (remove-hook 'minibuffer-setup-hook #'+savehist-enable-once)
-    (unless (bound-and-true-p savehist-mode)
-      (savehist-mode 1)))
-  (add-hook 'minibuffer-setup-hook #'+savehist-enable-once -90)
-  (run-with-idle-timer 1.0 nil #'+savehist-enable-once)
+  :hook (after-init . savehist-mode)
   :config
   (setq savehist-additional-variables '(kill-ring
                                         search-ring
@@ -1297,17 +1264,7 @@ kill-ring 里带属性的字符串会显著撑大历史文件。
 #+begin_src emacs-lisp :tangle core/init-emacs-core.el :mkdirp yes
 ;; [so-long] Workaround for long one-line file
 (use-package so-long
-  :init
-  (defun +so-long-enable-once (&rest _)
-    (when (or vc-handled-backends (null buffer-file-name))
-      (advice-remove #'after-find-file #'+so-long-enable-once)
-      (unless (bound-and-true-p global-so-long-mode)
-        (global-so-long-mode 1))))
-  (advice-add #'after-find-file :before #'+so-long-enable-once)
-  (run-with-idle-timer 1.5 nil
-                       (lambda ()
-                         (unless (bound-and-true-p global-so-long-mode)
-                           (global-so-long-mode 1))))
+  :hook (after-init . global-so-long-mode)
   :config
   (dolist (mode '(conf-mode text-mode))
     (add-to-list 'so-long-target-modes mode))
@@ -1610,13 +1567,7 @@ MessagePack-RPC 通信，把「多次 shell 往返」压成一次批量请求，
 #+begin_src emacs-lisp :tangle core/init-emacs-core.el :mkdirp yes
 ;; [minibuffer]
 (use-package minibuffer
-  :init
-  (defun +minibuffer-eldef-enable-once ()
-    (remove-hook 'minibuffer-setup-hook #'+minibuffer-eldef-enable-once)
-    (unless (bound-and-true-p minibuffer-electric-default-mode)
-      (minibuffer-electric-default-mode 1)))
-  (add-hook 'minibuffer-setup-hook #'+minibuffer-eldef-enable-once -90)
-  (run-with-idle-timer 1.0 nil #'+minibuffer-eldef-enable-once)
+  :hook (after-init . minibuffer-electric-default-mode)
   :config
   (setq minibuffer-default-prompt-format " [%s]" ; shorten " (default %s)" => " [%s]"
         ;; One frame one minibuffer.
@@ -3168,13 +3119,7 @@ docstring 明说只有在 ~enable-recursive-minibuffers~ 非 nil 时才有用，
 (setq enable-recursive-minibuffers t
       echo-keystrokes 0.02)
 (use-package mb-depth
-  :init
-  (defun +mb-depth-enable-once ()
-    (remove-hook 'minibuffer-setup-hook #'+mb-depth-enable-once)
-    (unless (bound-and-true-p minibuffer-depth-indicate-mode)
-      (minibuffer-depth-indicate-mode 1)))
-  (add-hook 'minibuffer-setup-hook #'+mb-depth-enable-once -90)
-  (run-with-idle-timer 1.0 nil #'+mb-depth-enable-once))
+  :hook (after-init . minibuffer-depth-indicate-mode))
 ;; Keep the cursor out of the read-only portions of the minibuffer.
 ;; `+setopt!' triggers `minibuffer-prompt-properties--setter', which installs
 ;; `cursor-intangible-mode' on `minibuffer-setup-hook' without loading `cus-edit'.
@@ -4825,17 +4770,7 @@ buffer-local 变量，把「这个项目怎么排」从个人偏好里分离出�
 #+begin_src emacs-lisp :tangle core/init-emacs-edit.el :mkdirp yes
 ;; [editorconfig] Respect project-local formatting rules
 (use-package editorconfig
-  :init
-  (defun +editorconfig-enable-once (&rest _)
-    (when vc-handled-backends
-      (advice-remove #'find-file-noselect #'+editorconfig-enable-once)
-      (unless (bound-and-true-p editorconfig-mode)
-        (editorconfig-mode 1))))
-  (advice-add #'find-file-noselect :before #'+editorconfig-enable-once)
-  (run-with-idle-timer 1.5 nil
-                       (lambda ()
-                         (unless (bound-and-true-p editorconfig-mode)
-                           (editorconfig-mode 1)))))
+  :hook (after-init . editorconfig-mode))
 #+end_src
 
 *** The =init-emacs-edit.el= section for ~apheleia~
@@ -5248,17 +5183,7 @@ undo/redo 历史写盘、下次打开时恢复，因而完整的 ~undo-only~ 行
 ;; [undohist] Persist undo history
 (use-package undo-fu-session
   :straight t
-  :init
-  (defun +undo-fu-session-enable-once (&rest _)
-    (when (or vc-handled-backends (null buffer-file-name))
-      (advice-remove #'after-find-file #'+undo-fu-session-enable-once)
-      (unless (bound-and-true-p undo-fu-session-global-mode)
-        (undo-fu-session-global-mode 1))))
-  (advice-add #'after-find-file :before #'+undo-fu-session-enable-once)
-  (run-with-idle-timer 1.5 nil
-                       (lambda ()
-                         (unless (bound-and-true-p undo-fu-session-global-mode)
-                           (undo-fu-session-global-mode 1))))
+  :hook (after-init . undo-fu-session-global-mode)
   :config
   (setq undo-fu-session-incompatible-files '("\\.gpg$" "/COMMIT_EDITMSG\\'" "/git-rebase-todo\\'"))
 
@@ -5912,13 +5837,7 @@ README：「~dired-collapse~-style folding for ~find-file~ completion」——�
 ;;   a/b/c/d/
 (use-package ffx
   :straight (:host github :repo "roife/ffx.el")
-  :init
-  (defun +ffx-enable-once ()
-    (remove-hook 'minibuffer-setup-hook #'+ffx-enable-once)
-    (unless (bound-and-true-p ffx-mode)
-      (ffx-mode 1)))
-  (add-hook 'minibuffer-setup-hook #'+ffx-enable-once -90)
-  (run-with-idle-timer 1.0 nil #'+ffx-enable-once))
+  :hook (after-init . ffx-mode))
 #+end_src
 
 *** The =init-emacs-dired.el= section for ~diredfl~
@@ -6302,7 +6221,7 @@ separate argument, although the command accepts only one."
 
 README：「A GNU Emacs library which uses the direnv tool to determine per-directory/project environment variables and then set those environment variables on a per-buffer basis」，并特别说明它与 =direnv.el= 的区别——后者反复改全局环境，=envrc.el= 把环境存成每个 buffer 自己的局部变量。
 
-用法只有 ~:hook (emacs-startup . envrc-global-mode)~。于是每个 buffer 的进程环境来自它所在目录的 ~.envrc~，跨项目跑 linter、编译器时各用各的版本。代码的分组注释写的是 ~[direnv]~，~use-package~ 的名字是 ~envrc~——两者指的是同一个包。
+用法只有 ~:hook (after-init . envrc-global-mode)~。于是每个 buffer 的进程环境来自它所在目录的 ~.envrc~，跨项目跑 linter、编译器时各用各的版本。代码的分组注释写的是 ~[direnv]~，~use-package~ 的名字是 ~envrc~——两者指的是同一个包。
 
 + 包名（MELPA）：~envrc~
 + Git 仓库：
@@ -6312,26 +6231,7 @@ README：「A GNU Emacs library which uses the direnv tool to determine per-dire
 ;; [direnv] Buffer-local project environments
 (use-package envrc
   :straight t
-  :init
-  (defun +envrc-enable-once ()
-    ;; Respect `emacs-call' cold-open suppression (`vc-handled-backends' nil);
-    ;; hydration activates `envrc-mode' asynchronously right after.
-    (when (or vc-handled-backends (not buffer-file-name))
-      (remove-hook 'find-file-hook #'+envrc-enable-once)
-      (remove-hook 'dired-mode-hook #'+envrc-enable-once)
-      (remove-hook 'eshell-mode-hook #'+envrc-enable-once)
-      (unless (bound-and-true-p envrc-global-mode)
-        (envrc-global-mode 1))
-      (when (and (or buffer-file-name (derived-mode-p 'dired-mode 'eshell-mode))
-                 (not (bound-and-true-p envrc-mode)))
-        (envrc-mode 1))))
-  (add-hook 'find-file-hook #'+envrc-enable-once -90)
-  (add-hook 'dired-mode-hook #'+envrc-enable-once -90)
-  (add-hook 'eshell-mode-hook #'+envrc-enable-once -90)
-  (run-with-idle-timer 0.5 nil
-                       (lambda ()
-                         (unless (bound-and-true-p envrc-global-mode)
-                           (envrc-global-mode 1)))))
+  :hook (after-init . envrc-global-mode))
 #+end_src
 
 *** The =init-emacs-prog.el= section to provide the feature
@@ -7950,7 +7850,7 @@ README：给 Org 加上最基本的番茄钟。默认是 25 分钟工作、5 分
 内置包，没有 README；据 =vc.el= 的 Commentary：它是 Emacs 的版本控制接口，文档在 Emacs 用户手册里，
 支持的后端包括 CVS、RCS、SRC、SVN、Bzr、Git、Mercurial、SCCS 等。
 
-本配置只留 Git：~vc-handled-backends '(Git)~ 放在 ~:init~ 里立刻从 =early-init.el= 的 ~nil~ 恢复
+本配置只留 Git：~vc-handled-backends '(Git)~ 放在 ~:init~ 里直接设定
 （不必等 =vc.el= 加载，也不依赖 ~diff-hl~ 顺带拉起 ~vc~），之后 ~C-x v~ 系列只探测 Git。
 ~vc-consult-headers nil~ 同样放在 ~:init~ 关闭「靠文件头里的版本标记识别工作文件」；~vc-allow-async-revert t~ 让
 ~C-x v @~ 的 diff 可以异步——于是本地改动还没算完也能确认 revert；
@@ -8009,8 +7909,7 @@ stage/unstage——也就是通常说的「source control gutter indicators」�
 
 它画的是 ~vc~ 的状态：~diff-hl-mode~ 本身已经挂接了 ~find-file-hook~ / ~after-save-hook~ /
 ~after-change-functions~ / ~after-revert-hook~ / ~vc-checkin-hook~，因此不再给 ~vc-refresh-state~ 加冗余
-advice（首次打开文件时在 ~+diff-hl-enable-once~ 里补一次 ~diff-hl-update-once~ 即可覆盖深度 -90
-先于 ~vc-mode~ 的边界情况）；另接两根线：~after-focus-change-function~（仅在失焦到聚焦的边沿触发，
+advice；另接两根线：~after-focus-change-function~（仅在失焦到聚焦的边沿触发，
 并经防抖 ~diff-hl-update-once~）以及 ~magit-post-refresh-hook~
 （放在 ~with-eval-after-load 'magit~ 里，没装 Magit 就不挂）。
 （此前还有一条对 ~ws-butler-after-save~ 的 advice；改用内置 ~delete-trailing-whitespace-mode~ 后保存前清理空白、保存后不再改写 buffer，已移除该 advice。）
@@ -8023,24 +7922,9 @@ advice（首次打开文件时在 ~+diff-hl-enable-once~ 里补一次 ~diff-hl-u
 ;; [diff-hl] Highlight uncommitted changes using VC
 (use-package diff-hl
   :straight t
-  :init
-  (defun +diff-hl-enable-once ()
-    ;; Defer `global-diff-hl-mode' (~53-82ms at startup) until the first real
-    ;; file visit or idle; skip while `emacs-call' suppresses `vc-handled-backends'.
-    (when vc-handled-backends
-      (remove-hook 'find-file-hook #'+diff-hl-enable-once)
-      (unless (bound-and-true-p global-diff-hl-mode)
-        (global-diff-hl-mode 1))
-      (when (and buffer-file-name (not (bound-and-true-p diff-hl-mode)))
-        (diff-hl-mode 1)
-        (diff-hl-update-once))))
-  (add-hook 'find-file-hook #'+diff-hl-enable-once -90)
-  (run-with-idle-timer 1.5 nil
-                       (lambda ()
-                         (unless (bound-and-true-p global-diff-hl-mode)
-                           (global-diff-hl-mode 1))))
-  :hook ((vc-dir-mode  . diff-hl-dir-mode)
-         (dired-mode   . diff-hl-dired-mode))
+  :hook ((after-init  . global-diff-hl-mode)
+         (vc-dir-mode . diff-hl-dir-mode)
+         (dired-mode  . diff-hl-dired-mode))
   :bind (:map diff-hl-mode-map
               ("C-c v v" . diff-hl-show-hunk)
               ("C-c v r" . diff-hl-revert-hunk)

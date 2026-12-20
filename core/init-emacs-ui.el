@@ -82,13 +82,7 @@
 (setq enable-recursive-minibuffers t
       echo-keystrokes 0.02)
 (use-package mb-depth
-  :init
-  (defun +mb-depth-enable-once ()
-    (remove-hook 'minibuffer-setup-hook #'+mb-depth-enable-once)
-    (unless (bound-and-true-p minibuffer-depth-indicate-mode)
-      (minibuffer-depth-indicate-mode 1)))
-  (add-hook 'minibuffer-setup-hook #'+mb-depth-enable-once -90)
-  (run-with-idle-timer 1.0 nil #'+mb-depth-enable-once))
+  :hook (after-init . minibuffer-depth-indicate-mode))
 ;; Keep the cursor out of the read-only portions of the minibuffer.
 ;; `+setopt!' triggers `minibuffer-prompt-properties--setter', which installs
 ;; `cursor-intangible-mode' on `minibuffer-setup-hook' without loading `cus-edit'.

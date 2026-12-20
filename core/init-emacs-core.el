@@ -150,20 +150,7 @@
 ;; History
 ;;; [save-place-mode] save place lastly visited
 (use-package saveplace
-  :init
-  (defun +saveplace-enable-once (&rest _)
-    ;; Run on `find-file-hook' at depth -100 (before `save-place-find-file-hook')
-    ;; so the very first opened file restores its cursor position; skip while
-    ;; `emacs-call' suppresses `vc-handled-backends'.
-    (when (or vc-handled-backends (null buffer-file-name))
-      (remove-hook 'find-file-hook #'+saveplace-enable-once)
-      (unless (bound-and-true-p save-place-mode)
-        (save-place-mode 1))))
-  (add-hook 'find-file-hook #'+saveplace-enable-once -100)
-  (run-with-idle-timer 1.5 nil
-                       (lambda ()
-                         (unless (bound-and-true-p save-place-mode)
-                           (save-place-mode 1))))
+  :hook (after-init . save-place-mode)
   :config
   ;; The :set function arms the timer, but only while the mode is on.
   ;; `setq' stores the number and never calls it.
@@ -192,15 +179,7 @@
 ;;; [recentf] recently visited files
 (use-package recentf
   :bind (("C-x C-r" . recentf-open-files))
-  :init
-  (defun +recentf-enable-once (&rest _)
-    (remove-hook 'find-file-hook #'+recentf-enable-once)
-    (advice-remove #'consult-buffer #'+recentf-enable-once)
-    (unless (bound-and-true-p recentf-mode)
-      (recentf-mode 1)))
-  (add-hook 'find-file-hook #'+recentf-enable-once -90)
-  (advice-add #'consult-buffer :before #'+recentf-enable-once)
-  (run-with-idle-timer 1.0 nil #'+recentf-enable-once)
+  :hook (after-init . recentf-mode)
   :config
   ;; Set `recentf-auto-cleanup' before `recentf-mode' executes its body so
   ;; startup cleanup is actually skipped; `recentf-autosave-interval' needs
@@ -234,13 +213,7 @@
 
 ;;; [savehist] Save variables to file
 (use-package savehist
-  :init
-  (defun +savehist-enable-once (&rest _)
-    (remove-hook 'minibuffer-setup-hook #'+savehist-enable-once)
-    (unless (bound-and-true-p savehist-mode)
-      (savehist-mode 1)))
-  (add-hook 'minibuffer-setup-hook #'+savehist-enable-once -90)
-  (run-with-idle-timer 1.0 nil #'+savehist-enable-once)
+  :hook (after-init . savehist-mode)
   :config
   (setq savehist-additional-variables '(kill-ring
                                         search-ring
@@ -261,17 +234,7 @@
 
 ;; [so-long] Workaround for long one-line file
 (use-package so-long
-  :init
-  (defun +so-long-enable-once (&rest _)
-    (when (or vc-handled-backends (null buffer-file-name))
-      (advice-remove #'after-find-file #'+so-long-enable-once)
-      (unless (bound-and-true-p global-so-long-mode)
-        (global-so-long-mode 1))))
-  (advice-add #'after-find-file :before #'+so-long-enable-once)
-  (run-with-idle-timer 1.5 nil
-                       (lambda ()
-                         (unless (bound-and-true-p global-so-long-mode)
-                           (global-so-long-mode 1))))
+  :hook (after-init . global-so-long-mode)
   :config
   (dolist (mode '(conf-mode text-mode))
     (add-to-list 'so-long-target-modes mode))
@@ -439,13 +402,7 @@
 
 ;; [minibuffer]
 (use-package minibuffer
-  :init
-  (defun +minibuffer-eldef-enable-once ()
-    (remove-hook 'minibuffer-setup-hook #'+minibuffer-eldef-enable-once)
-    (unless (bound-and-true-p minibuffer-electric-default-mode)
-      (minibuffer-electric-default-mode 1)))
-  (add-hook 'minibuffer-setup-hook #'+minibuffer-eldef-enable-once -90)
-  (run-with-idle-timer 1.0 nil #'+minibuffer-eldef-enable-once)
+  :hook (after-init . minibuffer-electric-default-mode)
   :config
   (setq minibuffer-default-prompt-format " [%s]" ; shorten " (default %s)" => " [%s]"
         ;; One frame one minibuffer.

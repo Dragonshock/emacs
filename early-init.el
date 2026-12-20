@@ -57,10 +57,6 @@
                 (advice-remove 'command-line-1 'command-line-1@restore-file-name-handlers))
               101)))
 
-;; Skip VC backend detection until init-emacs-vcs has decided which backends to
-;; keep; probing every backend on each file is wasted work during startup.
-(setq vc-handled-backends nil)
-
 ;; Trim `load-suffixes' and `load-file-rep-suffixes' during startup (keeping
 ;; dynamic module suffixes), then restore their original values on startup hook.
 (let ((orig-load-suffixes (copy-sequence load-suffixes))
