@@ -132,14 +132,6 @@
 (with-eval-after-load 'help-fns
   (put 'help-fns-edit-variable 'disabled nil))
 
-;; [autosave]
-;; TRICK: If a file has autosaved data, `after-find-file' will pause for 1 second to
-;; tell about it, which is very annoying. Just disable it.
-(defadvice! +disable-autosave-notification-a (fn &rest args)
-  :around #'after-find-file
-  (cl-letf (((symbol-function #'sit-for) #'ignore))
-    (apply fn args)))
-
 ;; Encoding & locale
 (set-locale-environment "en_US.UTF-8")
 (prefer-coding-system 'utf-8-unix)

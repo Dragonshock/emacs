@@ -12,79 +12,15 @@
 ;; Make script file executable with `chmod +x' after save
 (add-hook! after-save-hook #'executable-make-buffer-file-executable-if-script-p)
 
-;; [autorevert]
+;; [autorevert] Native global auto-revert (polling, quiet)
 (use-package autorevert
-  :hook (find-file . +auto-revert-mode)
-  :config
+  :hook (after-init . global-auto-revert-mode)
+  :init
   (setq auto-revert-verbose t
         auto-revert-use-notify nil
         auto-revert-stop-on-user-input nil
         ;; Only prompts for confirmation when buffer is unsaved.
-        revert-without-query (list "."))
-
-  (defun +auto-revert-buffer-h (&rest _)
-    "Auto revert current buffer when it is stale."
-    (unless (or (active-minibuffer-window)
-                (and (not auto-revert-remote-files)
-                     buffer-file-name
-                     (file-remote-p buffer-file-name)))
-      (let ((auto-revert-mode t))
-        (auto-revert-handler))))
-
-  (defun +auto-revert-window-buffer-h (frame-or-window &rest _)
-    "Auto revert buffer(s) affected by `window-buffer-change-functions'.
-Global `window-buffer-change-functions' receives a frame; buffer-local hooks
-receive a window."
-    (cond
-     ((window-live-p frame-or-window)
-      (with-current-buffer (window-buffer frame-or-window)
-        (+auto-revert-buffer-h)))
-     ((frame-live-p frame-or-window)
-      (dolist (win (window-list frame-or-window 'no-minibuf))
-        (with-current-buffer (window-buffer win)
-          (+auto-revert-buffer-h))))))
-
-  (defun +auto-revert-selected-window-h (&optional frame)
-    "Auto revert the selected window's buffer in FRAME."
-    (let ((win (frame-selected-window (or frame (selected-frame)))))
-      (when (window-live-p win)
-        (with-current-buffer (window-buffer win)
-          (+auto-revert-buffer-h)))))
-
-  (defun +auto-revert-visible-buffers-h (&rest _)
-    "Auto revert visible stale buffers."
-    (dolist (buffer (delete-dups (mapcar #'window-buffer (window-list-1 nil 'no-minibuf t))))
-      (with-current-buffer buffer
-        (+auto-revert-buffer-h))))
-
-  (defun +auto-revert-after-focus-h (&rest _)
-    "Auto revert visible stale buffers when any frame gains focus."
-    (when (seq-some #'frame-focus-state (frame-list))
-      (+auto-revert-visible-buffers-h)))
-
-  (define-minor-mode +auto-revert-mode
-    "A lazy alternative to `global-auto-revert-mode'."
-    :global t
-    :group 'editing
-    (when global-auto-revert-mode
-      (setq +auto-revert-mode nil))
-    (when +auto-revert-mode
-      (remove-hook 'find-file-hook #'+auto-revert-mode))
-    (let ((fn (if +auto-revert-mode #'add-hook #'remove-hook)))
-      (funcall fn 'window-buffer-change-functions #'+auto-revert-window-buffer-h)
-      (funcall fn 'window-selection-change-functions #'+auto-revert-selected-window-h)
-      (funcall fn 'after-save-hook #'+auto-revert-visible-buffers-h)
-      (funcall fn 'server-switch-hook #'+auto-revert-buffer-h))
-    ;; `after-focus-change-function' replaces the obsolete `focus-in-hook'
-    ;; (obsolete since Emacs 27.1).  It is a function variable, not a hook, so
-    ;; it cannot go through add-hook/remove-hook above; this pair adds and
-    ;; removes our function on the same terms, keeping whichever function was
-    ;; there before.
-    (if +auto-revert-mode
-        (add-function :after after-focus-change-function
-                      #'+auto-revert-after-focus-h)
-      (remove-function after-focus-change-function
-                       #'+auto-revert-after-focus-h))))
+        revert-without-query (list ".")))
 
 ;; [trailing-whitespace] Built-in in Emacs 31.1 (replaces ws-butler)
 (add-hook 'prog-mode-hook #'delete-trailing-whitespace-mode)

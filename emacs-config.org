@@ -1091,21 +1091,6 @@ Emacs 把几个危险或容易被误触的命令标成 disabled，第一次调�
   (put 'help-fns-edit-variable 'disabled nil))
 #+end_src
 
-*** The =init-emacs-core.el= section to silence the autosave prompt
-
-有 autosave 数据的文件被打开时，~after-find-file~ 会停一秒提示，这里用一条 ~:around~ advice 把
-~sit-for~ 临时换成空函数。写成 advice 而不是改上游，是因为这只是本配置的偏好，不是上游的 bug。
-
-#+begin_src emacs-lisp :tangle core/init-emacs-core.el :mkdirp yes
-;; [autosave]
-;; TRICK: If a file has autosaved data, `after-find-file' will pause for 1 second to
-;; tell about it, which is very annoying. Just disable it.
-(defadvice! +disable-autosave-notification-a (fn &rest args)
-  :around #'after-find-file
-  (cl-letf (((symbol-function #'sit-for) #'ignore))
-    (apply fn args)))
-#+end_src
-
 *** The =init-emacs-core.el= section for encoding and locale
 
 ~set-locale-environment~ 与 ~prefer-coding-system~ 定下文件与终端的默认编码；
@@ -4912,104 +4897,25 @@ GUI client 不受影响，仍照常合并。
 
 ~autorevert~ 是内置的文件外部改动监视：磁盘上的文件变了就重读 buffer。
 
-这里没有用 ~global-auto-revert-mode~，而是定义了一个本地的 ~+auto-revert-mode~ 当「惰性」替代品。
-它挂在 ~window-buffer-change-functions~、~window-selection-change-functions~、
-~after-focus-change-function~、~after-save-hook~、~server-switch-hook~ 上，只在 buffer 真的被显示、
-被切回来、或者刚存过盘时检查是否过期，而不是给每个文件挂一个定时器或通知。~+auto-revert-buffer-h~
-里还有两个例外：minibuffer 活跃时不动（会打断输入），远端文件默认不查（除非
-~auto-revert-remote-files~ 打开）。
-
-焦点这一项用的是 ~after-focus-change-function~ 而不是更早的 ~focus-in-hook~：后者自 Emacs 27.1
-起已废弃。两者有两点不同，代码里因此单独处理。其一，它不是 hook 而是一个只容纳单个函数的变量，
-要用 ~add-function~ / ~remove-function~ 增删，不能跟着其余几个一起走 ~add-hook~ / ~remove-hook~
-（用 ~add-hook~ 会把它变成一个列表，Emacs 调用时就会报错）。其二，它在焦点获得与失去时都会触发，
-而原 hook 只在获得时触发；~+auto-revert-visible-buffers-h~ 只是检查过期的 buffer，多调用一次没有
-副作用。
-
-其余参数配合这个策略：~auto-revert-use-notify nil~ 不用文件通知而用轮询，行为在多个平台上更可预
-测；~auto-revert-stop-on-user-input nil~ 让它别在半途停下；~auto-revert-verbose t~ 留一条重读消
-息；~revert-without-query '(".")~ 重读任何文件都不问——既然只在该看的时候检查，重读就是幂等的，弹
-窗只会打断人。模式定义开头那一句是互斥保护：~global-auto-revert-mode~ 开着时把这个关掉，两套机制
-不并存。
+这里直接用原生 ~global-auto-revert-mode~，不再自建「惰性」替代品。文件通知在部分平台上不可靠，所以
+关掉 ~auto-revert-use-notify~ 走轮询；~auto-revert-stop-on-user-input nil~ 让它别在半途停下；
+~auto-revert-verbose t~ 留一条重读消息；~revert-without-query '(".")~ 重读任何文件都不问——重读是幂
+等的，弹窗只会打断人。这些设置写在 ~:init~ 里，保证在 ~after-init-hook~ 启用模式之前就位。
 
 + 包名（Emacs 内置）：~autorevert~
 + Git 仓库：
   - GitHub：<https://github.com/emacs-mirror/emacs>（源码随 Emacs 自带）
 
 #+begin_src emacs-lisp :tangle core/init-emacs-edit.el :mkdirp yes
-;; [autorevert]
+;; [autorevert] Native global auto-revert (polling, quiet)
 (use-package autorevert
-  :hook (find-file . +auto-revert-mode)
-  :config
+  :hook (after-init . global-auto-revert-mode)
+  :init
   (setq auto-revert-verbose t
         auto-revert-use-notify nil
         auto-revert-stop-on-user-input nil
         ;; Only prompts for confirmation when buffer is unsaved.
-        revert-without-query (list "."))
-
-  (defun +auto-revert-buffer-h (&rest _)
-    "Auto revert current buffer when it is stale."
-    (unless (or (active-minibuffer-window)
-                (and (not auto-revert-remote-files)
-                     buffer-file-name
-                     (file-remote-p buffer-file-name)))
-      (let ((auto-revert-mode t))
-        (auto-revert-handler))))
-
-  (defun +auto-revert-window-buffer-h (frame-or-window &rest _)
-    "Auto revert buffer(s) affected by `window-buffer-change-functions'.
-Global `window-buffer-change-functions' receives a frame; buffer-local hooks
-receive a window."
-    (cond
-     ((window-live-p frame-or-window)
-      (with-current-buffer (window-buffer frame-or-window)
-        (+auto-revert-buffer-h)))
-     ((frame-live-p frame-or-window)
-      (dolist (win (window-list frame-or-window 'no-minibuf))
-        (with-current-buffer (window-buffer win)
-          (+auto-revert-buffer-h))))))
-
-  (defun +auto-revert-selected-window-h (&optional frame)
-    "Auto revert the selected window's buffer in FRAME."
-    (let ((win (frame-selected-window (or frame (selected-frame)))))
-      (when (window-live-p win)
-        (with-current-buffer (window-buffer win)
-          (+auto-revert-buffer-h)))))
-
-  (defun +auto-revert-visible-buffers-h (&rest _)
-    "Auto revert visible stale buffers."
-    (dolist (buffer (delete-dups (mapcar #'window-buffer (window-list-1 nil 'no-minibuf t))))
-      (with-current-buffer buffer
-        (+auto-revert-buffer-h))))
-
-  (defun +auto-revert-after-focus-h (&rest _)
-    "Auto revert visible stale buffers when any frame gains focus."
-    (when (seq-some #'frame-focus-state (frame-list))
-      (+auto-revert-visible-buffers-h)))
-
-  (define-minor-mode +auto-revert-mode
-    "A lazy alternative to `global-auto-revert-mode'."
-    :global t
-    :group 'editing
-    (when global-auto-revert-mode
-      (setq +auto-revert-mode nil))
-    (when +auto-revert-mode
-      (remove-hook 'find-file-hook #'+auto-revert-mode))
-    (let ((fn (if +auto-revert-mode #'add-hook #'remove-hook)))
-      (funcall fn 'window-buffer-change-functions #'+auto-revert-window-buffer-h)
-      (funcall fn 'window-selection-change-functions #'+auto-revert-selected-window-h)
-      (funcall fn 'after-save-hook #'+auto-revert-visible-buffers-h)
-      (funcall fn 'server-switch-hook #'+auto-revert-buffer-h))
-    ;; `after-focus-change-function' replaces the obsolete `focus-in-hook'
-    ;; (obsolete since Emacs 27.1).  It is a function variable, not a hook, so
-    ;; it cannot go through add-hook/remove-hook above; this pair adds and
-    ;; removes our function on the same terms, keeping whichever function was
-    ;; there before.
-    (if +auto-revert-mode
-        (add-function :after after-focus-change-function
-                      #'+auto-revert-after-focus-h)
-      (remove-function after-focus-change-function
-                       #'+auto-revert-after-focus-h))))
+        revert-without-query (list ".")))
 #+end_src
 
 *** The =init-emacs-edit.el= section for ~delete-trailing-whitespace-mode~
@@ -6335,13 +6241,9 @@ README：「automatically preview in a side window the file at point in Dired bu
 
 *** The =init-emacs-prog.el= section for ~compile~
 
-内置的编译前端：跑一条命令，把输出收进一个 compilation buffer，再用 ~compilation-error-regexp-alist~ 把输出里的文件名/行号变成可跳转的位置。这块的份量不在三条设置上，而在 ~+compilation-flymake-*~ 那一串函数——内置没有「编译错误 → 项目级 lint 面板」这条路，所以这里自己接了一条。
+内置的编译前端：跑一条命令，把输出收进一个 compilation buffer，再用 ~compilation-error-regexp-alist~ 把输出里的文件名/行号变成可跳转的位置；浏览错误直接用原生的 ~M-g n~ / ~M-g p~（~next-error~ / ~previous-error~），不再自建「编译错误 → Flymake 面板」的桥接。
 
-链路是：~compilation-finish-functions~ 触发 → 从 compilation buffer 已解析的 message 缓存里收集诊断（靠 ~compilation-message~ 这个 text property，不重新解析文本）→ 用 ~flymake-make-diagnostic~ 造诊断 → 两份分发：全项目的塞进 ~flymake-list-only-diagnostics~，所以没有打开的文件的错误也能在 ~C-c f p~ 里看到；本 buffer 的那份由注册成 buffer-local backend 的 ~+compilation-flymake-backend~ 交回 ~flymake~。
-
-三个必须写明的细节：~+compilation-flymake--message-start~ 存在的原因是 compilation 的 text property 可能只盖住一次完整匹配里的一个超链接，所以要回到 parser 的 regexp 找回整段；类型 0（信息性）的位置不算独立诊断，而是算进前一条警告/错误的文本范围；~+compilation-flymake--publish-project-diagnostics~ 每次先按 ~+compilation-flymake~ 这个 data 标记把自己上一次写的条目摘掉再写，否则会叠加。
-
-另两条 hook 一件限流、一件上色：~+compilation--truncate-buffer-h~ 只在 buffer 超过 80 × ~comint-buffer-maximum-size~ 时才调 ~comint-truncate-buffer~（临时抬高 GC 阈值、~with-silent-modifications~），~ansi-color-compilation-filter~（Emacs 28+ 内置）负责把 compilation 输出里的 ANSI 转义序列上色。三条设置都是改动：~compilation-always-kill t~（默认 nil，重新编译前先杀旧进程）、~compilation-ask-about-save nil~（默认 t，编译前静默保存）、~compilation-scroll-output 'first-error~（默认 nil，滚到第一个错误就停）。
+两条 hook 一件限流、一件上色：~+compilation--truncate-buffer-h~ 只在 buffer 超过 80 × ~comint-buffer-maximum-size~ 时才调 ~comint-truncate-buffer~（临时抬高 GC 阈值、~with-silent-modifications~），~ansi-color-compilation-filter~（Emacs 28+ 内置）负责把 compilation 输出里的 ANSI 转义序列上色。三条设置都是改动：~compilation-always-kill t~（默认 nil，重新编译前先杀旧进程）、~compilation-ask-about-save nil~（默认 t，编译前静默保存）、~compilation-scroll-output 'first-error~（默认 nil，滚到第一个错误就停）。
 
 + 包名（Emacs 内置）：~compile~
 + Git 仓库：
@@ -6352,142 +6254,6 @@ README：「automatically preview in a side window the file at point in Dired bu
 
 ;; [compile]
 (use-package compile
-  :preface
-  (defvar +compilation-flymake-diagnostics nil
-    "Flymake diagnostics parsed from the latest compilation buffer.")
-
-  (defun +compilation-flymake--file (location)
-    "Return the file named by compilation LOCATION."
-    (let* ((file-struct (compilation--loc->file-struct location))
-           (file-spec (compilation--file-struct->file-spec file-struct))
-           (file (car file-spec)))
-      (if (bufferp file)
-          (buffer-file-name file)
-        (compilation--expand-fn
-         (or (cadr file-spec) default-directory)
-         (format (or (car (compilation--file-struct->formats file-struct))
-                     "%s")
-                 file)))))
-
-  (defun +compilation-flymake--message-start (message position)
-    "Return the beginning of parsed MESSAGE around POSITION.
-Compilation text properties may cover only a hyperlink inside the full
-parser match, so recover the complete match from MESSAGE's parser rule."
-    (let* ((rule (compilation--message->rule message))
-           (item (and rule
-                      (cdr (assq rule compilation-error-regexp-alist-alist))))
-           (regexp (car-safe item)))
-      (or (and (stringp regexp)
-               (save-excursion
-                 (goto-char position)
-                 (end-of-line)
-                 (when (and (re-search-backward regexp nil t)
-                            (<= (match-beginning 0) position)
-                            (<= position (match-end 0)))
-                   (match-beginning 0))))
-          (save-excursion
-            (goto-char position)
-            (line-beginning-position)))))
-
-  (defun +compilation-flymake--collect ()
-    "Convert the current compilation buffer's parsed message cache."
-    (save-excursion
-      (let ((entries
-             (progn
-               (goto-char (point-min))
-               (cl-loop
-                with seen = (make-hash-table :test #'eq)
-                for match = (text-property-search-forward
-                             'compilation-message nil nil t)
-                while match
-                for message = (prop-match-value match)
-                for location = (compilation--message->loc message)
-                for type = (compilation--message->type message)
-                for position = (+compilation-flymake--message-start
-                                message (prop-match-beginning match))
-                ;; Informational locations usually provide context for the
-                ;; preceding warning or error, rather than a separate
-                ;; diagnostic.  Keep them in that diagnostic's text range.
-                unless (or (zerop type) (gethash message seen))
-                collect (progn
-                          (puthash message t seen)
-                          (vector location type position))))))
-        (cl-loop
-         for tail on entries
-         for entry = (car tail)
-         for next = (cadr tail)
-         for location = (aref entry 0)
-         for type = (aref entry 1)
-         for position = (aref entry 2)
-         for end = (if next (aref next 2) (point-max))
-         for file = (+compilation-flymake--file location)
-         when (stringp file)
-         collect
-         (flymake-make-diagnostic
-          file
-          (cons (or (compilation--loc->line location) 1)
-                (compilation--loc->col location))
-          nil
-          (if (= type 1) 'flymake-warning 'flymake-error)
-          (save-excursion
-            (goto-char position)
-            (string-trim
-             (buffer-substring-no-properties
-              (line-beginning-position) end)))
-          '+compilation-flymake)))))
-
-  (defun +compilation-flymake--publish-project-diagnostics ()
-    "Replace Compilation-owned project diagnostics."
-    (setq flymake-list-only-diagnostics
-          (cl-loop for (file . diagnostics) in flymake-list-only-diagnostics
-                   for others = (cl-remove '+compilation-flymake diagnostics
-                                           :key #'flymake-diagnostic-data)
-                   when others collect (cons file others)))
-    (dolist (diagnostic +compilation-flymake-diagnostics)
-      (push diagnostic
-            (alist-get (flymake-diagnostic-buffer diagnostic)
-                       flymake-list-only-diagnostics nil nil #'equal))))
-
-  (defun +compilation-flymake-backend (report-fn &rest _args)
-    "Report compilation diagnostics belonging to the current buffer.
-Diagnostics for all files are published separately for project listings."
-    (let (diagnostics)
-      (dolist (cached +compilation-flymake-diagnostics)
-        (let ((diag-file (flymake-diagnostic-buffer cached)))
-          (when (and buffer-file-name
-                     (stringp diag-file)
-                     (file-equal-p buffer-file-name diag-file))
-            (when-let* ((position (flymake-diagnostic-beg cached))
-                        (region (flymake-diag-region
-                                 (current-buffer)
-                                 (car position) (cdr position))))
-              (push (flymake-make-diagnostic
-                     (current-buffer) (car region) (cdr region)
-                     (flymake-diagnostic-type cached)
-                     (flymake-diagnostic-message cached))
-                    diagnostics)))))
-      (funcall report-fn (nreverse diagnostics))))
-
-  (defun +compilation-flymake-finish-h (buffer _status)
-    "Publish the parsed messages from compilation BUFFER."
-    (when (and (buffer-live-p buffer)
-               (eq (buffer-local-value 'major-mode buffer) 'compilation-mode))
-      (require 'flymake)
-      (let ((old-files (mapcar #'flymake-diagnostic-buffer
-                               +compilation-flymake-diagnostics)))
-        (setq +compilation-flymake-diagnostics
-              (with-current-buffer buffer
-                (+compilation-flymake--collect)))
-        (+compilation-flymake--publish-project-diagnostics)
-        (dolist (file (delete-dups
-                       (append old-files
-                               (mapcar #'flymake-diagnostic-buffer
-                                       +compilation-flymake-diagnostics))))
-          (when-let* ((source (and (stringp file) (find-buffer-visiting file))))
-            (with-current-buffer source
-              (when flymake-mode
-                (flymake-start))))))))
-
   :config
   (setq compilation-always-kill t       ; kill compilation process before starting another
         compilation-ask-about-save nil  ; save all buffers on `compile'
@@ -6507,9 +6273,7 @@ Diagnostics for all files are published separately for project listings."
           (with-silent-modifications
             (comint-truncate-buffer))))))
 
-  (add-hook 'compilation-filter-hook #'ansi-color-compilation-filter)
-
-  (add-hook 'compilation-finish-functions #'+compilation-flymake-finish-h))
+  (add-hook 'compilation-filter-hook #'ansi-color-compilation-filter))
 #+end_src
 
 *** The =init-emacs-prog.el= section for ~comment-empty-lines~
@@ -6754,7 +6518,7 @@ README：「~Dape~ is a debug adapter client for Emacs. The debug adapter protoc
 内置的即时语法检查：docstring 的说法是它「collects diagnostic information from multiple sources, called backends, and visually annotates the buffer」。本配置在这里定的是「谁有资格当 backend」这条规则，以及一处 Emacs 31 的适配。
 
 ~+flymake-mode-h~ 挂在 ~prog-mode~ 上，首先通过 ~+hidden-buffer-p~ 跳过内部隐藏 buffer（避免在 Org
-源码块着色等不可见缓冲区中常驻 Flymake 并持续堆积 ~flymake--recent-changes~），然后按顺序处理 backend：先对 eglot 名单里的 mode 摘掉原生 backend（~rust-ts-flymake~、~flymake-cc~、~python-flymake~），再把自己那两个（~hl-todo-flymake~、~+compilation-flymake-backend~）加进 buffer-local 的 ~flymake-diagnostic-functions~，最后才 ~flymake-mode 1~。不先摘，异步 checker 会在 Eglot 接管之后继续报旧结果。
+源码块着色等不可见缓冲区中常驻 Flymake 并持续堆积 ~flymake--recent-changes~），然后按顺序处理 backend：先对 eglot 名单里的 mode 摘掉原生 backend（~rust-ts-flymake~、~flymake-cc~、~python-flymake~），再把自己那个（~hl-todo-flymake~）加进 buffer-local 的 ~flymake-diagnostic-functions~，最后才 ~flymake-mode 1~。不先摘，异步 checker 会在 Eglot 接管之后继续报旧结果。
 
 键位给了一组前缀：~C-c f ]~ / ~C-c f [~ 上下一个错、~C-c f b~ 本 buffer 诊断列表、~C-c f p~ 项目级列表。两处 fringe 的 ~<mouse-1>~ 被置 nil：左 fringe 在 31.1 里默认是 ~flymake-show-buffer-diagnostics~，点一下就会让诊断列表抢焦点，所以关掉；右 fringe 本来没绑，写 nil 是防止将来意外绑上。~flymake-show-diagnostics-at-end-of-line 'short~（默认 nil）在行尾显示短标记。
 
@@ -6784,8 +6548,7 @@ separate argument, although the command accepts only one."
       (when (memq major-mode +eglot-auto-start-modes)
         (dolist (backend '(rust-ts-flymake flymake-cc python-flymake))
           (remove-hook 'flymake-diagnostic-functions backend t)))
-      (dolist (backend '(hl-todo-flymake +compilation-flymake-backend))
-        (add-hook 'flymake-diagnostic-functions backend nil t))
+      (add-hook 'flymake-diagnostic-functions #'hl-todo-flymake nil t)
       (flymake-mode 1)))
   :hook ((prog-mode . +flymake-mode-h))
   :bind (("C-c f ]" . flymake-goto-next-error)
@@ -8514,7 +8277,7 @@ stage/unstage——也就是通常说的「source control gutter indicators」�
 ~after-change-functions~ / ~after-revert-hook~ / ~vc-checkin-hook~，因此不再给 ~vc-refresh-state~ 加冗余
 advice（首次打开文件时在 ~+diff-hl-enable-once~ 里补一次 ~diff-hl-update-once~ 即可覆盖深度 -90
 先于 ~vc-mode~ 的边界情况）；另接两根线：~after-focus-change-function~（仅在失焦到聚焦的边沿触发，
-并经防抖 ~diff-hl-update-once~ 与 ~+auto-revert-after-focus-h~ 合并刷新）以及 ~magit-post-refresh-hook~
+并经防抖 ~diff-hl-update-once~）以及 ~magit-post-refresh-hook~
 （放在 ~with-eval-after-load 'magit~ 里，没装 Magit 就不挂）。
 （此前还有一条对 ~ws-butler-after-save~ 的 advice；改用内置 ~delete-trailing-whitespace-mode~ 后保存前清理空白、保存后不再改写 buffer，已移除该 advice。）
 
@@ -8572,8 +8335,7 @@ advice（首次打开文件时在 ~+diff-hl-enable-once~ 里补一次 ~diff-hl-u
   (with-eval-after-load 'magit
     (add-hook! magit-post-refresh-hook #'diff-hl-magit-post-refresh))
 
-  ;; Update on unfocused -> focused transitions only, coalescing via
-  ;; `diff-hl-update-once' with any revert triggered by `+auto-revert-after-focus-h'.
+  ;; Update on unfocused -> focused transitions only, via `diff-hl-update-once'.
   (defvar +diff-hl--frame-focused-p nil)
   (defun +diff-hl-update-after-focus-change ()
     (let ((focused (and (seq-some #'frame-focus-state (frame-list)) t)))

@@ -66,8 +66,7 @@
   (with-eval-after-load 'magit
     (add-hook! magit-post-refresh-hook #'diff-hl-magit-post-refresh))
 
-  ;; Update on unfocused -> focused transitions only, coalescing via
-  ;; `diff-hl-update-once' with any revert triggered by `+auto-revert-after-focus-h'.
+  ;; Update on unfocused -> focused transitions only, via `diff-hl-update-once'.
   (defvar +diff-hl--frame-focused-p nil)
   (defun +diff-hl-update-after-focus-change ()
     (let ((focused (and (seq-some #'frame-focus-state (frame-list)) t)))

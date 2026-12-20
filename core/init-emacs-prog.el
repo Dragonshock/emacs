@@ -2,142 +2,6 @@
 
 ;; [compile]
 (use-package compile
-  :preface
-  (defvar +compilation-flymake-diagnostics nil
-    "Flymake diagnostics parsed from the latest compilation buffer.")
-
-  (defun +compilation-flymake--file (location)
-    "Return the file named by compilation LOCATION."
-    (let* ((file-struct (compilation--loc->file-struct location))
-           (file-spec (compilation--file-struct->file-spec file-struct))
-           (file (car file-spec)))
-      (if (bufferp file)
-          (buffer-file-name file)
-        (compilation--expand-fn
-         (or (cadr file-spec) default-directory)
-         (format (or (car (compilation--file-struct->formats file-struct))
-                     "%s")
-                 file)))))
-
-  (defun +compilation-flymake--message-start (message position)
-    "Return the beginning of parsed MESSAGE around POSITION.
-Compilation text properties may cover only a hyperlink inside the full
-parser match, so recover the complete match from MESSAGE's parser rule."
-    (let* ((rule (compilation--message->rule message))
-           (item (and rule
-                      (cdr (assq rule compilation-error-regexp-alist-alist))))
-           (regexp (car-safe item)))
-      (or (and (stringp regexp)
-               (save-excursion
-                 (goto-char position)
-                 (end-of-line)
-                 (when (and (re-search-backward regexp nil t)
-                            (<= (match-beginning 0) position)
-                            (<= position (match-end 0)))
-                   (match-beginning 0))))
-          (save-excursion
-            (goto-char position)
-            (line-beginning-position)))))
-
-  (defun +compilation-flymake--collect ()
-    "Convert the current compilation buffer's parsed message cache."
-    (save-excursion
-      (let ((entries
-             (progn
-               (goto-char (point-min))
-               (cl-loop
-                with seen = (make-hash-table :test #'eq)
-                for match = (text-property-search-forward
-                             'compilation-message nil nil t)
-                while match
-                for message = (prop-match-value match)
-                for location = (compilation--message->loc message)
-                for type = (compilation--message->type message)
-                for position = (+compilation-flymake--message-start
-                                message (prop-match-beginning match))
-                ;; Informational locations usually provide context for the
-                ;; preceding warning or error, rather than a separate
-                ;; diagnostic.  Keep them in that diagnostic's text range.
-                unless (or (zerop type) (gethash message seen))
-                collect (progn
-                          (puthash message t seen)
-                          (vector location type position))))))
-        (cl-loop
-         for tail on entries
-         for entry = (car tail)
-         for next = (cadr tail)
-         for location = (aref entry 0)
-         for type = (aref entry 1)
-         for position = (aref entry 2)
-         for end = (if next (aref next 2) (point-max))
-         for file = (+compilation-flymake--file location)
-         when (stringp file)
-         collect
-         (flymake-make-diagnostic
-          file
-          (cons (or (compilation--loc->line location) 1)
-                (compilation--loc->col location))
-          nil
-          (if (= type 1) 'flymake-warning 'flymake-error)
-          (save-excursion
-            (goto-char position)
-            (string-trim
-             (buffer-substring-no-properties
-              (line-beginning-position) end)))
-          '+compilation-flymake)))))
-
-  (defun +compilation-flymake--publish-project-diagnostics ()
-    "Replace Compilation-owned project diagnostics."
-    (setq flymake-list-only-diagnostics
-          (cl-loop for (file . diagnostics) in flymake-list-only-diagnostics
-                   for others = (cl-remove '+compilation-flymake diagnostics
-                                           :key #'flymake-diagnostic-data)
-                   when others collect (cons file others)))
-    (dolist (diagnostic +compilation-flymake-diagnostics)
-      (push diagnostic
-            (alist-get (flymake-diagnostic-buffer diagnostic)
-                       flymake-list-only-diagnostics nil nil #'equal))))
-
-  (defun +compilation-flymake-backend (report-fn &rest _args)
-    "Report compilation diagnostics belonging to the current buffer.
-Diagnostics for all files are published separately for project listings."
-    (let (diagnostics)
-      (dolist (cached +compilation-flymake-diagnostics)
-        (let ((diag-file (flymake-diagnostic-buffer cached)))
-          (when (and buffer-file-name
-                     (stringp diag-file)
-                     (file-equal-p buffer-file-name diag-file))
-            (when-let* ((position (flymake-diagnostic-beg cached))
-                        (region (flymake-diag-region
-                                 (current-buffer)
-                                 (car position) (cdr position))))
-              (push (flymake-make-diagnostic
-                     (current-buffer) (car region) (cdr region)
-                     (flymake-diagnostic-type cached)
-                     (flymake-diagnostic-message cached))
-                    diagnostics)))))
-      (funcall report-fn (nreverse diagnostics))))
-
-  (defun +compilation-flymake-finish-h (buffer _status)
-    "Publish the parsed messages from compilation BUFFER."
-    (when (and (buffer-live-p buffer)
-               (eq (buffer-local-value 'major-mode buffer) 'compilation-mode))
-      (require 'flymake)
-      (let ((old-files (mapcar #'flymake-diagnostic-buffer
-                               +compilation-flymake-diagnostics)))
-        (setq +compilation-flymake-diagnostics
-              (with-current-buffer buffer
-                (+compilation-flymake--collect)))
-        (+compilation-flymake--publish-project-diagnostics)
-        (dolist (file (delete-dups
-                       (append old-files
-                               (mapcar #'flymake-diagnostic-buffer
-                                       +compilation-flymake-diagnostics))))
-          (when-let* ((source (and (stringp file) (find-buffer-visiting file))))
-            (with-current-buffer source
-              (when flymake-mode
-                (flymake-start))))))))
-
   :config
   (setq compilation-always-kill t       ; kill compilation process before starting another
         compilation-ask-about-save nil  ; save all buffers on `compile'
@@ -157,9 +21,7 @@ Diagnostics for all files are published separately for project listings."
           (with-silent-modifications
             (comint-truncate-buffer))))))
 
-  (add-hook 'compilation-filter-hook #'ansi-color-compilation-filter)
-
-  (add-hook 'compilation-finish-functions #'+compilation-flymake-finish-h))
+  (add-hook 'compilation-filter-hook #'ansi-color-compilation-filter))
 
 ;; [comment] comment over empty lines
 (setq comment-empty-lines t)
@@ -320,8 +182,7 @@ separate argument, although the command accepts only one."
       (when (memq major-mode +eglot-auto-start-modes)
         (dolist (backend '(rust-ts-flymake flymake-cc python-flymake))
           (remove-hook 'flymake-diagnostic-functions backend t)))
-      (dolist (backend '(hl-todo-flymake +compilation-flymake-backend))
-        (add-hook 'flymake-diagnostic-functions backend nil t))
+      (add-hook 'flymake-diagnostic-functions #'hl-todo-flymake nil t)
       (flymake-mode 1)))
   :hook ((prog-mode . +flymake-mode-h))
   :bind (("C-c f ]" . flymake-goto-next-error)
