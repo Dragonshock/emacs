@@ -1335,11 +1335,8 @@ kill-ring 里带属性的字符串会显著撑大历史文件。
                   diff-hl-mode
                   display-fill-column-indicator-mode
                   hl-line-mode
-                  indent-bars-mode
                   flyspell-mode
-                  ligature-mode
                   prettify-symbols-mode
-                  symbol-overlay-mode
                   whitespace-mode))
     (add-to-list 'so-long-minor-modes mode))
 
@@ -2374,30 +2371,6 @@ Emacs 30 起 ~which-key~ 随 Emacs 分发（内置包，不必从 MELPA 装）�
 + Git 仓库：
   - GitHub：<https://github.com/emacs-mirror/emacs>（源码随 Emacs 自带）
 
-*** The =init-emacs-core.el= section for ~tmr~
-
-~tmr~ 用便于输入的记法设置 timer，提供一批命令与一个表格视图；作者把名字解释成 "TMR May Ring;
-Timer Must Run"。
-
-~C-c T~ 挂 ~tmr-prefix-map~，之后所有 timer 操作都在这个前缀下；通知优先级设成 ~normal~，
-~tmr-description-list~ 指向 ~tmr-description-history~——那个变量在 ~savehist~ 那里已经被点名保
-存，所以描述历史跨 session 保留。
-
-+ 包名（GNU ELPA）：~tmr~
-+ Git 仓库：
-  - GitHub：<https://github.com/protesilaos/tmr>
-  - GitLab：<https://gitlab.com/protesilaos/tmr>
-
-#+begin_src emacs-lisp :tangle core/init-emacs-core.el :mkdirp yes
-;; [tmr] Set timers
-(use-package tmr
-  :straight t
-  :bind ("C-c T" . tmr-prefix-map)
-  :config
-  (+setopt! tmr-notification-urgency 'normal)
-  (setq tmr-description-list 'tmr-description-history))
-#+end_src
-
 *** The =init-emacs-core.el= section for the ~server~
 
 终端不是第二个 Emacs。这一节把使用形态钉死：ghostty 里跑的从来不是另一个完整 init 的 ~emacs -nw~，而是
@@ -3161,7 +3134,7 @@ non-nil (during `tty-setup-hook'), skip eager face recalculation because
 ** The =init-emacs-ui.el= module
 
 帧与显示层的开关都在这里：重绘与光标、行号、fringe 位图、像素级尺寸、minibuffer 的显示细节、字体与
-fallback、鼠标滚动、window-divider、连字。终端图形（~kitty-graphics~）随 2026-11-25
+fallback、鼠标滚动、window-divider。终端图形（~kitty-graphics~）随 2026-11-25
 的 stock-TUI 收窄整节删除，理由见 ~init-emacs-core~ 的「Removed: kkp」移除记录。它们彼此独立，所以下面按原代码里
 ~;; [feature]~ 注释的顺序一节一件；唯一有内部先后的是字体那一节——它要在第一个帧建好之后才成
 立。颜色不归这里管：主题在 ~init-emacs-theme~，本节只管骨架。
@@ -3202,33 +3175,17 @@ fontification（docstring 说它类似 ~fast-but-imprecise-scrolling~，但只�
 ~display-line-numbers-type~ 设成 ~relative~ 时当前行显示绝对行号、其余行显示与当前行的距离，所以
 ~M-g M-g~ 之前不必先算行差；~column-number-mode~ 在模式行里补一列列号。
 
-全局打开之后要有例外，做法是在那些 major mode 的 hook 里显式调
-~(display-line-numbers-mode -1)~。它的语义不是「开了再关」——被全局化模式这样关过的 buffer 会被
-永久跳过（Emacs ≥ 24.1 的行为），所以这一条表达的是「这些 mode 里永不出现行号」。名单里包含
-telega、elfeed、mu4e 与 ghostel 等流式/阅读界面（行号没有意义，还会随刷新抖动），以及
-~org-mode~、~markdown-ts-mode~、~markdown-mode~ 写作缓冲（正文档按视觉折行阅读，不需要左侧行号）。
+不再全局打开，只在编程（~prog-mode~）与配置文件（~conf-mode~）两类 buffer 里按需开启：行号对代码是
+导航辅助，对阅读/写作/流式界面（telega、elfeed、mu4e、Org、Markdown）只是白占一列，还随刷新抖动。
+用 opt-in 而不是全局模式 + 黑名单，也省掉了 `global-display-line-numbers-mode` 那条「显式关过的
+buffer 永久跳过」语义带来的 15 个 hook。
 
 #+begin_src emacs-lisp :tangle core/init-emacs-ui.el :mkdirp yes
-;; [Line & column numbers] relative line numbers, plus column number in mode-line
+;; [Line & column numbers] relative line numbers in code buffers only
 (+setopt! display-line-numbers-type 'relative)
-(global-display-line-numbers-mode 1)
+(add-hook 'prog-mode-hook #'display-line-numbers-mode)
+(add-hook 'conf-mode-hook #'display-line-numbers-mode)
 (column-number-mode 1)
-
-;; Reading/chat UIs and prose writing buffers (Org/Markdown) get no line numbers.
-;; An explicit (display-line-numbers-mode -1) in a major mode's hook makes the
-;; globalized mode skip that buffer for good (Emacs >= 24.1), so this reads as
-;; "never on" rather than "on, then off".
-(defun +line-numbers-off-h ()
-  "Turn off display-line-numbers-mode in the current buffer."
-  (display-line-numbers-mode -1))
-
-(add-hook! (telega-chat-mode-hook telega-root-mode-hook telega-image-mode-hook
-                                  telega-webpage-mode-hook elfeed-search-mode-hook elfeed-show-mode-hook
-                                  elfeed-tree-mode-hook mu4e-main-mode-hook mu4e-headers-mode-hook
-                                  mu4e-view-mode-hook mu4e-compose-mode-hook mu4e-raw-view-mode-hook
-                                  ghostel-mode-hook org-mode-hook markdown-ts-mode-hook
-                                  markdown-mode-hook)
-  #'+line-numbers-off-h)
 #+end_src
 
 *** The =init-emacs-ui.el= section for fringe and continuation indicators
@@ -3490,60 +3447,6 @@ daemon 启动时没有窗口可画。
 (add-hook! window-setup-hook #'window-divider-mode)
 #+end_src
 
-*** The =init-emacs-ui.el= section for ~ligature~
-
-~ligature~ 把普通字符序列（~->~、~=>~、~<!--~ 这些）映射成字体里的连字，并且按 major mode 控制生
-效范围——README 说得很清楚：连字是字体特性，这个包负责的是「在哪些 mode 里触发」。
-
-本配置只在 ~prog-mode~ 打开它，连字表按箭头、标签、运算符、注释四组抄自上游示例（注释里写的是
-MonoLisaCode，实际字体是 PragmataPro Liga，表没动）。Org 必须排除在外：Org 用 text properties 把强
-调定界符藏起来，连字仍可能把「看不见的定界符」和可见内容合成一个字形，于是 ==path/**== 的结尾会漏
-出半个定界符。这是少数「渲染层的问题只能在配置层绕开」的例子。
-
-+ 包名（MELPA）：~ligature~
-+ Git 仓库：
-  - GitHub：<https://github.com/mickeynp/ligature.el>
-
-#+begin_src emacs-lisp :tangle core/init-emacs-ui.el :mkdirp yes
-;; [ligature] ligature support for Emacs
-(use-package ligature
-  :straight t
-  ;; Org hides emphasis delimiters with text properties.  Font ligatures can
-  ;; still shape those invisible delimiters together with visible content
-  ;; (for example, the final `*=' in `=path/**='), leaking part of the hidden
-  ;; delimiter into the rendered glyph.  Keep ligatures out of Org buffers, and
-  ;; skip TTY frames where font ligatures cannot render.
-  :preface
-  (defun +ligature-mode-maybe ()
-    "Enable `ligature-mode' only on graphical frames."
-    (when (display-graphic-p)
-      (ligature-mode 1)))
-  :hook (prog-mode . +ligature-mode-maybe)
-  :config
-  ;; Enable MonoLisaCode ligatures in programming modes
-  (ligature-set-ligatures '(prog-mode)
-                          '(;; Arrows
-                            "<-" "<--" "<---" "<<-" "<-<" "->" "->>" "-->"
-                            "--->" ">->" "<->" "<-->" "<--->" "<---->"
-                            "<=" "<==" "<===" "<<=" "<=<" "=>" "=>>" "==>"
-                            "===>" ">=>" "<=>" "<==>" "<===>" "<====>" ">>="
-                            "<~" "<~~" "<~~~" "<<~" "<~<" "~>" "~>>" "~~>"
-                            "~~~>" ">~>" "<~>" "<~~>" "<~~~>" "<~~~~>"
-                            ;; Tags and triangles
-                            "<!--" "<!---" "</" "/>" "</>" "<>" "<|" "<||"
-                            "<|||" "<|>" "|>" "||>" "|||>"
-                            ;; Equality, chaining, and centered operators
-                            "==" "===" "!=" "!==" "!===" ">=" "<<" "<<<" ">>" ">>>"
-                            ":=" ":-" ":+" "<*" "<*>" "*>" "+:" "-:" "=:"
-                            "<***>" "<:" ":>" "*-" "-*" "*=" "=*" "*+" "+*"
-                            "<:>" ">*" "*<" "::=" ":<" ">:" "~=" "~-" "-~"
-                            ;; Comments, punctuation, and connected runs
-                            "/*" "*/" "::" ":::" "!!" "!!." ".." "..." ".?"
-                            "?:" "?." "??" ";;" "||" "|||" "//" "///" "\\\\"
-                            "+++" "++++" "---" "----" "___" "____" "###" "####"
-                            "~~~" "~~~~")))
-#+end_src
-
 *** The =init-emacs-ui.el= section for ~frame-title-format~
 
 ~frame-title-format~ 决定窗口管理器标题栏显示什么，值是一个 mode-line 风格的模板。这里用
@@ -3683,9 +3586,10 @@ if (bid) {
 ** The =init-emacs-highlight.el= module
 
 高亮类 minor mode 的问题不是装哪一个，而是同时开几个：~hl-line~ 给当前行底色，~hl-todo~ 给注释里
-的关键字上色，~symbol-overlay~ 给同一符号上色，~whitespace~ 标出坏空白，再加就开始互相遮盖，因此
-只保留这几个互不重叠的高亮。另有一条跨模块约定：这里新增的全局高亮 mode 要同步进
-~init-emacs-core~ 的 ~so-long-minor-modes~ 名单，否则碰到压缩成一行的 JS 文件会被高亮拖死。
+的关键字上色，~whitespace~ 标出坏空白，再加就开始互相遮盖，因此只保留这几个互不重叠的高亮。
+临时高亮光标下符号不再引入第三方包，直接用内置 hi-lock（~M-s h .~ 等）即可。另有一条跨模块约定：
+这里新增的全局高亮 mode 要同步进 ~init-emacs-core~ 的 ~so-long-minor-modes~ 名单，否则碰到压缩成
+一行的 JS 文件会被高亮拖死。
 
 *** The =init-emacs-highlight.el= section for ~hl-line~
 
@@ -3693,8 +3597,8 @@ if (bid) {
 buffer 都打开。它默认高亮整行，~hl-line-sticky-flag~ 决定是否在所有窗口里都亮。
 
 这里把 ~hl-line-range-function~ 改成「从行尾到下一行行首」——只盖住那个换行符。配合主题给
-~hl-line~ 的 ~:extend t~，底色只出现在行尾之后的空白区，正文自己的 face（whitespace、flymake、
-symbol-overlay 之类）不会被盖掉。同一处的 ~hl-line-sticky-flag nil~ 其实是照抄来的：docstring 明说
+~hl-line~ 的 ~:extend t~，底色只出现在行尾之后的空白区，正文自己的 face（whitespace、flymake
+之类）不会被盖掉。同一处的 ~hl-line-sticky-flag nil~ 其实是照抄来的：docstring 明说
 它在 global 模式下无效，global 模式看的是 ~global-hl-line-sticky-flag~。
 
 + 包名（Emacs 内置）：~hl-line~
@@ -3853,15 +3757,14 @@ face，~hl-todo-require-punctuation t~ 则要求那个冒号必须存在，于�
 ~pulse-momentary-highlight-region~ 高亮一段，都在下一条命令前消失。它本身没有模式，只有一个 overlay
 加一个定时器，由 ~pulse-delay~ 与 ~pulse-iterations~ 控制节奏。
 
-本配置把它用成「跳转之后给个视觉落点」的统一出口，跳转类命令不再各写各的 ~recenter~。四个 advice 分
-工明确：~+pulse-momentary-line~ 挂在「换了位置但不一定是跳转」的命令上（recenter、other-window、
-switch-to-buffer、aw-select、windmove、tab-bar-select-tab），只脉冲不 recenter；
-~+recenter-and-pulse~ 与 ~+recenter-and-pulse-line~ 挂在真正的跳转之后（pop-to-mark-command、
-pop-global-mark、symbol-overlay-basic-jump、compile-goto-error），先 recenter 再脉冲；
+本配置把它用成「跳转之后给个视觉落点」的统一出口，跳转类命令不再各写各的 ~recenter~。三个 advice 分
+工明确：~+recenter-and-pulse~ 与 ~+recenter-and-pulse-line~ 挂在真正的跳转之后
+（pop-to-mark-command、pop-global-mark、compile-goto-error），先 recenter 再脉冲；
 ~+pulse-window-local-a~ 是 ~:around~ advice，把 overlay 绑到当时选中的窗口，避开别的窗口一起闪——
-overlay 默认在所有显示同一 buffer 的窗口里都可见。hook 一侧，~xref-after-jump~（覆盖 dumb-jump、
-LSP 等所有 xref 跳转；原先用的 ~dumb-jump-after-jump~ 只被 dumb-jump 旧式命令 run，xref 跳转不触
-发）与 ~imenu-after-jump~ 走 ~+recenter-and-pulse~，bookmark、magit-diff、next-error 走
+overlay 默认在所有显示同一 buffer 的窗口里都可见。高频的换窗口/换 buffer 命令（other-window、
+switch-to-buffer、recenter-top-bottom、windmove、tab-bar-select-tab）不再挂脉冲：每次切换都闪一
+下是噪声，而不是落点。hook 一侧，~xref-after-jump~（覆盖 LSP 等所有 xref 跳转）与
+~imenu-after-jump~ 走 ~+recenter-and-pulse~，bookmark、magit-diff、next-error 走
 ~+recenter-and-pulse-line~。
 
 数值上把脉冲从默认的 0.03 秒 × 10 次改成 0.2 秒 × 1 次：一次性、看得清。~M-SPC~ 手动触发；两个
@@ -3872,7 +3775,7 @@ pulse face 继承 ~region~ 但去掉背景色，免得闪的那一下太抢眼�
   - GitHub：<https://github.com/emacs-mirror/emacs>（源码随 Emacs 自带）
 
 #+begin_src emacs-lisp :tangle core/init-emacs-highlight.el :mkdirp yes
-;; [pulse] Highlight line at cursor after switching window
+;; [pulse] Highlight line after jumps
 (use-package pulse
   :custom-face
   (pulse-highlight-start-face ((t (:inherit region :background unspecified))))
@@ -3889,14 +3792,6 @@ pulse face 继承 ~region~ 但去掉背景色，免得闪的那一下太抢眼�
     (interactive)
     (pulse-momentary-highlight-one-line (point)))
 
-  (defadvice! +pulse-momentary-line (&rest _)
-    :after '(recenter-top-bottom
-             other-window switch-to-buffer
-             aw-select
-             windmove-do-window-select
-             tab-bar-select-tab)
-    (+pulse-line))
-
   (defadvice! +recenter-and-pulse (&rest _)
     :after '(pop-to-mark-command pop-global-mark)
     "Recenter and pulse the region or the current line."
@@ -3905,10 +3800,10 @@ pulse face 继承 ~region~ 但去掉背景色，免得闪的那一下太抢眼�
     (xref-pulse-momentarily))
 
   (defadvice! +recenter-and-pulse-line (&rest _)
-    :after '(symbol-overlay-basic-jump compile-goto-error)
+    :after '(compile-goto-error)
     "Recenter and pulse the current line."
     (recenter)
-    (+pulse-momentary-line))
+    (+pulse-line))
 
   ;; Pulse only in current window
   (defadvice! +pulse-window-local-a (fn &rest args)
@@ -3917,38 +3812,6 @@ pulse face 继承 ~region~ 但去掉背景色，免得闪的那一下太抢眼�
       (prog1 (apply fn args)
         (when (overlayp pulse-momentary-overlay)
           (overlay-put pulse-momentary-overlay 'window window))))))
-#+end_src
-
-*** The =init-emacs-highlight.el= section for ~symbol-overlay~
-
-README 说它用 overlay 高亮同一符号的所有出现（而不是 ~highlight-symbol~ 那种 font-lock 机制），并给
-这些高亮配一套操作键位：跳转、重命名、计数、查询替换。这个 fork 来自 ~roife~ 的仓库。
-
-本配置绑两组键：~C-c s~ 前缀下四个（~i~ 高亮光标下符号、~n~ / ~p~ 前后跳、~c~ 清全部），
-~symbol-overlay-map~ 里再补 ~R~（查询替换）、~?~（帮助）、~c~ 与 ~C~。挂 ~prog-mode~ 与
-~yaml-ts-mode~；~symbol-overlay-temp-highlight-on-region~ 打开后选中一段再操作也会临时高亮，这是它与
-「只高亮光标下符号」的区别。
-
-+ 包名（GitHub roife/symbol-overlay）：~symbol-overlay~
-+ Git 仓库：
-  - GitHub：<https://github.com/roife/symbol-overlay>
-
-#+begin_src emacs-lisp :tangle core/init-emacs-highlight.el :mkdirp yes
-;; [symbol-overlay] Highlight symbols
-(use-package symbol-overlay
-  :straight (:host github :repo "roife/symbol-overlay" :branch "master")
-  :bind (("C-c s i" . symbol-overlay-put)
-         ("C-c s n" . symbol-overlay-switch-forward)
-         ("C-c s p" . symbol-overlay-switch-backward)
-         ("C-c s c" . symbol-overlay-remove-all)
-         :map symbol-overlay-map
-         ("R" . symbol-overlay-query-replace)
-         ("?" . symbol-overlay-map-help)
-         ("c" . symbol-overlay-put)
-         ("C" . symbol-overlay-remove-all))
-  :hook (((prog-mode yaml-ts-mode) . symbol-overlay-mode))
-  :config
-  (setq symbol-overlay-temp-highlight-on-region t))
 #+end_src
 
 *** The =init-emacs-highlight.el= section to provide the feature
@@ -5477,34 +5340,6 @@ buffer 时在 header-line 显示红色警示条，替代原 ~sudo-edit-indicator
 (add-hook! (find-file-hook dired-mode-hook) #'+warn-root-buffer-h)
 #+end_src
 
-*** The =init-emacs-edit.el= section for ~dtrt-indent~
-
-~dtrt-indent~（Do The Right Thing）猜出文件原本用的缩进宽度并自动调整 Emacs 的设置，README 的定
-位是「编辑外来文件时更顺手」——不只是 2/4/8 这类常见偏移，它能猜出的范围更宽。
-
-本配置在 ~prog-mode~ 里通过 ~+dtrt-indent-mode-h~ 开启 ~dtrt-indent-mode~（借助 ~+hidden-buffer-p~
-跳过 Org 源码块着色等内部隐藏 buffer）。它与 ~editorconfig~ 是分工关系：~editorconfig~
-读项目里声明的规则，~dtrt-indent~ 在没有任何声明时从文件内容反推。
-
-+ 包名（MELPA）：~dtrt-indent~
-+ Git 仓库：
-  - GitHub：<https://github.com/jscheid/dtrt-indent>
-
-#+begin_src emacs-lisp :tangle core/init-emacs-edit.el :mkdirp yes
-;; [dtdr-indent] Detect indentation size
-(use-package dtrt-indent
-  :straight t
-  :preface
-  (defun +dtrt-indent-mode-h ()
-    "Enable `dtrt-indent-mode' in non-hidden buffers only."
-    (unless (+hidden-buffer-p)
-      (dtrt-indent-mode 1)))
-  :hook (prog-mode . +dtrt-indent-mode-h)
-  :config
-  ;; Cap scan depth from default 5000 lines for faster cold file opens.
-  (setq dtrt-indent-max-lines 1000))
-#+end_src
-
 *** The =init-emacs-edit.el= section for ~expreg~
 
 ~expreg~ 是 expand-region 的重写。README 说明三点区别：它一次性生成所有区域而不是逐层扩张、更容
@@ -6494,9 +6329,9 @@ README：「automatically preview in a side window the file at point in Dired bu
 
 ** The =init-emacs-prog.el= module
 
-写代码的主干。顺序本身有信息：先 ~compile~（怎么把代码跑起来），再 ~xref~（怎么在代码里跳），然后 ~eglot~ 与 ~flymake~（谁来提供诊断），最后是 ~indent-bars~、~envrc~ 这类装饰与环境。每个包都能单独读，真正的机制都在它们的交界处。
+写代码的主干。顺序本身有信息：先 ~compile~（怎么把代码跑起来），再 ~xref~（怎么在代码里跳），然后 ~eglot~ 与 ~flymake~（谁来提供诊断），最后是 ~envrc~ 这类环境相关的东西。每个包都能单独读，真正的机制都在它们的交界处。
 
-下面 14 个块：前 13 个配置各包与编辑行为（其中 ~comment-empty-lines~ 是一行全局设置），最后一块是 ~provide~。
+下面 12 个块：前 11 个配置各包与编辑行为（其中 ~comment-empty-lines~ 是一行全局设置），最后一块是 ~provide~。
 
 *** The =init-emacs-prog.el= section for ~compile~
 
@@ -6892,26 +6727,6 @@ README：「A consulting-read interface for eglot… provides a front-end interf
               ([remap xref-find-apropos] . consult-eglot-symbols)))
 #+end_src
 
-*** The =init-emacs-prog.el= section for ~dumb-jump~
-
-README 的定位：「jump to definition and find references… that favors "just working"」，直接用 ~rg~ / ~ag~ / ~grep~ 现搜，再拿一组启发式挑候选，「absolutely no stored indexes (TAGS) or persistent background processes」。
-
-本配置以 ~:depth 90~ 把 ~dumb-jump-xref-activate~ 追加到 ~xref-backend-functions~ 末尾，让它在 Eglot、elisp、etags 等后端之后作为真正的兜底。设置只改一项：~dumb-jump-prefer-searcher 'rg~（默认 nil 即自动选，这里写死 rg）；~dumb-jump-default-project~ 保持上游默认值 ~"~"~（原先设成 nil 会让 ~dumb-jump-get-project-root~ 在项目外调用 ~expand-file-name~ 时直接报 ~wrong-type-argument stringp nil~）。原先还设过 ~dumb-jump-selector 'completing-read~ 与 ~dumb-jump-aggressive t~，已移除：这两个变量只影响 dumb-jump 自带的旧式跳转命令，纯 xref 用法下是死配置。
-
-+ 包名（MELPA）：~dumb-jump~
-+ Git 仓库：
-  - GitHub：<https://github.com/jacktasia/dumb-jump>
-
-#+begin_src emacs-lisp :tangle core/init-emacs-prog.el :mkdirp yes
-;; [dumb-jump] Jump to definition (integrated with xref, a fallback of lsp)
-(use-package dumb-jump
-  :straight t
-  :init
-  (add-hook! xref-backend-functions :depth 90 #'dumb-jump-xref-activate)
-  :config
-  (setq dumb-jump-prefer-searcher 'rg))
-#+end_src
-
 *** The =init-emacs-prog.el= section for ~dape~
 
 README：「~Dape~ is a debug adapter client for Emacs. The debug adapter protocol, much like its better-known counterpart, the language server protocol, aims to establish a common API for programming tools… it provides a standardized interface for debuggers.」用 ~dape-configs~ 里现成的配置起一个调试会话。
@@ -6984,41 +6799,6 @@ separate argument, although the command accepts only one."
   (advice-add 'flymake-show-buffer-diagnostics :filter-args
               #'+flymake-show-buffer-diagnostics-single-a)
   (setq flymake-show-diagnostics-at-end-of-line 'short))
-#+end_src
-
-*** The =init-emacs-prog.el= section for ~indent-bars~
-
-README：「This package provides fast, flexible indentation guide bars in Emacs, with optional tree-sitter enhancement」——用显示属性画缩进竖线，可选按 tree-sitter 的层级着色。本配置在 ~prog-mode~ 上通过 ~+indent-bars-mode-h~ 开启，借助 ~+hidden-buffer-p~ 跳过内部隐藏 buffer。
-
-这块开头几步是技术性的，不是外观：把 ~indent-bars-display~ 记进 ~text-property-default-nonsticky~，否则终端上的显示属性会漏进新插入的文本（代码注释原话）；~indent-bars-defer-setup t~（默认 nil，v1.0.1 引入）把 ~indent-bars-setup~ 延后到 ~after-change-major-mode-hook~，确保 ~dtrt-indent~ 与文件/目录局部变量算出的缩进宽度先生效。其余是外观，且绝大多数是把默认值往「更细更淡」调：~indent-bars-display-on-blank-lines nil~（默认 t，空行不画）、~indent-bars-depth-update-delay 0.15~（默认 0.075）、~indent-bars-width-frac 0.1~（默认 0.25）、~indent-bars-color~ 的 ~:blend~ 从 0.325 降到 0.2、~indent-bars-highlight-current-depth nil~（默认 ~(:pattern ".")~，不再高亮当前层）、~indent-bars-pattern "."~（默认 ~" . . ."~，改成每格一个点）。~indent-bars-zigzag nil~ 是默认值。换主题后的重画不用手动挂钩：上游已内置 ~indent-bars-reset-styles~ 挂在 ~enable-theme-functions~ 上，原先手动加的 ~indent-bars-reset~ 钩子已删除。
-
-+ 包名（GitHub jdtsmith/indent-bars）：~indent-bars~
-+ Git 仓库：
-  - GitHub：<https://github.com/jdtsmith/indent-bars>
-
-#+begin_src emacs-lisp :tangle core/init-emacs-prog.el :mkdirp yes
-;; [indent-bars] Show indent guides
-(use-package indent-bars
-  :straight (:host github :repo "jdtsmith/indent-bars")
-  :preface
-  (defun +indent-bars-mode-h ()
-    "Enable `indent-bars-mode' in non-hidden buffers only."
-    (unless (+hidden-buffer-p)
-      (indent-bars-mode 1)))
-  :hook (prog-mode . +indent-bars-mode-h)
-  :config
-  ;; Prevent terminal display properties from leaking into inserted text.
-  (setf (alist-get 'indent-bars-display
-                   (default-value 'text-property-default-nonsticky))
-        t)
-  (setq indent-bars-defer-setup t
-        indent-bars-display-on-blank-lines nil
-        indent-bars-depth-update-delay 0.15
-        indent-bars-width-frac 0.1
-        indent-bars-color '(highlight :face-bg t :blend 0.2)
-        indent-bars-zigzag nil
-        indent-bars-highlight-current-depth nil
-        indent-bars-pattern "."))
 #+end_src
 
 *** The =init-emacs-prog.el= section for ~envrc~
@@ -7314,7 +7094,7 @@ defcustom ~:set~ 函数，导致 ~major-mode-remap-alist~ 为空；换用 ~setop
 正因为 ~treesit-enabled-modes t~ 已由 Emacs 31 原生接管，本模块移除了三个外部 mode：
 - 外部 ~rust-mode~：Emacs 31 内置 ~auto-mode-alist~ 已将 ~\.rs\'~ 映射到 ~rust-ts-mode-maybe~，
   且 ~major-mode-remap-alist~ 会把 ~rust-mode~ 重映射到 ~rust-ts-mode~（绕过外部 ~rust-mode~）；
-  格式化（~apheleia~ 内置 ~rustfmt~ 映射）、缩进探测（~dtrt-indent~ 内置 ~rust-ts-mode-indent-offset~）
+  格式化（~apheleia~ 内置 ~rustfmt~ 映射）、缩进（原生 ~rust-ts-mode-indent-offset~）
   与 Eglot 均原生支持 ~rust-ts-mode~，故退役外部 ~rust-mode~，同时保持 ~major-mode-remap-alist~ 完整以通过回归测试。
 - 长期未维护的 ~yaml-mode~ 与 ~toml-mode~：Emacs 31.1 内置 ~auto-mode-alist~ 已把 ~\.ya?ml\'~
   映射到 ~yaml-ts-mode-maybe~（在 ~treesit-enabled-modes t~ 下直接启用 ~yaml-ts-mode~），并把

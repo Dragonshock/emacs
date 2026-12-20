@@ -250,19 +250,6 @@ receive a window."
                       'face '(:background "red3" :foreground "white")))))
 (add-hook! (find-file-hook dired-mode-hook) #'+warn-root-buffer-h)
 
-;; [dtdr-indent] Detect indentation size
-(use-package dtrt-indent
-  :straight t
-  :preface
-  (defun +dtrt-indent-mode-h ()
-    "Enable `dtrt-indent-mode' in non-hidden buffers only."
-    (unless (+hidden-buffer-p)
-      (dtrt-indent-mode 1)))
-  :hook (prog-mode . +dtrt-indent-mode-h)
-  :config
-  ;; Cap scan depth from default 5000 lines for faster cold file opens.
-  (setq dtrt-indent-max-lines 1000))
-
 ;; [expreg]
 (use-package expreg
   :straight t

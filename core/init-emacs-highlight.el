@@ -80,7 +80,7 @@
             ("NEXT"       . +hl-todo-accent-face)
             ("THEM"       . +hl-todo-accent-face))))
 
-;; [pulse] Highlight line at cursor after switching window
+;; [pulse] Highlight line after jumps
 (use-package pulse
   :custom-face
   (pulse-highlight-start-face ((t (:inherit region :background unspecified))))
@@ -97,14 +97,6 @@
     (interactive)
     (pulse-momentary-highlight-one-line (point)))
 
-  (defadvice! +pulse-momentary-line (&rest _)
-    :after '(recenter-top-bottom
-             other-window switch-to-buffer
-             aw-select
-             windmove-do-window-select
-             tab-bar-select-tab)
-    (+pulse-line))
-
   (defadvice! +recenter-and-pulse (&rest _)
     :after '(pop-to-mark-command pop-global-mark)
     "Recenter and pulse the region or the current line."
@@ -113,10 +105,10 @@
     (xref-pulse-momentarily))
 
   (defadvice! +recenter-and-pulse-line (&rest _)
-    :after '(symbol-overlay-basic-jump compile-goto-error)
+    :after '(compile-goto-error)
     "Recenter and pulse the current line."
     (recenter)
-    (+pulse-momentary-line))
+    (+pulse-line))
 
   ;; Pulse only in current window
   (defadvice! +pulse-window-local-a (fn &rest args)
@@ -125,21 +117,5 @@
       (prog1 (apply fn args)
         (when (overlayp pulse-momentary-overlay)
           (overlay-put pulse-momentary-overlay 'window window))))))
-
-;; [symbol-overlay] Highlight symbols
-(use-package symbol-overlay
-  :straight (:host github :repo "roife/symbol-overlay" :branch "master")
-  :bind (("C-c s i" . symbol-overlay-put)
-         ("C-c s n" . symbol-overlay-switch-forward)
-         ("C-c s p" . symbol-overlay-switch-backward)
-         ("C-c s c" . symbol-overlay-remove-all)
-         :map symbol-overlay-map
-         ("R" . symbol-overlay-query-replace)
-         ("?" . symbol-overlay-map-help)
-         ("c" . symbol-overlay-put)
-         ("C" . symbol-overlay-remove-all))
-  :hook (((prog-mode yaml-ts-mode) . symbol-overlay-mode))
-  :config
-  (setq symbol-overlay-temp-highlight-on-region t))
 
 (provide 'init-emacs-highlight)

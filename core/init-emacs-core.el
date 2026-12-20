@@ -292,11 +292,8 @@
                   diff-hl-mode
                   display-fill-column-indicator-mode
                   hl-line-mode
-                  indent-bars-mode
                   flyspell-mode
-                  ligature-mode
                   prettify-symbols-mode
-                  symbol-overlay-mode
                   whitespace-mode))
     (add-to-list 'so-long-minor-modes mode))
 
@@ -959,14 +956,6 @@ Like normal Emacs `C-k'.  Kill to end of line and put content in kill-ring."
         ;; 是否仍仅用于跳过 XTVERSION，而未门控其它新特性。
         xterm-mouse-mode-called t
         xterm-query-timeout 0.2))
-
-;; [tmr] Set timers
-(use-package tmr
-  :straight t
-  :bind ("C-c T" . tmr-prefix-map)
-  :config
-  (+setopt! tmr-notification-urgency 'normal)
-  (setq tmr-description-list 'tmr-description-history))
 
 ;; [server] The terminal is only a VIEW: `emacsclient -t' attaches to
 ;; this one long-lived instance instead of re-running init per terminal.

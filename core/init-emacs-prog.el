@@ -292,14 +292,6 @@ Diagnostics for all files are published separately for project listings."
   :bind (:map eglot-mode-map
               ([remap xref-find-apropos] . consult-eglot-symbols)))
 
-;; [dumb-jump] Jump to definition (integrated with xref, a fallback of lsp)
-(use-package dumb-jump
-  :straight t
-  :init
-  (add-hook! xref-backend-functions :depth 90 #'dumb-jump-xref-activate)
-  :config
-  (setq dumb-jump-prefer-searcher 'rg))
-
 ;; [dape] Debug Adapter Protocol client
 (use-package dape
   :straight t
@@ -343,29 +335,6 @@ separate argument, although the command accepts only one."
   (advice-add 'flymake-show-buffer-diagnostics :filter-args
               #'+flymake-show-buffer-diagnostics-single-a)
   (setq flymake-show-diagnostics-at-end-of-line 'short))
-
-;; [indent-bars] Show indent guides
-(use-package indent-bars
-  :straight (:host github :repo "jdtsmith/indent-bars")
-  :preface
-  (defun +indent-bars-mode-h ()
-    "Enable `indent-bars-mode' in non-hidden buffers only."
-    (unless (+hidden-buffer-p)
-      (indent-bars-mode 1)))
-  :hook (prog-mode . +indent-bars-mode-h)
-  :config
-  ;; Prevent terminal display properties from leaking into inserted text.
-  (setf (alist-get 'indent-bars-display
-                   (default-value 'text-property-default-nonsticky))
-        t)
-  (setq indent-bars-defer-setup t
-        indent-bars-display-on-blank-lines nil
-        indent-bars-depth-update-delay 0.15
-        indent-bars-width-frac 0.1
-        indent-bars-color '(highlight :face-bg t :blend 0.2)
-        indent-bars-zigzag nil
-        indent-bars-highlight-current-depth nil
-        indent-bars-pattern "."))
 
 ;; [direnv] Buffer-local project environments
 (use-package envrc

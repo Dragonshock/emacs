@@ -15,26 +15,11 @@
 ;; [Cursor] disable blinking
 (blink-cursor-mode -1)
 
-;; [Line & column numbers] relative line numbers, plus column number in mode-line
+;; [Line & column numbers] relative line numbers in code buffers only
 (+setopt! display-line-numbers-type 'relative)
-(global-display-line-numbers-mode 1)
+(add-hook 'prog-mode-hook #'display-line-numbers-mode)
+(add-hook 'conf-mode-hook #'display-line-numbers-mode)
 (column-number-mode 1)
-
-;; Reading/chat UIs and prose writing buffers (Org/Markdown) get no line numbers.
-;; An explicit (display-line-numbers-mode -1) in a major mode's hook makes the
-;; globalized mode skip that buffer for good (Emacs >= 24.1), so this reads as
-;; "never on" rather than "on, then off".
-(defun +line-numbers-off-h ()
-  "Turn off display-line-numbers-mode in the current buffer."
-  (display-line-numbers-mode -1))
-
-(add-hook! (telega-chat-mode-hook telega-root-mode-hook telega-image-mode-hook
-                                  telega-webpage-mode-hook elfeed-search-mode-hook elfeed-show-mode-hook
-                                  elfeed-tree-mode-hook mu4e-main-mode-hook mu4e-headers-mode-hook
-                                  mu4e-view-mode-hook mu4e-compose-mode-hook mu4e-raw-view-mode-hook
-                                  ghostel-mode-hook org-mode-hook markdown-ts-mode-hook
-                                  markdown-mode-hook)
-  #'+line-numbers-off-h)
 
 ;; [Fringes] Indicate eob lines (`indicate-buffer-boundaries' defaults to nil)
 (setq indicate-empty-lines t)
@@ -191,44 +176,6 @@
       window-divider-default-bottom-width 0
       window-divider-default-right-width 1)
 (add-hook! window-setup-hook #'window-divider-mode)
-
-;; [ligature] ligature support for Emacs
-(use-package ligature
-  :straight t
-  ;; Org hides emphasis delimiters with text properties.  Font ligatures can
-  ;; still shape those invisible delimiters together with visible content
-  ;; (for example, the final `*=' in `=path/**='), leaking part of the hidden
-  ;; delimiter into the rendered glyph.  Keep ligatures out of Org buffers, and
-  ;; skip TTY frames where font ligatures cannot render.
-  :preface
-  (defun +ligature-mode-maybe ()
-    "Enable `ligature-mode' only on graphical frames."
-    (when (display-graphic-p)
-      (ligature-mode 1)))
-  :hook (prog-mode . +ligature-mode-maybe)
-  :config
-  ;; Enable MonoLisaCode ligatures in programming modes
-  (ligature-set-ligatures '(prog-mode)
-                          '(;; Arrows
-                            "<-" "<--" "<---" "<<-" "<-<" "->" "->>" "-->"
-                            "--->" ">->" "<->" "<-->" "<--->" "<---->"
-                            "<=" "<==" "<===" "<<=" "<=<" "=>" "=>>" "==>"
-                            "===>" ">=>" "<=>" "<==>" "<===>" "<====>" ">>="
-                            "<~" "<~~" "<~~~" "<<~" "<~<" "~>" "~>>" "~~>"
-                            "~~~>" ">~>" "<~>" "<~~>" "<~~~>" "<~~~~>"
-                            ;; Tags and triangles
-                            "<!--" "<!---" "</" "/>" "</>" "<>" "<|" "<||"
-                            "<|||" "<|>" "|>" "||>" "|||>"
-                            ;; Equality, chaining, and centered operators
-                            "==" "===" "!=" "!==" "!===" ">=" "<<" "<<<" ">>" ">>>"
-                            ":=" ":-" ":+" "<*" "<*>" "*>" "+:" "-:" "=:"
-                            "<***>" "<:" ":>" "*-" "-*" "*=" "=*" "*+" "+*"
-                            "<:>" ">*" "*<" "::=" ":<" ">:" "~=" "~-" "-~"
-                            ;; Comments, punctuation, and connected runs
-                            "/*" "*/" "::" ":::" "!!" "!!." ".." "..." ".?"
-                            "?:" "?." "??" ";;" "||" "|||" "//" "///" "\\\\"
-                            "+++" "++++" "---" "----" "___" "____" "###" "####"
-                            "~~~" "~~~~")))
 
 (setq frame-title-format
       '((:eval (or buffer-file-truename "%b"))))
