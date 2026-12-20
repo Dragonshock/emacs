@@ -10,40 +10,6 @@
       (with-selected-frame frame
         (window-layout-rotate-anticlockwise (frame-root-window frame))))))
 
-;; [ace-window] Add number for each window
-(use-package ace-window
-  :straight t
-  :custom-face
-  (aw-leading-char-face ((t (:inherit font-lock-keyword-face :bold t :height 3.0))))
-  (aw-minibuffer-leading-char-face ((t (:inherit font-lock-keyword-face :bold t :height 1.0))))
-  :preface
-  (defun +aw--select-window (number)
-    "Select the window labeled NUMBER."
-    (require 'ace-window)
-    (aw-update)
-    (let* ((aw-ignore-on nil)
-           (aw-ignore-current nil)
-           (ignore-window-parameters t)
-           (win (seq-find (lambda (win)
-                            (equal (window-parameter win 'ace-window-path)
-                                   (number-to-string number)))
-                          (aw-window-list))))
-      (cond
-       ((eq win (selected-window)) nil)
-       (win (aw-switch-to-window win))
-       (t (message "No specified window: %d" number)))))
-  :init
-  (dotimes (n 9)
-    (let ((num (1+ n)))
-      (bind-key (format "C-%d" num)
-                (lambda ()
-                  (interactive)
-                  (+aw--select-window num)))))
-  :config
-  (setq aw-scope 'global
-        aw-background nil
-        aw-ignore-current t))
-
 ;; [winner] Restore old window configurations
 (use-package winner
   :commands (winner-undo winner-redo)
@@ -59,122 +25,42 @@
           "*Apropos*" "*Help*" "*cvs*" "*Buffer List*" "*Ibuffer*"
           "*esh command on file*")))
 
-;; [popper] Enforce rules for popup windows like *Help*
-(use-package popper
-  :straight t
-  :bind (:map popper-mode-map
-              ("C-M-<tab>"   . popper-cycle)
-              ("M-`" . popper-toggle-type))
-  :hook (emacs-startup . popper-mode)
-  :init
-  (defvar +popper-reference-buffers-no-select '("\\*Warnings\\*")
-    "Popup buffers that should be displayed without being selected.")
-  (setq popper-reference-buffers
-        `("\\*Messages\\*"
-          "Output\\*$" "\\*Pp Eval Output\\*$"
-          "\\*Compile-Log\\*"
-          "\\*Completions\\*"
-          "\\*Async Shell Command\\*"
-          "\\*Apropos\\*"
-          "\\*Backtrace\\*"
-          "\\*Calendar\\*"
-          "\\*Finder\\*"
-          ;; `ibuffer' displays the buffer before enabling `ibuffer-mode',
-          ;; so the first display has to match by name.
-          "^\\*Ibuffer\\*$"
-          "\\*Kill Ring\\*"
+;; [display-buffer] Ephemeral windows open below, at half height.
+(defconst +display-buffer-below-popup
+  '((display-buffer-reuse-window display-buffer-in-direction)
+    (direction . below)
+    (window-height . 0.5)
+    (window-parameters (+popup-window . t)))
+  "Display action for ephemeral buffers: reuse a window, else split below.")
 
-          bookmark-bmenu-mode
-          comint-mode
-          compilation-mode
-          ibuffer-mode
-          help-mode
-          tabulated-list-mode
-          Buffer-menu-mode
-          flymake-diagnostics-buffer-mode
+(defconst +display-buffer-popup-conditions
+  '(or (major-mode . help-mode)
+       (major-mode . compilation-mode)
+       (major-mode . ibuffer-mode)
+       (major-mode . flymake-diagnostics-buffer-mode)
+       "\\`\\*Messages\\*\\'"
+       "\\`\\*Compile-Log\\*\\'"
+       "\\`\\*Completions\\*\\'"
+       "\\`\\*Async Shell Command\\*\\'"
+       "\\`\\*Apropos\\*\\'"
+       "\\`\\*Backtrace\\*\\'"
+       "\\`\\*Calendar\\*\\'"
+       "\\`\\*Ibuffer\\*\\'"
+       "\\`\\*Process List\\*\\'"
+       "\\`\\*eldoc"
+       "\\`Eshell-popup: "
+       "\\`Ghostel-popup: ")
+  "Buffers displayed as focus-stealing bottom popups.")
 
-          "^\\*Process List\\*" process-menu-mode
+;; Popups take focus when they appear, matching the previous popup behavior.
+(add-to-list 'display-buffer-alist
+             (cons +display-buffer-popup-conditions
+                   (append +display-buffer-below-popup
+                           '((body-function . select-window)))))
 
-          ;; `+eshell-toggle' displays this buffer before `eshell-mode'
-          ;; is active, so the first display has to match by name.
-          "^Eshell-popup: .*$" eshell-mode
-          "^\\*shell.*\\*.*$"  shell-mode
-          "^\\*terminal.*\\*.*$" term-mode
-          "^\\*eldoc.*\\*.*$"
-
-          "\\*[Wo]*Man.*\\*$"
-          "\\*ert\\*$"
-          "\\*gud-debug\\*$"
-          "\\*vc-.*\\*$"
-          "^\\*macro expansion\\**"
-          reb-mode
-
-          "\\*Agenda Commands\\*" "\\*Org Select\\*" "\\*Capture\\*" "^CAPTURE-.*\\.org*"
-          "\\*Graphviz Preview: .*\\*"
-
-          (lambda (buf)
-            (and (boundp 'gptel-mode)
-                 (buffer-local-value 'gptel-mode buf)))
-          ghostel-mode
-
-          (lambda (buffer)
-            (with-current-buffer buffer
-              (and (derived-mode-p 'compilation-mode)
-                   (not (derived-mode-p 'grep-mode)))))
-          ,@+popper-reference-buffers-no-select))
-  :config
-  ;; mode-line indicator
-  (setq popper-mode-line
-        '(:eval `(:propertize " POP |"
-                              face (:inherit +mode-line-meta-face
-                                             :inverse-video ,(mode-line-window-selected-p)))))
-
-  ;; Enable indicator in minibuffer
-  (popper-echo-mode 1)
-
-  ;; HACK: close popper in the selected frame with `C-g'
-  (defadvice! +popper-close-window-hack (&rest _)
-    :before #'keyboard-quit
-    (when (and (called-interactively-p 'interactive)
-               (not (region-active-p))
-               popper-open-popup-alist)
-      (when-let* ((entry (seq-find
-                          (lambda (pair)
-                            (and (window-live-p (car pair))
-                                 (eq (window-frame (car pair)) (selected-frame))))
-                          popper-open-popup-alist))
-                  (window (car entry)))
-        (unless (one-window-p t)
-          (ignore-errors (delete-window window))))))
-
-  ;; Display popups below, selecting them unless in `+popper-reference-buffers-no-select'.
-  (defun +popper-smart-popup (buffer &optional alist)
-    (let ((window (or (display-buffer-reuse-window buffer alist)
-                      (display-buffer-in-direction
-                       buffer
-                       (append alist '((direction . below)
-                                       (window-height . 0.5)))))))
-      (when (and (window-live-p window)
-                 (not (buffer-match-p `(or ,@+popper-reference-buffers-no-select) buffer)))
-        (select-window window))
-      window))
-  (setq popper-display-function #'+popper-smart-popup))
-
-;; [zoom] Managing the window sizes automatically
-(use-package zoom
-  :straight t
-  :init
-  (add-hook! vundo-mode-hook
-    (defun +zoom-fix-window-size-h ()
-      (setq-local window-size-fixed t)))
-
-  (add-hook! ediff-mode-hook
-    (defun +zoom-fix-window-height-h ()
-      (setq-local window-size-fixed 'height)))
-  :hook (window-setup . zoom-mode)
-  :config
-  (setq zoom-minibuffer-preserve-layout nil
-        zoom-ignored-major-modes '(ediff-mode vundo-mode minibuffer-mode)))
+;; `*Warnings*' is a background notification: same placement, no focus.
+(add-to-list 'display-buffer-alist
+             (cons "\\`\\*Warnings\\*\\'" +display-buffer-below-popup))
 
 (use-package ibuffer
   :straight (:type built-in)
@@ -196,7 +82,7 @@
     "Visit the buffer at point, closing a popup Ibuffer window first."
     (interactive)
     (if (and (or (window-parameter nil 'window-side)
-                 (memq (bound-and-true-p popper-popup-status) '(popup user-popup)))
+                 (window-parameter nil '+popup-window))
              (not (one-window-p t)))
         (let ((buffer (ibuffer-current-buffer t))
               (window (selected-window)))

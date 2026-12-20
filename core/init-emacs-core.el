@@ -709,7 +709,8 @@ If no project is found, create a temporary Eshell instance in the current direct
         ;; If no popup window, create one.  `display-comint-buffer-action'
         ;; was removed in Emacs 31.  `eshell' passes `(category . comint)'
         ;; and asks for the same window; an alist entry is consulted first.
-        ;; Append it so Popper's earlier rule still owns `Eshell-popup'.
+        ;; Append it so the `display-buffer-alist' rule for `Eshell-popup'
+        ;; in `init-emacs-window' still owns it.
         (let ((display-buffer-alist
                (append display-buffer-alist
                        '(((category . comint)

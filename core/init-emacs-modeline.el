@@ -29,13 +29,6 @@
                 "  "
                 (-3 "%p")))
 
-;;; face
-;; Popper's mode-line indicator still inherits this face.
-(defface +mode-line-meta-face
-  '((t (:inherit (font-lock-function-name-face bold))))
-  "The face for the popper mode-line indicator."
-  :group 'faces)
-
 (setq-default header-line-format nil)
 
 ;; [tab-bar] Tab bar

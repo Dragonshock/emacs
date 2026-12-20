@@ -451,7 +451,7 @@ echo area 被裁的问题。
 - ~init-emacs-completion~ —— 补全栈：~vertico~ / ~consult~ / ~embark~ / ~corfu~ 一族。
 - ~init-emacs-search~ —— 搜索与替换的入口（~consult~ 之外的那些）。
 - ~init-emacs-edit~ —— 编辑行为与 ~C-c r~ 前缀键的归属。
-- ~init-emacs-window~ —— 窗口管理、popper 规则表与 buffer 列表分组（~ibuffer~ 一族）。
+- ~init-emacs-window~ —— 窗口管理、原生 ~display-buffer-alist~ 弹窗规则与 buffer 列表分组（~ibuffer~ 一族）。
 - ~init-emacs-dired~ —— 文件管理。
 
 *** Languages and writing
@@ -1964,7 +1964,8 @@ If no project is found, create a temporary Eshell instance in the current direct
         ;; If no popup window, create one.  `display-comint-buffer-action'
         ;; was removed in Emacs 31.  `eshell' passes `(category . comint)'
         ;; and asks for the same window; an alist entry is consulted first.
-        ;; Append it so Popper's earlier rule still owns `Eshell-popup'.
+        ;; Append it so the `display-buffer-alist' rule for `Eshell-popup'
+        ;; in `init-emacs-window' still owns it.
         (let ((display-buffer-alist
                (append display-buffer-alist
                        '(((category . comint)
@@ -2201,8 +2202,7 @@ bash/zsh/fish/nushell 开箱可用；它需要带动态模块支持的新版 Ema
 的 ~ghostel-project~ 块（~:after project~）：在 ~project-prefix-map~ 里绑 ~t~ / ~T~（保留 ~m~ 给
 ~magit-status~），并在 ~project~ 加载后立刻把命令加进 ~project-switch-commands~、把 ~ghostel-mode~
 加进 ~project-kill-buffer-conditions~（不必等 ~ghostel~ 加载）；~:config~ 里那条 advice 把 ghostel
-的 project buffer 命名成 ~Ghostel-popup: ...~，这样它和 ~+eshell-toggle~ 的 popup 共用 Popper 的同
-一套窗口规则。
+的 project buffer 命名成 ~Ghostel-popup: ...~，这样它和 ~+eshell-toggle~ 的 popup 共用 ~init-emacs-window~ 里同一条底部弹窗规则。
 
 ~ghostel-eshell~ 只有一行：让 Eshell 里的 visual command 走 ghostel 而不是终端窗口。
 
@@ -3822,7 +3822,7 @@ pulse face 继承 ~region~ 但去掉背景色，免得闪的那一下太抢眼�
 TRAMP 指示（~mode-line-remote~ 的 ~-~，不用远程文件时就是一条横线）；帧标识
 （~mode-line-frame-identification~，单帧下永远为空）；滚动状态（~All~/~Top~/~Bot~，与百分比重复表达
 位置）；项目名（~project-mode-line~，多数时候能从 buffer 名推断）；所有 minor mode 的 lighter
-（~zoom~ 的 ~Z~、~envrc~、~which-key~ 的 ~WK~、~beginend~ 的 ~be~——全是常开常量的字
+（~envrc~、~which-key~ 的 ~WK~、~beginend~ 的 ~be~——都是常开常量的字
 符，占了括号里大半空间）；以及电池显示（整块删除，见下文）。
 
 代价要说清楚：不再使用 ~mode-line-modes~ 意味着也丢掉了 ~mode-line-process~（~eglot~／编译进度一类
@@ -3862,23 +3862,6 @@ TRAMP 指示（~mode-line-remote~ 的 ~-~，不用远程文件时就是一条横
                 (line-number-mode ")")
                 "  "
                 (-3 "%p")))
-#+end_src
-
-*** The =init-emacs-modeline.el= section for a face fix
-
-这一块没有包，只保留一个自定义 face：~+mode-line-meta-face~ 给 ~init-emacs-window~ 里的
-popper 指示器用，继承 ~font-lock-function-name-face~ 加粗体，所以换主题时跟着换色。
-
-原先针对旧主题的 ~+mode-line-box-match-background~ 与 ~+tab-bar-selected-underline-off~ 均已删除：
-~Dragonshock/modus-themes~ 的 ~mode-line~ 无 box/下划线、~tab-bar-tab~ 也无下划线，这两个修正已不再需要。
-
-#+begin_src emacs-lisp :tangle core/init-emacs-modeline.el :mkdirp yes
-;;; face
-;; Popper's mode-line indicator still inherits this face.
-(defface +mode-line-meta-face
-  '((t (:inherit (font-lock-function-name-face bold))))
-  "The face for the popper mode-line indicator."
-  :group 'faces)
 #+end_src
 
 *** The =init-emacs-modeline.el= section for ~header-line-format~
@@ -5533,9 +5516,9 @@ key"。这里显式补上 ~(autoload 'substitute-prefix-map "substitute" nil t '
 
 ** The =init-emacs-window.el= module
 
-这个模块管三件事：窗口自己怎么摆（~ace-window~、~winner~、~zoom~），谁有资格占用窗口（~popper~），以及 buffer 列表怎么管（~ibuffer~ 一族）。前两件里，前者是操作，后者是策略，真正的资产是 popper 那张规则表，所以 ~popper~ 那一节最长；buffer 列表这一维归到这里走的是 prot 的先例——buffer 管理与窗口管理同节。
+这个模块管两件事：窗口自己怎么摆（~winner~ 的窗口配置历史、原生 ~display-buffer-alist~ 的弹窗规则），以及 buffer 列表怎么管（~ibuffer~ 一族）。buffer 列表这一维归到这里走的是 prot 的先例——buffer 管理与窗口管理同节。
 
-下面 8 个块，一节一个话题，顺序与代码顺序一致。第一节的 ~defadvice!~ 在代码里排在所有包之前，所以它不是「关于某个包」的一节，而是一条对 ~toggle-frame-maximized~ 的补丁。
+下面 6 个块，一节一个话题，顺序与代码顺序一致。第一节的 ~defadvice!~ 在代码里排在所有包之前，所以它不是「关于某个包」的一节，而是一条对 ~toggle-frame-maximized~ 的补丁。
 
 *** The =init-emacs-window.el= section for stacked window rotation
 
@@ -5555,54 +5538,6 @@ key"。这里显式补上 ~(autoload 'substitute-prefix-map "substitute" nil t '
                (window-combined-p (car wins) nil))
       (with-selected-frame frame
         (window-layout-rotate-anticlockwise (frame-root-window frame))))))
-#+end_src
-
-*** The =init-emacs-window.el= section for ~ace-window~
-
-GNU ELPA 上的选窗包。README 把它定位成 ~other-window~ 与 ~windmove-left~ 那一族的折中：窗口一多，~other-window~ 要按很多次且不可预测，~windmove~ 快但要四个方向各占一个键；~ace-window~ 把前者的速度和后者的可预测性压进一个键。两个窗口时它直接退化成 ~other-window~，多于两个时给每个窗口左上角标一个字符，按字符就跳过去，且不移动 point。
-
-标签字符用的是默认的数字（~aw-keys~ 默认就是 1–9），所以除了「调 ~ace-window~ 再按标签」这条路，这里额外用 ~C-1~ … ~C-9~ 直接选第 N 个窗口：~+aw--select-window~ 在 ~aw-window-list~ 里按 ~ace-window-path~ 窗口参数反查，找不到就只发一条 message，不报错。
-
-三条设置里 ~aw-scope 'global~ 是默认值的显式复述，另两条是改动：~aw-background nil~ 关掉「选窗时把其他窗口暂时变暗」（docstring：默认 t 会 dim out），~aw-ignore-current t~ 让当前窗口不出标签。face 是唯一改外观的地方——~aw-leading-char-face~ 放大到 3.0 倍并继承 ~font-lock-keyword-face~（上游只给了前景色，没有高度），minibuffer 里那个保持 1.0 倍，否则它会撑破 minibuffer 高度。本配置不在 modeline 展示窗口编号，因此不把 ~aw-update~ 挂到 ~window-configuration-change~（避免启动期就提前加载 ~ace-window~ 与 ~avy~），而是仅在按 ~C-1~…~C-9~ 时按需刷新并跳转（按当前窗口编号则静默无操作）。
-
-+ 包名（MELPA）：~ace-window~
-+ Git 仓库：
-  - GitHub：<https://github.com/abo-abo/ace-window>
-
-#+begin_src emacs-lisp :tangle core/init-emacs-window.el :mkdirp yes
-;; [ace-window] Add number for each window
-(use-package ace-window
-  :straight t
-  :custom-face
-  (aw-leading-char-face ((t (:inherit font-lock-keyword-face :bold t :height 3.0))))
-  (aw-minibuffer-leading-char-face ((t (:inherit font-lock-keyword-face :bold t :height 1.0))))
-  :preface
-  (defun +aw--select-window (number)
-    "Select the window labeled NUMBER."
-    (require 'ace-window)
-    (aw-update)
-    (let* ((aw-ignore-on nil)
-           (aw-ignore-current nil)
-           (ignore-window-parameters t)
-           (win (seq-find (lambda (win)
-                            (equal (window-parameter win 'ace-window-path)
-                                   (number-to-string number)))
-                          (aw-window-list))))
-      (cond
-       ((eq win (selected-window)) nil)
-       (win (aw-switch-to-window win))
-       (t (message "No specified window: %d" number)))))
-  :init
-  (dotimes (n 9)
-    (let ((num (1+ n)))
-      (bind-key (format "C-%d" num)
-                (lambda ()
-                  (interactive)
-                  (+aw--select-window num)))))
-  :config
-  (setq aw-scope 'global
-        aw-background nil
-        aw-ignore-current t))
 #+end_src
 
 *** The =init-emacs-window.el= section for ~winner~
@@ -5632,153 +5567,60 @@ GNU ELPA 上的选窗包。README 把它定位成 ~other-window~ 与 ~windmove-l
           "*esh command on file*")))
 #+end_src
 
-*** The =init-emacs-window.el= section for ~popper~
+*** The =init-emacs-window.el= section for ~display-buffer-alist~
 
-README 的说法是「a minor-mode to tame the flood of ephemeral windows Emacs produces」：按 buffer 名字或 major mode 指定一批 popup，之后一个键召唤/收起、一个键在 popup 之间循环，并且仍然尊重 ~display-buffer-alist~ 里已有的窗口规则。本模块真正的资产就是下面这张表。
+弹窗规则改回原生：~display-buffer-alist~ 的每条规则是「条件 + 动作 + 参数」，条件这里写成 buffer 名
+正则与 major mode 的 ~or~ 组合，动作统一用 ~display-buffer-reuse-window~（该 buffer 已经在某个窗口
+里就直接复用它）再退回 ~display-buffer-in-direction~，参数把新窗口开在选中窗口下方、占半帧高度，
+并给它打上 ~+popup-window~ 窗口参数（~+ibuffer-visit-buffer~ 靠这个参数认出「这是个可收起的弹窗」）。
 
-~popper-reference-buffers~ 混排了三类元素：正则字符串、major mode 符号、谓词函数，命中任意一条的 buffer 就算 popup。表里有两条按 buffer 名字写的规则（~^\\*Ibuffer\\*$~ 与 ~^Eshell-popup: .*$~）不能并进对应的 mode 规则，原因是那两个模块都先显示 buffer、后启用 mode：~ibuffer~ 先 ~display-buffer~ 再进 ~ibuffer-mode~，~init-emacs-core~ 的 ~+eshell-toggle~ 也是先弹 buffer 再开 ~eshell-mode~。删掉名字那条，等于删掉第一次显示。
+焦点分两组：除 ~*Warnings*~ 外的弹窗都带 ~(body-function . select-window)~，显示完就把焦点交给弹
+窗——这是旧 ~+popper-smart-popup~ 的行为；~*Warnings*~ 是背景通知，出现时打断输入只是噪声，所以保持
+不抢焦点。名字与 mode 两条线都要写：~ibuffer~ 与 ~+eshell-toggle~ 的 popup 是先 ~display-buffer~ 再
+启用 mode，只能按名字命中；~help-mode~ / ~compilation-mode~ 一类显示时已经设好 major mode，按 mode
+匹配即可（用精确的 ~major-mode~ 而不是 ~derived-mode~，~grep-mode~ 因此不会被卷进来）。
 
-~+popper-reference-buffers-no-select~ 目前只有 ~\*Warnings\*~。~+popper-smart-popup~ 顶掉 ~popper-display-function~：窗口固定开在下方、占一半高度，然后按这份名单决定要不要 ~select-window~。名单用 ~,@~ 拼进 ~display-buffer~ 的 alist 末尾，是为了让 popper 自己的显示规则先命中、这份名单只做补充。
-
-~+popper-close-window-hack~ 挂在 ~keyboard-quit~ 之前：有打开中的 popup、且没有活动区域时直接 ~delete-window~。收益是 ~C-g~ 有了「关掉这个弹窗」的直觉语义；代价是它与「~C-g~ 只取消」的内置约定不同，而且只认 ~popper-open-popup-alist~ 里记着的窗口——被别的路径关掉的 popup 要等 popper 自己更新列表之后才不再被这条 advice 看到。代码里它自己标着 ~HACK~。
-
-~popper-mode-line~ 把默认的 ~" POP"~ 换成 ~" POP |"~，并把 ~:inverse-video~ 绑到 ~(mode-line-window-selected-p)~，于是同一段字符串在选中窗口的 modeline 上反色、别的窗口上不反色；~popper-echo-mode~ 打开后，做 popup 相关动作时 echo area 会按循环顺序列出 popup 名字。键位上 ~C-M-<tab>~ 是 ~popper-cycle~、~M-`~ 是 ~popper-toggle-type~，模式本身挂在 ~emacs-startup~ 上而不是 ~after-init~。
-
-+ 包名（MELPA）：~popper~
-+ Git 仓库：
-  - GitHub：<https://github.com/karthink/popper>
-
-#+begin_src emacs-lisp :tangle core/init-emacs-window.el :mkdirp yes
-;; [popper] Enforce rules for popup windows like *Help*
-(use-package popper
-  :straight t
-  :bind (:map popper-mode-map
-              ("C-M-<tab>"   . popper-cycle)
-              ("M-`" . popper-toggle-type))
-  :hook (emacs-startup . popper-mode)
-  :init
-  (defvar +popper-reference-buffers-no-select '("\\*Warnings\\*")
-    "Popup buffers that should be displayed without being selected.")
-  (setq popper-reference-buffers
-        `("\\*Messages\\*"
-          "Output\\*$" "\\*Pp Eval Output\\*$"
-          "\\*Compile-Log\\*"
-          "\\*Completions\\*"
-          "\\*Async Shell Command\\*"
-          "\\*Apropos\\*"
-          "\\*Backtrace\\*"
-          "\\*Calendar\\*"
-          "\\*Finder\\*"
-          ;; `ibuffer' displays the buffer before enabling `ibuffer-mode',
-          ;; so the first display has to match by name.
-          "^\\*Ibuffer\\*$"
-          "\\*Kill Ring\\*"
-
-          bookmark-bmenu-mode
-          comint-mode
-          compilation-mode
-          ibuffer-mode
-          help-mode
-          tabulated-list-mode
-          Buffer-menu-mode
-          flymake-diagnostics-buffer-mode
-
-          "^\\*Process List\\*" process-menu-mode
-
-          ;; `+eshell-toggle' displays this buffer before `eshell-mode'
-          ;; is active, so the first display has to match by name.
-          "^Eshell-popup: .*$" eshell-mode
-          "^\\*shell.*\\*.*$"  shell-mode
-          "^\\*terminal.*\\*.*$" term-mode
-          "^\\*eldoc.*\\*.*$"
-
-          "\\*[Wo]*Man.*\\*$"
-          "\\*ert\\*$"
-          "\\*gud-debug\\*$"
-          "\\*vc-.*\\*$"
-          "^\\*macro expansion\\**"
-          reb-mode
-
-          "\\*Agenda Commands\\*" "\\*Org Select\\*" "\\*Capture\\*" "^CAPTURE-.*\\.org*"
-          "\\*Graphviz Preview: .*\\*"
-
-          (lambda (buf)
-            (and (boundp 'gptel-mode)
-                 (buffer-local-value 'gptel-mode buf)))
-          ghostel-mode
-
-          (lambda (buffer)
-            (with-current-buffer buffer
-              (and (derived-mode-p 'compilation-mode)
-                   (not (derived-mode-p 'grep-mode)))))
-          ,@+popper-reference-buffers-no-select))
-  :config
-  ;; mode-line indicator
-  (setq popper-mode-line
-        '(:eval `(:propertize " POP |"
-                              face (:inherit +mode-line-meta-face
-                                             :inverse-video ,(mode-line-window-selected-p)))))
-
-  ;; Enable indicator in minibuffer
-  (popper-echo-mode 1)
-
-  ;; HACK: close popper in the selected frame with `C-g'
-  (defadvice! +popper-close-window-hack (&rest _)
-    :before #'keyboard-quit
-    (when (and (called-interactively-p 'interactive)
-               (not (region-active-p))
-               popper-open-popup-alist)
-      (when-let* ((entry (seq-find
-                          (lambda (pair)
-                            (and (window-live-p (car pair))
-                                 (eq (window-frame (car pair)) (selected-frame))))
-                          popper-open-popup-alist))
-                  (window (car entry)))
-        (unless (one-window-p t)
-          (ignore-errors (delete-window window))))))
-
-  ;; Display popups below, selecting them unless in `+popper-reference-buffers-no-select'.
-  (defun +popper-smart-popup (buffer &optional alist)
-    (let ((window (or (display-buffer-reuse-window buffer alist)
-                      (display-buffer-in-direction
-                       buffer
-                       (append alist '((direction . below)
-                                       (window-height . 0.5)))))))
-      (when (and (window-live-p window)
-                 (not (buffer-match-p `(or ,@+popper-reference-buffers-no-select) buffer)))
-        (select-window window))
-      window))
-  (setq popper-display-function #'+popper-smart-popup))
-#+end_src
-
-*** The =init-emacs-window.el= section for ~zoom~
-
-README 的原话是「enforcing a fixed and automatic balanced layout where the currently selected window is resized according to ~zoom-size~」：它只重排尺寸，不改窗口结构，选中的窗口按 ~zoom-size~ 放大，其余均分。本配置在 ~window-setup~ 上开 ~zoom-mode~，比 ~after-init~ 更早。
-
-~zoom-minibuffer-preserve-layout nil~ 是改默认值（默认 t）：docstring 说 minibuffer 自己没法被 zoom，所以进入 minibuffer 时如果不保留布局，其余窗口就会被简单均分；nil 适用于第三方 mode 借 minibuffer 显示好几行的场合。这里的效果就是「进出 minibuffer 会重排一次」。
-
-~zoom-ignored-major-modes~（默认空）列出的 mode，其窗口只参与均分、不参与放大。配套的两条 hook 才是真正的例外机制：~vundo~ 固定尺寸、~ediff~ 只固定高度，各自设 buffer-local 的 ~window-size-fixed~。不在 zoom 里加例外配置，是因为尺寸约束该由那个 buffer 自己声明。
-
-+ 包名（MELPA）：~zoom~
-+ Git 仓库：
-  - GitHub：<https://github.com/cyrus-and/zoom>
+旧弹窗清单里其余那些规则（shell/term/comint、Org Capture/Agenda、Man、ert、gud、vc、reb-mode 等）
+是有意交回 Emacs 原生默认显示逻辑的，不是遗漏：它们出现频率低，原生规则已经够用，再维护一份清单只会
+增加漂移。
 
 #+begin_src emacs-lisp :tangle core/init-emacs-window.el :mkdirp yes
-;; [zoom] Managing the window sizes automatically
-(use-package zoom
-  :straight t
-  :init
-  (add-hook! vundo-mode-hook
-    (defun +zoom-fix-window-size-h ()
-      (setq-local window-size-fixed t)))
+;; [display-buffer] Ephemeral windows open below, at half height.
+(defconst +display-buffer-below-popup
+  '((display-buffer-reuse-window display-buffer-in-direction)
+    (direction . below)
+    (window-height . 0.5)
+    (window-parameters (+popup-window . t)))
+  "Display action for ephemeral buffers: reuse a window, else split below.")
 
-  (add-hook! ediff-mode-hook
-    (defun +zoom-fix-window-height-h ()
-      (setq-local window-size-fixed 'height)))
-  :hook (window-setup . zoom-mode)
-  :config
-  (setq zoom-minibuffer-preserve-layout nil
-        zoom-ignored-major-modes '(ediff-mode vundo-mode minibuffer-mode)))
+(defconst +display-buffer-popup-conditions
+  '(or (major-mode . help-mode)
+       (major-mode . compilation-mode)
+       (major-mode . ibuffer-mode)
+       (major-mode . flymake-diagnostics-buffer-mode)
+       "\\`\\*Messages\\*\\'"
+       "\\`\\*Compile-Log\\*\\'"
+       "\\`\\*Completions\\*\\'"
+       "\\`\\*Async Shell Command\\*\\'"
+       "\\`\\*Apropos\\*\\'"
+       "\\`\\*Backtrace\\*\\'"
+       "\\`\\*Calendar\\*\\'"
+       "\\`\\*Ibuffer\\*\\'"
+       "\\`\\*Process List\\*\\'"
+       "\\`\\*eldoc"
+       "\\`Eshell-popup: "
+       "\\`Ghostel-popup: ")
+  "Buffers displayed as focus-stealing bottom popups.")
+
+;; Popups take focus when they appear, matching the previous popup behavior.
+(add-to-list 'display-buffer-alist
+             (cons +display-buffer-popup-conditions
+                   (append +display-buffer-below-popup
+                           '((body-function . select-window)))))
+
+;; `*Warnings*' is a background notification: same placement, no focus.
+(add-to-list 'display-buffer-alist
+             (cons "\\`\\*Warnings\\*\\'" +display-buffer-below-popup))
 #+end_src
 
 *** The =init-emacs-window.el= section for ~ibuffer~
@@ -5818,7 +5660,7 @@ point 在组名上时它对整个组生效，组由下面 ~ibuffer-project~ 动�
     "Visit the buffer at point, closing a popup Ibuffer window first."
     (interactive)
     (if (and (or (window-parameter nil 'window-side)
-                 (memq (bound-and-true-p popper-popup-status) '(popup user-popup)))
+                 (window-parameter nil '+popup-window))
              (not (one-window-p t)))
         (let ((buffer (ibuffer-current-buffer t))
               (window (selected-window)))
@@ -8794,7 +8636,7 @@ Prefers Home Manager's `mupdf.pc', then Homebrew's `mupdf', then system
 
 Ghostty + Herdr 侧栏桥接服务端模块（~emacs-call~），负责接收 ~emacs-call~ 薄 CLI 经 Emacs server
 发来的结构化 JSON 请求（无头分析查询与右侧常驻 TTY 帧视图调度），并安装跨帧隔离 advice（保护
-GUI 帧的 ~+ediff-restore-window-config~ / ~popper~ / ~zoom~ 状态）。路径按目录存在性守卫并
+GUI 帧的 ~+ediff-restore-window-config~ 与窗口布局状态）。路径按目录存在性守卫并
 使用 ~~~ 展开，新机器未部署时静默跳过，不打断启动。
 
 #+begin_src emacs-lisp :tangle core/init-emacs-tools.el :mkdirp yes
