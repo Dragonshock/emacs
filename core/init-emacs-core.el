@@ -296,7 +296,6 @@
                   flyspell-mode
                   ligature-mode
                   prettify-symbols-mode
-                  rainbow-delimiters-mode
                   symbol-overlay-mode
                   whitespace-mode))
     (add-to-list 'so-long-minor-modes mode))

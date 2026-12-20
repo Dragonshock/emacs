@@ -1339,7 +1339,6 @@ kill-ring 里带属性的字符串会显著撑大历史文件。
                   flyspell-mode
                   ligature-mode
                   prettify-symbols-mode
-                  rainbow-delimiters-mode
                   symbol-overlay-mode
                   whitespace-mode))
     (add-to-list 'so-long-minor-modes mode))
@@ -3683,9 +3682,9 @@ if (bid) {
 
 ** The =init-emacs-highlight.el= module
 
-高亮类 minor mode 的问题不是装哪一个，而是同时开几个：~rainbow-delimiters~ 按深度给括号上色，
-~hl-line~ 给当前行底色，~hl-todo~ 给注释里的关键字上色，~symbol-overlay~ 给同一符号上色，再加就开
-始互相遮盖，因此只保留这几个互不重叠的高亮。另有一条跨模块约定：这里新增的全局高亮 mode 要同步进
+高亮类 minor mode 的问题不是装哪一个，而是同时开几个：~hl-line~ 给当前行底色，~hl-todo~ 给注释里
+的关键字上色，~symbol-overlay~ 给同一符号上色，~whitespace~ 标出坏空白，再加就开始互相遮盖，因此
+只保留这几个互不重叠的高亮。另有一条跨模块约定：这里新增的全局高亮 mode 要同步进
 ~init-emacs-core~ 的 ~so-long-minor-modes~ 名单，否则碰到压缩成一行的 JS 文件会被高亮拖死。
 
 *** The =init-emacs-highlight.el= section for ~hl-line~
@@ -3713,34 +3712,6 @@ symbol-overlay 之类）不会被盖掉。同一处的 ~hl-line-sticky-flag nil~
         ;; Highlight starts from EOL, to avoid conflicts with other overlays
         hl-line-range-function (lambda () (cons (line-end-position)
                                                 (line-beginning-position 2)))))
-#+end_src
-
-*** The =init-emacs-highlight.el= section for ~paren~
-
-~show-paren-mode~ 是内置的括号配对高亮：空闲 ~show-paren-delay~ 秒后把配对的括号（或整个表达式，
-取决于 ~show-paren-style~）高亮成 ~show-paren-match~。
-
-本配置在 ~after-init~ 全局打开，两组开关各有分工（~show-paren-when-point-inside-paren~ 保持默认
-~nil~）。~show-paren-when-point-in-periphery~ 打开，光标在行首、行尾或那附近
-的空白处也算数（写 Lisp 时最常出现的位置）；~show-paren-context-when-offscreen~ 与
-~blink-matching-paren-highlight-offscreen~ 一起，让配对括号滚出屏幕时在 echo area 里显示它所在的那一
-行——长函数里这是唯一能看到配对处上下文的方式。~show-paren-match~ 被改成 SpringGreen3 加下划线与粗
-体，主题给的是 iris 底色，在深色背景上不够跳。
-
-+ 包名（Emacs 内置）：~paren~
-+ Git 仓库：
-  - GitHub：<https://github.com/emacs-mirror/emacs>（源码随 Emacs 自带）
-
-#+begin_src emacs-lisp :tangle core/init-emacs-highlight.el :mkdirp yes
-;; [show-paren-mode] Highlight matching parens
-(use-package paren
-  :custom-face (show-paren-match ((t (:foreground "SpringGreen3" :underline t :weight bold))))
-  :hook (after-init . show-paren-mode)
-  :config
-  (setq show-paren-when-point-in-periphery t
-        show-paren-context-when-offscreen t
-        blink-matching-paren-highlight-offscreen t)
-  (+setopt! show-paren-delay 0.2))
 #+end_src
 
 *** The =init-emacs-highlight.el= section for ~whitespace~
@@ -3782,28 +3753,6 @@ symbol-overlay 之类）不会被盖掉。同一处的 ~hl-line-sticky-flag nil~
 ;; [display-fill-column-indicator] Show a line at 80 char
 (use-package display-fill-column-indicator
   :hook (prog-mode . display-fill-column-indicator-mode))
-#+end_src
-
-*** The =init-emacs-highlight.el= section for ~rainbow-delimiters~
-
-README 说它按嵌套深度给括号、方括号、花括号上色，每一层一种颜色，用处是一眼看出配对关系、自己在哪
-一层；作者强调性能做过专门优化，在 Clojure、Emacs Lisp 这类括号密集的语言里开着也不掉速。
-
-本配置挂 ~prog-mode~ / ~conf-mode~ / ~yaml-ts-mode~，并把 ~rainbow-delimiters-max-face-count~ 压到 5：
-主题通常定义了 1 到 9 层颜色，压到 5 意味着第 6 层之后回到第 1 层循环。代码里没写理由，效果是同一屏里
-出现的颜色种类更少。
-
-+ 包名（MELPA）：~rainbow-delimiters~
-+ Git 仓库：
-  - GitHub：<https://github.com/Fanael/rainbow-delimiters>
-
-#+begin_src emacs-lisp :tangle core/init-emacs-highlight.el :mkdirp yes
-;; [rainbow-delimiters] Highlight brackets according to their depth
-(use-package rainbow-delimiters
-  :straight t
-  :hook ((prog-mode conf-mode yaml-ts-mode) . rainbow-delimiters-mode)
-  :config
-  (setq rainbow-delimiters-max-face-count 5))
 #+end_src
 
 *** The =init-emacs-highlight.el= section for ~rainbow-mode~
@@ -5054,7 +5003,7 @@ mu4e 附件、mailto 地址。除打开之外它还提供复制与批量打开�
 
 ** The =init-emacs-edit.el= module
 
-这一节是「在 buffer 里做编辑动作」的一层：文本卫生（行尾空白、缩进、成对插入）、移动与选择（行首
+这一节是「在 buffer 里做编辑动作」的一层：文本卫生（行尾空白、缩进）、移动与选择（行首
 行尾、子词、region 扩张）、结构（折叠、~separedit~）、撤销（树状撤销、跨会话撤销、撤销高亮），
 加上一批单动作包（换正则、跳上一次改动、以 root 保存）。
 
@@ -5416,26 +5365,6 @@ buffer 少两行提示，~flyspell-use-meta-tab nil~ 把 ~M-TAB~ 让给别处，
   (+setopt! ediff-diff-options "-w"))
 #+end_src
 
-*** The =init-emacs-edit.el= section for ~elec-pair~
-
-~elec-pair~ 是内置的自动配对插入：打左括号补右括号，删除时成对删除。
-
-本配置把 ~prog-mode~、~conf-mode~、~yaml-ts-mode~、~org-mode~、~markdown-ts-mode~、~minibuffer-mode~、
-~comint-mode~ 与 ~eshell-mode~ 统一挂到局部的 ~electric-pair-local-mode~（避免全局
-~electric-pair-mode~ 渗透到 ~ghostel~、~telega~、~dired~ 等非编辑 buffer）。
-
-+ 包名（Emacs 内置）：~elec-pair~
-+ Git 仓库：
-  - GitHub：<https://github.com/emacs-mirror/emacs>（源码随 Emacs 自带）
-
-#+begin_src emacs-lisp :tangle core/init-emacs-edit.el :mkdirp yes
-;; [elec-pair] Automatic parenthesis pairing
-(use-package elec-pair
-  :hook ((prog-mode conf-mode yaml-ts-mode org-mode markdown-ts-mode
-                    minibuffer-mode comint-mode eshell-mode)
-         . electric-pair-local-mode))
-#+end_src
-
 *** The =init-emacs-edit.el= section for ~C-a~ / ~C-e~ DWIM line movement
 
 原生 Emacs 只提供单向的 ~M-m~（~back-to-indentation~），没有 ~C-a~ 在代码首字符与第 0 列之间往返、
@@ -5498,20 +5427,6 @@ buffer 少两行提示，~flyspell-use-meta-tab nil~ 把 ~M-TAB~ 让给别处，
   (add-hook! telega-root-mode-hook #'beginend-telega-root-mode))
 #+end_src
 
-*** The =init-emacs-edit.el= section for hungry deletion
-
-设成 ~'hungry~ 之后，~backward-delete-char-untabify~（多数 mode 里 ~DEL~ 的底层命令）一次吃掉连
-续的全部空白（tab 与空格），而不是一次删一个字符。这是 ~hungry-delete~ 这类包的替代品：不装包，
-改一个内置方法的选择，docstring 里 ~'hungry~ 与 ~'untabify~、~'all~ 的区别写得很清楚。
-
-唯一要留意的是 ~puni~ 那一节：~puni-mode~ 把 ~DEL~ 换成了本地命令 ~+puni-hungry-delete~，那儿对
-这个方法有显式处理，两条规则不冲突。
-
-#+begin_src emacs-lisp :tangle core/init-emacs-edit.el :mkdirp yes
-;; Alternatives to [hungry-delete]
-(setq backward-delete-char-untabify-method 'hungry)
-#+end_src
-
 *** The =init-emacs-edit.el= section for ~subword~
 
 ~subword~ 是内置的次要模式，让按词移动与删除把 ~CamelCase~ 与 ~snake_case~ 拆成子词处理，于是
@@ -5560,42 +5475,6 @@ buffer 时在 header-line 显示红色警示条，替代原 ~sudo-edit-indicator
           (propertize "--- WARNING: EDITING AS ROOT! %-"
                       'face '(:background "red3" :foreground "white")))))
 (add-hook! (find-file-hook dired-mode-hook) #'+warn-root-buffer-h)
-#+end_src
-
-*** The =init-emacs-edit.el= section for ~puni~
-
-~puni~ 是结构性编辑包。README 把它描述成一组软删除命令加一个命令工厂，核心是把「删除」定义成「删
-掉当前 sexp / 列表 / 字符串」而不是删字符；它不从 major mode 拿括号表，而是从语法信息推结构，所
-以 Lisp、Python、LaTeX 用的是同一套命令。
-
-本配置在 ~prog-mode~、~sgml-mode~、~nxml-mode~、~tex-mode~ 与 eval 的 minibuffer 里开
-~puni-mode~，并只改一个键：~DEL~ → ~+puni-hungry-delete~。那个函数是本地的——行首只剩空白时，先把
-~puni-mode~ 临时关掉、取那个位置原本的绑定来删（是 ~delete-backward-char~ 就用
-~backward-delete-char-untabify~），其余情况交给 ~puni-backward-delete-char~ 做结构删除。这样「在
-缩进处退格」与「删一个 sexp」不会互相抢。
-
-+ 包名（MELPA）：~puni~
-+ Git 仓库：
-  - GitHub：<https://github.com/AmaiKinono/puni>
-
-#+begin_src emacs-lisp :tangle core/init-emacs-edit.el :mkdirp yes
-;; [puni]
-(use-package puni
-  :straight t
-  :hook ((prog-mode sgml-mode nxml-mode tex-mode eval-expression-minibuffer-setup) . puni-mode)
-  :bind (:map puni-mode-map
-              ("DEL" . +puni-hungry-delete))
-  :config
-  (defun +puni-hungry-delete ()
-    (interactive)
-    (if (looking-back "^[[:blank:]]+" (line-beginning-position))
-        (let* ((puni-mode nil)
-               (original-func (key-binding (kbd "DEL"))))
-          ;; original-func is what `DEL' would be if puni-mode were disabled
-          (if (eq original-func 'delete-backward-char)
-              (backward-delete-char-untabify 1)
-            (call-interactively original-func)))
-      (puni-backward-delete-char))))
 #+end_src
 
 *** The =init-emacs-edit.el= section for ~dtrt-indent~

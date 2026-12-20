@@ -9,16 +9,6 @@
         hl-line-range-function (lambda () (cons (line-end-position)
                                                 (line-beginning-position 2)))))
 
-;; [show-paren-mode] Highlight matching parens
-(use-package paren
-  :custom-face (show-paren-match ((t (:foreground "SpringGreen3" :underline t :weight bold))))
-  :hook (after-init . show-paren-mode)
-  :config
-  (setq show-paren-when-point-in-periphery t
-        show-paren-context-when-offscreen t
-        blink-matching-paren-highlight-offscreen t)
-  (+setopt! show-paren-delay 0.2))
-
 ;; [whitespace] Show visualize TAB, (HARD) SPC, newline
 (use-package whitespace
   :hook ((prog-mode conf-mode yaml-ts-mode) . whitespace-mode)
@@ -30,13 +20,6 @@
 ;; [display-fill-column-indicator] Show a line at 80 char
 (use-package display-fill-column-indicator
   :hook (prog-mode . display-fill-column-indicator-mode))
-
-;; [rainbow-delimiters] Highlight brackets according to their depth
-(use-package rainbow-delimiters
-  :straight t
-  :hook ((prog-mode conf-mode yaml-ts-mode) . rainbow-delimiters-mode)
-  :config
-  (setq rainbow-delimiters-max-face-count 5))
 
 ;; [rainbow-mode] Colorize color names in buffers
 (use-package rainbow-mode

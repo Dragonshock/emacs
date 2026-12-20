@@ -196,12 +196,6 @@ receive a window."
   ;; turn off whitespace checking
   (+setopt! ediff-diff-options "-w"))
 
-;; [elec-pair] Automatic parenthesis pairing
-(use-package elec-pair
-  :hook ((prog-mode conf-mode yaml-ts-mode org-mode markdown-ts-mode
-                    minibuffer-mode comint-mode eshell-mode)
-         . electric-pair-local-mode))
-
 ;; [line-movement] Built-in DWIM C-a / C-e (replaces mwim)
 (defun +beginning-of-line-dwim (&optional arg)
   "Jump to indentation first; if already there, jump to column 0."
@@ -240,9 +234,6 @@ receive a window."
   ;; Install explicitly in case `beginend-global-mode' is already enabled.
   (add-hook! telega-root-mode-hook #'beginend-telega-root-mode))
 
-;; Alternatives to [hungry-delete]
-(setq backward-delete-char-untabify-method 'hungry)
-
 ;; [subword] Handling capitalized subwords
 (use-package subword
   :hook (((prog-mode minibuffer-setup) . subword-mode)))
@@ -258,24 +249,6 @@ receive a window."
           (propertize "--- WARNING: EDITING AS ROOT! %-"
                       'face '(:background "red3" :foreground "white")))))
 (add-hook! (find-file-hook dired-mode-hook) #'+warn-root-buffer-h)
-
-;; [puni]
-(use-package puni
-  :straight t
-  :hook ((prog-mode sgml-mode nxml-mode tex-mode eval-expression-minibuffer-setup) . puni-mode)
-  :bind (:map puni-mode-map
-              ("DEL" . +puni-hungry-delete))
-  :config
-  (defun +puni-hungry-delete ()
-    (interactive)
-    (if (looking-back "^[[:blank:]]+" (line-beginning-position))
-        (let* ((puni-mode nil)
-               (original-func (key-binding (kbd "DEL"))))
-          ;; original-func is what `DEL' would be if puni-mode were disabled
-          (if (eq original-func 'delete-backward-char)
-              (backward-delete-char-untabify 1)
-            (call-interactively original-func)))
-      (puni-backward-delete-char))))
 
 ;; [dtdr-indent] Detect indentation size
 (use-package dtrt-indent
