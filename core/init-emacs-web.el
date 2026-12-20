@@ -668,7 +668,7 @@ Falls back to `+macos-open-and-raise' / `open' when `qlmanage' is unavailable."
         (telega-ins " "))))
   (setq telega-root-auto-fill-margin-columns 4)
 
-  ;; 默认使用 modus-dual（GUI 亮色 + TUI 暗色），不用 enable-theme-functions 自动重绘：
+  ;; 主题全局只有一个（GUI/TTY 各自默认，见 init-emacs-theme），不用 enable-theme-functions 自动重绘：
   ;; 该 hook 每次启用/预览主题都要重刷 Telega root 与全部 chat buffer，耗时数秒。
   ;; 在 GUI 与 TUI 帧之间切看已渲染好的 Telega buffer 或手动换主题后，可按需执行
   ;; `M-x +telega-redraw-for-theme' 按当前帧明暗重绘内联调色板文本属性。

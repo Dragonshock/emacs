@@ -440,7 +440,7 @@ echo area 被裁的问题。
 
 *** Appearance
 
-- ~init-emacs-theme~ —— 双模式主题 ~modus-dual~（基于 ~Dragonshock/modus-themes~ fork，经 straight 拉取：GUI 亮色 ~modus-operandi~ + TUI 暗色 ~modus-vivendi~ 同时生效），不跟随系统明暗。
+- ~init-emacs-theme~ —— 内置 Modus 主题：GUI 帧 ~modus-operandi~ 亮色、TTY 帧 ~modus-vivendi~ 暗色，按帧类型选择，不跟随系统明暗。
 - ~init-emacs-ui~ —— 窗口装饰、行号、边框等视觉细节。
 - ~init-emacs-platform~ —— macOS 特化：~s-~ 快捷键与后台外部窗口置顶助手（~+macos-raise-pid~ / ~+macos-open-and-raise~；外观跟随已随固定主题决定删除）。
 - ~init-emacs-highlight~ —— 高亮类小包的配置。
@@ -2531,7 +2531,7 @@ mode 都挂在 ~liberime-after-start~ 上，启动时机交给 liberime。~:stra
 ~+liberime-available~ 下（放到 ~:config~ 以避免启动期提前加载 ~sis~），确保本机缺失 librime、跳过 ~rimel~ 时不会把 ~default-input-method~ 指向
 未注册的输入法。
 
-本节的其余部分是按这份配置定制的收尾：隐藏 native 输入法的 mode-line 标题、按当前选中帧动态解析光标颜色（避免 ~modus-dual~ 下 GUI 亮底与 TUI 暗底共用全局 ~sis-default-cursor-color~ 导致某侧光标隐身）、退出 Emacs 时重置 TTY 光标颜色（日常 TUI 光标颜色恢复在 ~sis-cursor-color-restore-hook~ 为 nil 时已由 ~sis~ 自己发 OSC 12 处理）、inline 模式里英文两侧空格的收紧规则。
+本节的其余部分是按这份配置定制的收尾：隐藏 native 输入法的 mode-line 标题、按当前选中帧动态解析光标颜色（避免 GUI 亮底与 TTY 暗底共用全局 ~sis-default-cursor-color~ 导致光标隐身）、退出 Emacs 时重置 TTY 光标颜色（日常 TUI 光标颜色恢复在 ~sis-cursor-color-restore-hook~ 为 nil 时已由 ~sis~ 自己发 OSC 12 处理）、inline 模式里英文两侧空格的收紧规则。
 
 + 包名（MELPA，recipe → GitHub laishulu/emacs-smart-input-source）：~sis~
 + Git 仓库：
@@ -2588,7 +2588,7 @@ so `set-cursor-color' calls during input-source switches cannot overwrite it."
             "#ffffff" "#000000"))))
 
   ;; Resolve cursor colors per selected frame so mixed GUI (light) + TTY (dark)
-  ;; frames under `modus-dual' never paint an invisible cursor on the other frame.
+  ;; GUI (light) and TTY (dark) frames never paint an invisible cursor.
   ;; Skip in batch (`noninteractive') so `send-string-to-terminal' does not emit
   ;; raw OSC 12 escapes onto stdout.
   (defadvice! +sis-frame-cursor-colors-a (fn &rest args)
@@ -2919,41 +2919,29 @@ TTY 为什么不用 posframe（2026-11-25 复核）：posframe 1.5.4 在 Emacs 3
 
 ** The =init-emacs-theme.el= module
 
-这一节的职责只有一条：让 Emacs 默认启用双模式主题 ~modus-dual~（基于 ~Dragonshock/modus-themes~ fork，
-GUI 帧恒用亮色 ~modus-operandi~，TUI 帧恒用暗色 ~modus-vivendi~，同一 Emacs server 下两类帧可同时并存，
-不跟随系统明暗）。它排在 ~init-emacs-ui~（会读主题状态）之前，因为下面那句主题加载挂在 ~tty-setup-hook~
-上、并且非 daemon 模式下会立即调用。
+这一节的职责只有一条：按帧类型启用 Emacs 31.1 内置的 Modus 主题——GUI 帧用亮色 ~modus-operandi~，
+TTY 帧用暗色 ~modus-vivendi~，不跟随系统明暗。原生主题是全局的，同一时间只有一个生效：新建帧时按该
+帧的显示类型重新选择并替换旧主题，所以 GUI 与 TTY 帧同时打开时，全部帧都跟随最后新建的那一帧的类型。
 
-*** The =init-emacs-theme.el= section for ~modus-themes~
-
-直接通过 straight 从 GitHub fork =Dragonshock/modus-themes= 拉取（上游为 =protesilaos/modus-themes=），
-避免硬编码本机 ~:load-path~ 路径，确保新 macOS 冷启动可直接加载；~modus-themes~ 的 autoload 会自动把
-=straight/build/modus-themes= 挂进 ~custom-theme-load-path~。
-
-+ 包名（GitHub Dragonshock/modus-themes）：~modus-themes~
-+ Git 仓库：
-  - Fork：<https://github.com/Dragonshock/modus-themes>
-  - 上游：<https://github.com/protesilaos/modus-themes>
-
-#+begin_src emacs-lisp :tangle core/init-emacs-theme.el :mkdirp yes
-;;; -*- lexical-binding: t -*-
-;; [modus-themes] Fork of protesilaos/modus-themes with personal tweaks.
-(use-package modus-themes
-  :straight (:host github :repo "Dragonshock/modus-themes")
-  :demand t)
-#+end_src
+它排在 ~init-emacs-ui~（会读主题状态）之前，因为主题在模块加载时（非 daemon）就会立即加载；daemon
+启动时还没有任何帧，加载推迟到 ~after-make-frame-functions~ 的第一个帧。
 
 *** The =init-emacs-theme.el= section for ~modus-themes~ overrides（试色区）
 
-试色时改这里，不动 fork 源码。每条是 ~(键 值)~，值可以写颜色字符串或另一个具名颜色；
+试色时改这里，不动内置主题源码。每条是 ~(键 值)~，值可以写颜色字符串或另一个具名颜色；
 ~modus-themes-common-palette-overrides~ 对所有变体生效，单变体用
-~modus-operandi-palette-overrides~ / ~modus-vivendi-palette-overrides~ 等。改完 tangle 后执行
-~M-x +reload-dual-modus-theme~ 重建并重载 ~modus-dual~，定稿后把条目搬进 fork 的 palette，再从本区删掉。
+~modus-operandi-palette-overrides~ / ~modus-vivendi-palette-overrides~ 等。改完 tangle 后用
+~M-x consult-theme~ 重新选一次当前主题即可生效，定稿后把条目搬进派生主题，再从本区删掉。
+
+Emacs 31.1 自带的 =etc/themes/modus-themes.el= 就是 Modus 4.x 本体，下面这些变量与
+~modus-themes-italic-constructs~ / ~modus-themes-bold-constructs~ 都存在，不需要再装外部包。
 
 #+begin_src emacs-lisp :tangle core/init-emacs-theme.el :mkdirp yes
+;;; -*- lexical-binding: t -*-
+
 ;; [modus-themes] Trial overrides.  Add (KEY VALUE) pairs here; VALUE is
-;; a color string or another named color.  Move settled pairs into the
-;; fork's palettes and remove them here.
+;; a color string or another named color.  Move settled pairs into a
+;; derivative theme and remove them here.
 (setq modus-themes-common-palette-overrides
       '((number fg-link)))
 
@@ -2968,144 +2956,48 @@ GUI 帧恒用亮色 ~modus-operandi~，TUI 帧恒用暗色 ~modus-vivendi~，同
 ;; (setq modus-themes-variable-pitch-ui t)
 #+end_src
 
-*** The =init-emacs-theme.el= section for ~+theme~
+*** The =init-emacs-theme.el= section for ~+gui-theme~ and ~+tty-theme~
 
-~+theme~ 默认是合成主题 ~modus-dual~，将 ~+gui-theme~（默认 ~modus-operandi~）绑定到 ~(type graphic)~、
-将 ~+tty-theme~（默认 ~modus-vivendi~）绑定到 ~(type tty)~。若想退回全局单主题，直接把 ~+theme~ 改成
-任意单主题名（如 ~modus-operandi~ 或 ~modus-vivendi~），或临时用 ~M-x consult-theme~ 切换即可。
+两个 defcustom 只是「哪类帧用哪个主题」的开关：GUI 帧取 ~+gui-theme~（默认内置 ~modus-operandi~），
+TTY 帧取 ~+tty-theme~（默认内置 ~modus-vivendi~）。想让 GUI 也用暗色，把 ~+gui-theme~ 改成
+~modus-vivendi~ 即可；临时试别的主题用 ~M-x consult-theme~。
 
 #+begin_src emacs-lisp :tangle core/init-emacs-theme.el :mkdirp yes
 (defcustom +gui-theme 'modus-operandi
-  "Theme applied to GUI frames when `+theme' is `modus-dual'."
+  "Theme applied to GUI frames by `+load-theme'."
   :type 'symbol :group 'faces)
 
 (defcustom +tty-theme 'modus-vivendi
-  "Theme applied to TTY frames when `+theme' is `modus-dual'."
-  :type 'symbol :group 'faces)
-
-(defcustom +theme 'modus-dual
-  "Default theme (`modus-dual' pairs `+gui-theme' on GUI with `+tty-theme' on TTY)."
+  "Theme applied to TTY frames by `+load-theme'."
   :type 'symbol :group 'faces)
 #+end_src
 
 *** The =init-emacs-theme.el= section for ~+load-theme~
 
-~modus-dual~ 在内存中一次性合并 ~+gui-theme~ 与 ~+tty-theme~ 的全部 ~theme-face~ 规格（两个源主题均以
-~NO-ENABLE=t~ 加载，使 ~custom-enabled-themes~ 中只保留 ~modus-dual~）。合并时用 ~+modus-dual--tag~
-按 ~face-spec-choose~ 的精确语义展开每条 ~(default . ATTRS)~ 子句、剔除与目标显示类型冲突的 ~(type ...)~
-分支，再分别加上 ~(type graphic)~ 与 ~(type tty)~ 条件，避免 ~mode-line~ 等带 ~default~ 子句的 face
-在两套主题之间互相串色。
+~+load-theme~ 只做一件事：看目标帧是不是图形帧，从上面两个 defcustom 取一个主题名，把其它已启用的
+主题 ~disable-theme~ 掉，再 ~load-theme~（第二个参数 ~t~ 表示不弹信任确认；~init-emacs-ui~ 里也已经
+把 ~custom-safe-themes~ 设成 ~t~）。目标主题已经启用时不重复加载，避免每次建帧都重算两千多个 face；
+但其它主题仍会被关掉，所以不会出现两套 Modus 同时生效。
 
-主题变量（~theme-value~）层面只过滤掉两项：
-- ~frame-background-mode~：它是全局开关，一旦非 nil 就会覆盖所有帧的明暗判断；构建时把它各自记录到
-  ~modus-dual~ 符号属性上并保持全局为 ~nil~，由 ~+modus-dual--sync-bg~ 先写每终端独立的
-  ~(set-terminal-parameter frame 'background-mode ...)~ 再调 ~(frame-set-background-mode frame)~（既让
-  GUI 帧保持 ~light~、TTY 帧保持 ~dark~，又能抵御浅色终端 OSC 11 探测将其回写）。
-- ~hl-todo-keyword-faces~：~init-emacs-highlight~ 已改用随帧自适应的 face 符号，避免单主题十六进制色值在另一侧帧上失对比。
+代价是新建帧会把主题换回该帧类型的默认值：~M-x consult-theme~ 手动选的主题只维持到下一个新帧出现。
 
-终端帧的底色保留 ~modus-vivendi~ 标准的 ~#000000~（不改成 ~unspecified~）：它与 Ghostty 的不透明
-~Modus Vivendi~ 主题完全一致，同时保证 Emacs 的 ~frame--current-background-mode~ 能准确识别
-暗色背景。
-
-性能与手动切主题：~modus-dual~ 只在首次加载（或手动 ~M-x +reload-dual-modus-theme~）时构建一次，重建前先
-~disable-theme~ 清理旧的 ~theme-settings~ 再覆盖定义，确保被移除的 face/变量都能干净还原；后续新建 GUI/TUI
-帧不会重建两千余个 face，只做一次 O(1) 的帧 ~background-mode~ 同步。若用户通过 ~M-x consult-theme~
-手动切到了其他单主题，新建帧不会把手动选择覆盖掉；想回到双模式时运行 ~M-x +load-theme~ 即可。
+时机靠一条 hook：挂在 ~after-make-frame-functions~ 上，daemon 下等客户端的第一个帧，非 daemon 下
+（~:unless-daemonp-call-immediately~）在加载本模块时对当前帧立即执行一次。
 
 #+begin_src emacs-lisp :tangle core/init-emacs-theme.el :mkdirp yes
-(defun +modus-dual--tag (spec type)
-  "Gate face SPEC clauses to TYPE (`graphic' or `tty'), folding `default'."
-  (let (defs out uncond)
-    (dolist (e spec)
-      (let* ((d (car e)) (r (cdr e))
-             (a (if (and (consp (car r)) (null (cdr r))) (car r) r))
-             (req (and (listp d) (assq 'type d))))
-        (cond ((eq d 'default) (setq defs (append defs a)))
-              ((or (eq d t) (null d)) (setq uncond t)
-               (push (cons `((type ,type)) (append defs a)) out))
-              ((and (listp d) (or (null req) (memq type (cdr req))))
-               (push (cons (if req d (cons `(type ,type) d)) (append defs a)) out)))))
-    (nreverse (if (and defs (not uncond)) (cons (cons `((type ,type)) defs) out) out))))
-
-(defun +modus-dual--build ()
-  "Build in-memory `modus-dual' from `+gui-theme' and `+tty-theme'."
-  (let ((faces (make-hash-table :test 'eq)) vars merged (custom--inhibit-theme-enable t))
-    (dolist (p `((,+gui-theme . graphic) (,+tty-theme . tty)))
-      (load-theme (car p) t t)
-      (put 'modus-dual (cdr p) nil)
-      (dolist (s (get (car p) 'theme-settings))
-        (pcase s
-          (`(theme-face ,f ,_ ,spec)
-           (puthash f (nconc (gethash f faces) (+modus-dual--tag spec (cdr p))) faces))
-          (`(theme-value frame-background-mode ,_ ,val) (put 'modus-dual (cdr p) (eval val t)))
-          (`(theme-value ,v ,_ ,val)
-           (when (and (eq (cdr p) 'graphic) (not (eq v 'hl-todo-keyword-faces)))
-             (push (list v val) vars))))))
-    (put 'modus-dual 'theme-settings nil)
-    (custom-declare-theme 'modus-dual 'modus-dual-theme "Dual GUI/TTY Modus theme."
-                          '(:kind color-scheme :family modus-themes))
-    (maphash (lambda (f spec) (push (list f spec) merged)) faces)
-    (apply #'custom-theme-set-faces 'modus-dual merged)
-    (when vars (apply #'custom-theme-set-variables 'modus-dual (nreverse vars)))
-    (provide-theme 'modus-dual)))
-
-(defun +modus-dual--sync-bg (&optional frame keep-face-specs)
-  "Sync FRAME's `background-mode' for `modus-dual' (resistant to OSC 11).
-Clears global `frame-background-mode' when syncing so terminal OSC 11 or
-manual overrides cannot invert the dual theme.  When KEEP-FACE-SPECS is
-non-nil (during `tty-setup-hook'), skip eager face recalculation because
-`face-set-after-frame-default' runs right after."
-  (let* ((f (or frame (selected-frame)))
-         (gui (display-graphic-p f))
-         (mode (or (get 'modus-dual (if gui 'graphic 'tty)) (if gui 'light 'dark))))
-    (unless (and (null frame-background-mode)
-                 (eq (terminal-parameter f 'background-mode) mode)
-                 (eq (frame-parameter f 'background-mode) mode))
-      (setq frame-background-mode nil)
-      (set-terminal-parameter f 'background-mode mode)
-      (frame-set-background-mode f keep-face-specs))))
-
-(add-hook! enable-theme-functions :depth -50
-  (defun +modus-dual--on-enable (theme)
-    (when (eq theme 'modus-dual) (mapc #'+modus-dual--sync-bg (frame-list)))))
-
-(defun +load-theme (&optional theme rebuild)
-  "Load THEME (default `+theme').  Rebuild `modus-dual' when REBUILD is non-nil."
+(defun +load-theme (&optional frame)
+  "Enable the built-in Modus theme that suits FRAME's display type.
+GUI frames get `+gui-theme', TTY frames `+tty-theme'.  Any other enabled
+theme is disabled; the target theme is only loaded when not already on."
   (interactive)
-  (setq theme (or theme +theme))
-  (cond
-   ((eq theme 'modus-dual)
-    (let ((build (or rebuild (not (get 'modus-dual 'theme-settings)))))
-      (if (or build (not (memq 'modus-dual custom-enabled-themes)))
-          (progn (mapc #'disable-theme custom-enabled-themes)
-                 (when build (+modus-dual--build))
-                 (enable-theme 'modus-dual))
-        (+modus-dual--sync-bg (selected-frame)))))
-   ((not (memq theme custom-enabled-themes))
-    (mapc #'disable-theme custom-enabled-themes)
-    (load-theme theme t))))
+  (let* ((frame (or frame (selected-frame)))
+         (theme (if (display-graphic-p frame) +gui-theme +tty-theme)))
+    (mapc #'disable-theme
+          (delq theme (copy-sequence custom-enabled-themes)))
+    (unless (memq theme custom-enabled-themes)
+      (load-theme theme t))))
 
-(defun +reload-dual-modus-theme ()
-  "Rebuild and re-enable `modus-dual' (e.g., after editing palette overrides)."
-  (interactive)
-  (+load-theme 'modus-dual t))
-
-(defun +load-theme-for-tty ()
-  "Pre-set `background-mode' on TTY frames during `tty-setup-hook' before face defaults run."
-  (cond ((null custom-enabled-themes) (+load-theme))
-        ((memq 'modus-dual custom-enabled-themes)
-         (dolist (f (frame-list))
-           (unless (display-graphic-p f)
-             (+modus-dual--sync-bg f t))))))
-
-(defun +load-theme-for-frame (&optional frame)
-  "Ensure default theme on startup and sync `modus-dual' `background-mode'."
-  (with-selected-frame (or frame (selected-frame))
-    (cond ((null custom-enabled-themes) (+load-theme))
-          ((memq 'modus-dual custom-enabled-themes) (+modus-dual--sync-bg)))))
-
-(add-hook! tty-setup-hook :depth 90 #'+load-theme-for-tty)
-(add-hook! after-make-frame-functions :unless-daemonp-call-immediately #'+load-theme-for-frame)
+(add-hook! after-make-frame-functions :unless-daemonp-call-immediately #'+load-theme)
 #+end_src
 
 *** The =init-emacs-theme.el= section to provide the feature
@@ -3453,7 +3345,7 @@ daemon 启动时没有窗口可画。
 
 ** The =init-emacs-platform.el= module
 
-平台层现在负责 macOS 特化能力：~s-~ 快捷键，以及后台 Emacs.app 拉起外部窗口时的 AppKit 置顶助手（~+macos-raise-pid~ / ~+macos-open-and-raise~，2026-12-06 新增）。外观跟随已随「固定主题」的决定删除（2026-11-27 起）：Linux 的 XDG Settings portal（~color-scheme~）整节移除，macOS 的 ~AppleInterfaceStyle~ 轮询定时器也移除，主题恒为 ~modus-dual~（GUI ~modus-operandi~ 亮色 + TUI ~modus-vivendi~ 暗色，~Dragonshock/modus-themes~ fork），见 ~init-emacs-theme~。
+平台层现在负责 macOS 特化能力：~s-~ 快捷键，以及后台 Emacs.app 拉起外部窗口时的 AppKit 置顶助手（~+macos-raise-pid~ / ~+macos-open-and-raise~，2026-12-06 新增）。外观跟随已随「固定主题」的决定删除（2026-11-27 起）：Linux 的 XDG Settings portal（~color-scheme~）整节移除，macOS 的 ~AppleInterfaceStyle~ 轮询定时器也移除，主题恒为内置 Modus（GUI ~modus-operandi~ 亮色 + TTY ~modus-vivendi~ 暗色，按帧类型选择），见 ~init-emacs-theme~。
 
 *** The =init-emacs-platform.el= section for macOS
 
@@ -3675,7 +3567,7 @@ setq 也可以走 customize；另有跳转、occur、插入关键字的命令，
 face，~hl-todo-require-punctuation t~ 则要求那个冒号必须存在，于是变量名里的 "todo" 不会误触。最后
 一层用语义 face 符号取代静态色值：定义 4 个轻量 face（继承 ~error~ / ~warning~ / ~success~ /
 ~font-lock-type-face~ 与 ~hl-todo~）并经 ~setopt~ 写入 ~hl-todo-keyword-faces~，使 ~hl-todo~ 与
-~magit-todos~ 在 ~modus-dual~ 下能同时按 GUI（亮色）与 TUI（暗色）各自帧实时解析前景色，无需再挂
+~magit-todos~ 随时按当前帧实时解析前景色，无需再挂
 ~enable-theme-functions~ 回调。
 
 + 包名（MELPA）：~hl-todo~
@@ -9728,7 +9620,7 @@ Falls back to `+macos-open-and-raise' / `open' when `qlmanage' is unavailable."
         (telega-ins " "))))
   (setq telega-root-auto-fill-margin-columns 4)
 
-  ;; 默认使用 modus-dual（GUI 亮色 + TUI 暗色），不用 enable-theme-functions 自动重绘：
+  ;; 主题全局只有一个（GUI/TTY 各自默认，见 init-emacs-theme），不用 enable-theme-functions 自动重绘：
   ;; 该 hook 每次启用/预览主题都要重刷 Telega root 与全部 chat buffer，耗时数秒。
   ;; 在 GUI 与 TUI 帧之间切看已渲染好的 Telega buffer 或手动换主题后，可按需执行
   ;; `M-x +telega-redraw-for-theme' 按当前帧明暗重绘内联调色板文本属性。

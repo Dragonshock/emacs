@@ -120,7 +120,7 @@ so `set-cursor-color' calls during input-source switches cannot overwrite it."
             "#ffffff" "#000000"))))
 
   ;; Resolve cursor colors per selected frame so mixed GUI (light) + TTY (dark)
-  ;; frames under `modus-dual' never paint an invisible cursor on the other frame.
+  ;; GUI (light) and TTY (dark) frames never paint an invisible cursor.
   ;; Skip in batch (`noninteractive') so `send-string-to-terminal' does not emit
   ;; raw OSC 12 escapes onto stdout.
   (defadvice! +sis-frame-cursor-colors-a (fn &rest args)

@@ -92,10 +92,11 @@ for pkg in tramp seq jsonrpc peg; do
 done
 
 # Exit 0 alone cannot tell "theme loaded" from "theme silently skipped":
-# assert the theme really is enabled.  The expected theme is read from the
-# tangled `+theme' default, so this follows the active default theme
-# (ashen-night -> modus-operandi -> modus-dual) instead of freezing one name.
-expected_theme=$(sed -nE "s/^\(defcustom \+theme '([a-z0-9-]+).*/\1/p" \
+# assert the theme really is enabled.  Batch mode has no graphical frame, so
+# `+load-theme' picks `+tty-theme' (fall back to `+gui-theme' if it is gone).
+expected_theme=$(sed -nE "s/^\(defcustom \+tty-theme '([a-z0-9-]+).*/\1/p" \
+                   "$repo_dir/core/init-emacs-theme.el" | head -n 1)
+[ -n "$expected_theme" ] || expected_theme=$(sed -nE "s/^\(defcustom \+gui-theme '([a-z0-9-]+).*/\1/p" \
                    "$repo_dir/core/init-emacs-theme.el" | head -n 1)
 if [ -n "$expected_theme" ] && grep -qF "THEMES=($expected_theme)" "$out"; then
     check PASS "$expected_theme is enabled (THEMES=($expected_theme))"
