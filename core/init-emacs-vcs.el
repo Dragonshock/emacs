@@ -150,15 +150,15 @@ checking afterwards would test the wrong buffer and never kill."
                 (user-error "Failed to retrieve GitHub CLI token (exit %s); run `gh auth login'" status))
               (setq +ghub-gh-token-cache token))))))
   :config
-  (defadvice! +ghub-token-from-gh-cli-a (fn host username package
+  (defun +ghub-token-from-gh-cli-a (fn host username package
                                             &optional nocreate forge)
-    :around #'ghub--token
     "Use `gh auth token' directly for github.com; otherwise call FN."
     (if (and (memq forge '(nil github))
              (or (null host)
                  (member host '("api.github.com" "github.com"))))
         (+ghub--token-from-gh-cli)
-      (funcall fn host username package nocreate forge))))
+      (funcall fn host username package nocreate forge)))
+  (advice-add 'ghub--token :around #'+ghub-token-from-gh-cli-a))
 
 (use-package forge
   :straight t

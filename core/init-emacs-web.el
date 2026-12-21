@@ -134,15 +134,15 @@ of spawning a process that can only fail."
                             (message "Local feed update failed; see *elfeed-local-feeds*"))
                           (apply fn args)))))))))
 
-  (defadvice! +elfeed-update-after-local-feeds-a (fn &rest args)
-    :around #'elfeed-update
+  (defun +elfeed-update-after-local-feeds-a (fn &rest args)
     "Like `+elfeed--update-after-local-feeds' with HN generation enabled."
     (+elfeed--update-after-local-feeds fn args t))
+  (advice-add 'elfeed-update :around #'+elfeed-update-after-local-feeds-a)
 
-  (defadvice! +elfeed-update-background-after-local-feeds-a (fn &rest args)
-    :around #'elfeed-update-background
+  (defun +elfeed-update-background-after-local-feeds-a (fn &rest args)
     "Like `+elfeed--update-after-local-feeds' without HN (unless forced)."
     (+elfeed--update-after-local-feeds fn args nil))
+  (advice-add 'elfeed-update-background :around #'+elfeed-update-background-after-local-feeds-a)
 
   (defun +elfeed-update-with-hn-llm ()
     "Alias of `elfeed-update' (interactive path always runs HN generation)."
@@ -475,9 +475,8 @@ text properties are invalid."
         :comment "Local SOCKS5 proxy")))
 
   ;; HACK: Show full name only in chatbuf
-  (defadvice! +telega-message-header-username-only-a
+  (defun +telega-message-header-username-only-a
     (orig msg &optional msg-chat msg-sender addon-inserter)
-    :around #'telega-ins--message-header
     (let* ((msg (copy-sequence msg))
            (orig-ins (symbol-function 'telega-ins--msg-sender)))
       (setq msg (plist-put msg :author_signature nil))
@@ -492,23 +491,26 @@ text properties are invalid."
                 ((symbol-function 'telega-chat-admin-get)
                  (lambda (&rest _) nil)))
         (funcall orig msg msg-chat msg-sender addon-inserter))))
+  (advice-add 'telega-ins--message-header :around #'+telega-message-header-username-only-a)
 
   ;; HACK: show stickers
-  (defadvice! +telega-enable-image-for-stickers (orig-fn &rest args)
-    :around '(telega-sticker--create-image
-              telega-describe-stickerset
-              telega-ins--sticker-list
-              telega-ins--sticker-image
-              telega-ins--inline-sticker
-              telega-chatbuf-sticker-insert)
+  (defun +telega-enable-image-for-stickers (orig-fn &rest args)
     (let ((telega-use-images t))
       (apply orig-fn args)))
+  (dolist (target '(telega-sticker--create-image
+                    telega-describe-stickerset
+                    telega-ins--sticker-list
+                    telega-ins--sticker-image
+                    telega-ins--inline-sticker
+                    telega-chatbuf-sticker-insert))
+    (advice-add target :around #'+telega-enable-image-for-stickers))
 
   ;; HACK: disable sponsored msg; an upstream rename/refactor makes them silently
   ;;   reappear, so re-check a chat buffer after upgrading telega.
-  (defadvice! +telega-hide-sponsored-messages-a (&rest _)
-    :override #'telega-chatbuf-footer-ins-sponsored-messages
+  (defun +telega-hide-sponsored-messages-a (&rest _)
     nil)
+  (advice-add 'telega-chatbuf-footer-ins-sponsored-messages
+              :override #'+telega-hide-sponsored-messages-a)
 
   ;; HACK: TUI 无图像能力时用 macOS Quick Look (`qlmanage -p') 预览图片
   ;; `image-mode' 在 `display-images-p' 为 nil 时直接报
@@ -543,36 +545,35 @@ Falls back to `+macos-open-and-raise' / `open' when `qlmanage' is unavailable."
             (+macos-open-and-raise path)
           (call-process "open" nil 0 nil path)))))
 
-  (defadvice! +telega-photo--open-record-tty-a (photo &optional _for-msg)
-    :before #'telega-photo--open
+  (defun +telega-photo--open-record-tty-a (photo &optional _for-msg)
     (when-let* ((hr (telega-photo--highres photo))
                 (hr-file (telega-file--renew hr :photo))
                 (file-id (plist-get hr-file :id)))
       (if (display-images-p)
           (remhash file-id +telega-tty-open-file-ids)
         (puthash file-id t +telega-tty-open-file-ids))))
+  (advice-add 'telega-photo--open :before #'+telega-photo--open-record-tty-a)
 
-  (defadvice! +telega-doc--open-record-tty-a (msg &optional _document)
-    :before #'telega-msg-open-document
+  (defun +telega-doc--open-record-tty-a (msg &optional _document)
     (when-let* ((msg-id (plist-get msg :id)))
       (if (display-images-p)
           (remhash msg-id +telega-tty-open-file-ids)
         (puthash msg-id t +telega-tty-open-file-ids))))
+  (advice-add 'telega-msg-open-document :before #'+telega-doc--open-record-tty-a)
 
   (defvar +telega--open-from-tty nil
     "Dynamically bound non-nil when `telega-open-file' was triggered from TTY.")
 
-  (defadvice! +telega-open-file-tty-a (orig filename &optional msg)
-    :around #'telega-open-file
+  (defun +telega-open-file-tty-a (orig filename &optional msg)
     (let* ((msg-id (and msg (plist-get msg :id)))
            (from-tty (and msg-id (gethash msg-id +telega-tty-open-file-ids))))
       (when from-tty
         (remhash msg-id +telega-tty-open-file-ids))
       (let ((+telega--open-from-tty (or from-tty (not (display-graphic-p)))))
         (funcall orig filename msg))))
+  (advice-add 'telega-open-file :around #'+telega-open-file-tty-a)
 
-  (defadvice! +telega-image-view-file-tty-a (orig tl-file &optional for-msg)
-    :around #'telega-image-view-file
+  (defun +telega-image-view-file-tty-a (orig tl-file &optional for-msg)
     (let* ((file-id (plist-get tl-file :id))
            (from-tty (and file-id (gethash file-id +telega-tty-open-file-ids))))
       (when from-tty
@@ -580,19 +581,20 @@ Falls back to `+macos-open-and-raise' / `open' when `qlmanage' is unavailable."
       (if (and (display-images-p) (not from-tty))
           (funcall orig tl-file for-msg)
         (+telega-quicklook-file (telega-file--path tl-file)))))
+  (advice-add 'telega-image-view-file :around #'+telega-image-view-file-tty-a)
 
   (add-hook! telega-ready-hook
     (defun +telega-disable-sponsored-messages-h ()
       (telega--toggleHasSponsoredMessagesEnabled nil)))
 
   ;; HACK: remove filter line in main filter
-  (defadvice! +telega-hide-default-filter-footer-a (orig-fn &rest args)
-    :around #'telega-filters--footer
+  (defun +telega-hide-default-filter-footer-a (orig-fn &rest args)
     (if (and (telega-filter-default-p)
              (not telega--sort-criteria)
              (not telega--sort-inverted))
         ""
       (apply orig-fn args)))
+  (advice-add 'telega-filters--footer :around #'+telega-hide-default-filter-footer-a)
 
   ;; Lucius-style chat chrome.  His Matrix bridge, notification keyword
   ;; filter, and nerd-icons symbols are not copied: the bridge data is
@@ -657,8 +659,7 @@ Falls back to `+macos-open-and-raise' / `open' when `qlmanage' is unavailable."
   ;; `*Telega Root*' while a GUI frame is selected, blowing up alignment by
   ;; `frame-char-width' (7x) on TTY frames.  Use integer column specs whenever
   ;; any TTY frame exists, and keep 4 columns of right-margin slack on root.
-  (defadvice! +telega-ins--move-to-column-column-spec-a (column)
-    :override #'telega-ins--move-to-column
+  (defun +telega-ins--move-to-column-column-spec-a (column)
     (let ((align-to (if (and (display-graphic-p)
                              (not (cl-some (lambda (f) (not (display-graphic-p f)))
                                            (frame-list))))
@@ -666,6 +667,7 @@ Falls back to `+macos-open-and-raise' / `open' when `qlmanage' is unavailable."
                       column)))
       (telega-ins--with-props `(display (space :align-to ,align-to))
         (telega-ins " "))))
+  (advice-add 'telega-ins--move-to-column :override #'+telega-ins--move-to-column-column-spec-a)
   (setq telega-root-auto-fill-margin-columns 4)
 
   ;; 主题全局只有一个（GUI/TTY 各自默认，见 init-emacs-theme），不用 enable-theme-functions 自动重绘：
@@ -722,9 +724,9 @@ Falls back to `+macos-open-and-raise' / `open' when `qlmanage' is unavailable."
          ("C-, e" . browse-url-emacs))
   :config
   (when (eq system-type 'darwin)
-    (defadvice! +browse-url-macosx-raise-a (url &optional _new-window)
-      :override #'browse-url-default-macosx-browser
-      (+macos-open-and-raise (browse-url-encode-url url) t))))
+    (defun +browse-url-macosx-raise-a (url &optional _new-window)
+      (+macos-open-and-raise (browse-url-encode-url url) t))
+    (advice-add 'browse-url-default-macosx-browser :override #'+browse-url-macosx-raise-a)))
 
 ;; [eww] Builtin browser
 (use-package eww

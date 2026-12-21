@@ -67,8 +67,7 @@
     (add-to-list 'tab-bar-format 'agent-shell-attention-tab-bar-format))
 
   (with-eval-after-load 'appt
-    (defadvice! +tab-bar-org-agenda-indicator-update (&rest _)
-      :after '(appt-check org-agenda-to-appt)
+    (defun +tab-bar-org-agenda-indicator-update (&rest _)
       (let* ((count (length appt-time-msg-list))
              (notification (and appt-mode-string (cadar appt-time-msg-list)))
              (preview (and notification
@@ -83,13 +82,12 @@
         (unless (equal-including-properties new +tab-bar-org-agenda-indicator-cache)
           (setq +tab-bar-org-agenda-indicator-cache new)
           (force-mode-line-update t))))
+    (dolist (target '(appt-check org-agenda-to-appt))
+      (advice-add target :after #'+tab-bar-org-agenda-indicator-update))
     (+tab-bar-org-agenda-indicator-update))
 
   (with-eval-after-load 'telega
-    (defadvice! +tab-bar-telega-indicator-update (&rest _)
-      :after '(telega--on-updateUnreadChatCount
-               telega--on-updateChatUnreadMentionCount
-               telega--on-updateChatUnreadReactionCount)
+    (defun +tab-bar-telega-indicator-update (&rest _)
       "Update the cached Telega status in the tab bar."
       ;; 只读 `unread_unmuted_count'，不再为每个未读事件遍历全部 chat
       ;; 并跑两次 `telega-filter-chats'（上游 telega-core.el 的
@@ -113,6 +111,10 @@
         (unless (equal-including-properties new +tab-bar-telega-indicator-cache)
           (setq +tab-bar-telega-indicator-cache new)
           (force-mode-line-update t))))
+    (dolist (target '(telega--on-updateUnreadChatCount
+                      telega--on-updateChatUnreadMentionCount
+                      telega--on-updateChatUnreadReactionCount))
+      (advice-add target :after #'+tab-bar-telega-indicator-update))
 
     (add-hook! (telega-ready-hook
                 telega-chats-fetched-hook

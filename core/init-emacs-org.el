@@ -150,8 +150,7 @@ seconds to avoid repeated synchronous stat() calls during font-lock."
   ;; Map generic `conf' blocks to `conf-unix' because `conf-mode' skips its
   ;; auto-dispatch when `delay-mode-hooks' is non-nil.
   (add-to-list 'org-src-lang-modes '("conf" . conf-unix))
-  (defadvice! +org-src-fontify-delay-mode-hooks-a (fn lang start end)
-    :around #'org-src-font-lock-fontify-block
+  (defun +org-src-fontify-delay-mode-hooks-a (fn lang start end)
     "Fontify LANG between START and END with `delay-mode-hooks' defaulted to t."
     (let ((old (default-value 'delay-mode-hooks)))
       (unwind-protect
@@ -159,6 +158,7 @@ seconds to avoid repeated synchronous stat() calls during font-lock."
             (setq-default delay-mode-hooks t)
             (funcall fn lang start end))
         (setq-default delay-mode-hooks old))))
+  (advice-add 'org-src-font-lock-fontify-block :around #'+org-src-fontify-delay-mode-hooks-a)
 
   ;; Give custom blocks such as #+begin_question the usual block face,
   ;; skipping built-in Org block types before invoking `org-element-at-point'.

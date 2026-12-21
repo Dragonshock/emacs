@@ -34,9 +34,9 @@
   (setq vertico-buffer-display-action '(display-buffer-in-direction
                                         (direction . below)
                                         (window-height . 0.5)))
-  (defadvice! +vertico-buffer-disable-mode-line ()
-    :before #'vertico-buffer--setup
-    (mode-line-invisible-mode)))
+  (defun +vertico-buffer-disable-mode-line ()
+    (mode-line-invisible-mode))
+  (advice-add 'vertico-buffer--setup :before #'+vertico-buffer-disable-mode-line))
 
 ;;; Matching styles
 

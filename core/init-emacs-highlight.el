@@ -97,25 +97,26 @@
     (interactive)
     (pulse-momentary-highlight-one-line (point)))
 
-  (defadvice! +recenter-and-pulse (&rest _)
-    :after '(pop-to-mark-command pop-global-mark)
+  (defun +recenter-and-pulse (&rest _)
     "Recenter and pulse the region or the current line."
     (recenter)
     (require 'xref)
     (xref-pulse-momentarily))
+  (dolist (target '(pop-to-mark-command pop-global-mark))
+    (advice-add target :after #'+recenter-and-pulse))
 
-  (defadvice! +recenter-and-pulse-line (&rest _)
-    :after '(compile-goto-error)
+  (defun +recenter-and-pulse-line (&rest _)
     "Recenter and pulse the current line."
     (recenter)
     (+pulse-line))
+  (advice-add 'compile-goto-error :after #'+recenter-and-pulse-line)
 
   ;; Pulse only in current window
-  (defadvice! +pulse-window-local-a (fn &rest args)
-    :around #'pulse-momentary-highlight-region
+  (defun +pulse-window-local-a (fn &rest args)
     (let ((window (selected-window)))
       (prog1 (apply fn args)
         (when (overlayp pulse-momentary-overlay)
-          (overlay-put pulse-momentary-overlay 'window window))))))
+          (overlay-put pulse-momentary-overlay 'window window)))))
+  (advice-add 'pulse-momentary-highlight-region :around #'+pulse-window-local-a))
 
 (provide 'init-emacs-highlight)

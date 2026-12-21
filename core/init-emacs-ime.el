@@ -123,8 +123,7 @@ so `set-cursor-color' calls during input-source switches cannot overwrite it."
   ;; GUI (light) and TTY (dark) frames never paint an invisible cursor.
   ;; Skip in batch (`noninteractive') so `send-string-to-terminal' does not emit
   ;; raw OSC 12 escapes onto stdout.
-  (defadvice! +sis-frame-cursor-colors-a (fn &rest args)
-    :around #'sis--update-cursor-color
+  (defun +sis-frame-cursor-colors-a (fn &rest args)
     (unless noninteractive
       (let* ((frame (selected-frame))
              (buf (window-buffer (selected-window)))
@@ -138,6 +137,7 @@ so `set-cursor-color' calls during input-source switches cannot overwrite it."
         (set-frame-parameter frame '+sis-cursor-state
                              (cons buf (buffer-local-value 'current-input-method buf)))
         (apply fn args))))
+  (advice-add 'sis--update-cursor-color :around #'+sis-frame-cursor-colors-a)
 
   ;; Theme change affects every live frame; a new emacsclient frame only needs
   ;; its own cursor initialized (avoiding cross-frame GUI cursor churn & TTY OSC 12 bursts).
@@ -175,8 +175,7 @@ so `set-cursor-color' calls during input-source switches cannot overwrite it."
     (add-hook! pre-command-hook :local :remove #'+sis-inline-check-next-command)
     (add-hook! post-self-insert-hook :local :remove #'+sis-inline-remove-redundant-space))
 
-  (defadvice! +sis-inline-record-space (fn &rest args)
-    :around #'sis--inline-deactivate
+  (defun +sis-inline-record-space (fn &rest args)
     (let ((english-tail-p (and (eq sis--inline-lang 'english)
                                (overlayp sis--inline-overlay)
                                (= (point) (overlay-end sis--inline-overlay)))))
@@ -188,6 +187,7 @@ so `set-cursor-color' calls during input-source switches cannot overwrite it."
           (setq-local +sis-inline-pending-space-pos (point))
           (add-hook! pre-command-hook :local #'+sis-inline-check-next-command)
           (add-hook! post-self-insert-hook :local #'+sis-inline-remove-redundant-space)))))
+  (advice-add 'sis--inline-deactivate :around #'+sis-inline-record-space)
 
   (defun +sis-inline-check-next-command ()
     (unless (and sis-inline-mode
@@ -219,12 +219,12 @@ so `set-cursor-color' calls during input-source switches cannot overwrite it."
 
 ;; `y-or-n-p' and `read-char-choice' use `read-key' in this config.
 ;; Read their literal keys without changing the buffer's input-method state.
-(defadvice! +ime-read-key-without-input-method (fn &rest args)
-  :around #'read-key
+(defun +ime-read-key-without-input-method (fn &rest args)
   (let ((input-method-function nil))
     ;; Restore the buffer before unwinding the buffer-local binding.
     (save-current-buffer
       (apply fn args))))
+(advice-add 'read-key :around #'+ime-read-key-without-input-method)
 
 (if +liberime-available
     (use-package liberime

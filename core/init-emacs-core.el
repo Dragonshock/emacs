@@ -161,14 +161,14 @@
 
   ;; Avoid autoloading TRAMP when normalizing saved remote paths, while keeping
   ;; other file name handlers active.
-  (defadvice! +save-place-inhibit-tramp-autoload-a (fn &rest args)
-    :around #'save-place--normalize-alist
+  (defun +save-place-inhibit-tramp-autoload-a (fn &rest args)
     (let ((file-name-handler-alist
            (cl-remove-if
             (lambda (handler)
               (eq (cdr handler) 'tramp-autoload-file-name-handler))
             file-name-handler-alist)))
       (apply fn args)))
+  (advice-add 'save-place--normalize-alist :around #'+save-place-inhibit-tramp-autoload-a)
 
   ;; Recenter the view after the jump.
   (add-hook 'save-place-after-find-file-hook
@@ -225,12 +225,12 @@
               (when savehist-mode
                 (setopt savehist-autosave-interval 1000))))
 
-  (defadvice! +savehist-clean-values-a (save &rest args)
-    :around #'savehist-save
+  (defun +savehist-clean-values-a (save &rest args)
     (let ((kill-ring (mapcar #'substring-no-properties kill-ring))
           (search-ring (mapcar #'substring-no-properties search-ring))
           (regexp-search-ring (mapcar #'substring-no-properties regexp-search-ring)))
-      (apply save args))))
+      (apply save args)))
+  (advice-add 'savehist-save :around #'+savehist-clean-values-a))
 
 ;; [so-long] Workaround for long one-line file
 (use-package so-long
@@ -872,15 +872,15 @@ Like normal Emacs `C-k'.  Kill to end of line and put content in kill-ring."
   (add-to-list 'project-switch-commands '(ghostel-project-list-buffers "Ghostel buffers") t)
   (add-to-list 'project-kill-buffer-conditions '(derived-mode . ghostel-mode))
   :config
-  (defadvice! +ghostel-project-popup-buffer-name (_orig root)
-    :around #'ghostel--project-buffer-name
+  (defun +ghostel-project-popup-buffer-name (_orig root)
     "Name `ghostel-project' buffers as Popper popup buffers for ROOT."
     (let* ((project-name (file-name-nondirectory
                           (directory-file-name root)))
            (remote (file-remote-p root))
            (remote-suffix (when remote
                             (format "@%s" (string-trim remote "/" ":")))))
-      (format "Ghostel-popup: %s%s" project-name (or remote-suffix "")))))
+      (format "Ghostel-popup: %s%s" project-name (or remote-suffix ""))))
+  (advice-add 'ghostel--project-buffer-name :around #'+ghostel-project-popup-buffer-name))
 
 (use-package ghostel-eshell
   :hook (eshell-load . ghostel-eshell-visual-command-mode))

@@ -29,10 +29,11 @@
 ;; [xref] Cross reference
 (use-package xref
   :init
-  (defadvice! +xref--push-marker-stack-a (&rest _)
-    :before '(find-function consult-imenu consult-ripgrep)
+  (defun +xref--push-marker-stack-a (&rest _)
     (require 'xref)
     (xref-push-marker-stack (point-marker)))
+  (dolist (target '(find-function consult-imenu consult-ripgrep))
+    (advice-add target :before #'+xref--push-marker-stack-a))
   :config
   (setq
    xref-search-program 'ripgrep

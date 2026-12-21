@@ -30,8 +30,7 @@
                             (file-name-base buffer-file-name)
                             (format-time-string "%Y"))))))
 
-  (defadvice! +org-archive-ensure-directory-a (&rest _)
-    :before #'org-archive-subtree
+  (defun +org-archive-ensure-directory-a (&rest _)
     "Ensure the target directory for `org-archive-location' exists."
     (when (and (stringp org-archive-location)
                (string-match "\\`\\(.*\\)::" org-archive-location))
@@ -43,7 +42,8 @@
              (dir (and (not (string-empty-p file))
                        (file-name-directory (expand-file-name file)))))
         (when dir
-          (make-directory dir t))))))
+          (make-directory dir t)))))
+  (advice-add 'org-archive-subtree :before #'+org-archive-ensure-directory-a))
 
 ;; [org-refile]
 (use-package org-refile

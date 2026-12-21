@@ -1,7 +1,6 @@
 ;;; -*- lexical-binding: t -*-
 
-(defadvice! +window-rotate-stacked-after-maximize-a (&rest _)
-  :after #'toggle-frame-maximized
+(defun +window-rotate-stacked-after-maximize-a (&rest _)
   (let* ((frame (selected-frame))
          (wins (window-list frame 'no-minibuf)))
     (when (and (eq (frame-parameter frame 'fullscreen) 'maximized)
@@ -9,6 +8,7 @@
                (window-combined-p (car wins) nil))
       (with-selected-frame frame
         (window-layout-rotate-anticlockwise (frame-root-window frame))))))
+(advice-add 'toggle-frame-maximized :after #'+window-rotate-stacked-after-maximize-a)
 
 ;; [winner] Restore old window configurations
 (use-package winner

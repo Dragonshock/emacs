@@ -410,7 +410,7 @@ echo area 被裁的问题。
 =init.el= 的 ~require~ 列表与本文件「模块」章节的顺序逐条一致。模块之间几乎不互相 ~require~，
 所以顺序只在这一层有意义。真正敏感的几条边：
 
-- ~init-emacs-util~ 必须最先：~add-hook!~ 与 ~defadvice!~ 是后面所有模块的语法基础。
+- ~init-emacs-util~ 必须最先：~add-hook!~ 是后面所有模块的语法基础。
 - ~init-emacs-straight~ 必须早于任何 ~:straight~ 声明，它负责 bootstrap。
 - ~init-emacs-theme~ 保持排在 ~init-emacs-platform~ 之前：这是历史依赖边的遗留顺序（平台层曾在加
   载时调用 ~+system-appearance-changed~）。2026-11-27 固定主题后平台层已不再触发主题回调，这条边
@@ -427,7 +427,7 @@ echo area 被裁的问题。
 
 *** Foundation
 
-- ~init-emacs-util~ —— 宏地板：~add-hook!~ 与 ~defadvice!~，后面每一节都在用。
+- ~init-emacs-util~ —— 地基：~add-hook!~ 宏与几个共用 helper，后面每一节都在用。
 - ~init-emacs-straight~ —— 包管理器引导、内置伪包固定与 ~use-package~ 集成。
 - ~init-emacs-core~ —— 没有专属模块的内置行为的收容所，也是全文最长的一节。
 - ~init-emacs-ime~ —— Rime 输入法栈（sis / liberime / rimel），~default-input-method~ 的所有者。
@@ -475,7 +475,7 @@ echo area 被裁的问题。
 
 ;; Each entry maps to one `core/init-*.el', tangled from `emacs-config.org'.
 ;; The order IS the dependency order:
-;;   init-emacs-util  first: every other module uses its `add-hook!' / `defadvice!'
+;;   init-emacs-util  first: every other module uses its `add-hook!'
 ;;   init-emacs-theme before init-emacs-platform: historical leftover; the
 ;;              platform files used to call `+system-appearance-changed' at load
 ;;              time.  Since the fixed theme (2026-11-27) they no longer
@@ -522,9 +522,9 @@ echo area 被裁的问题。
 
 ** The =init-emacs-util.el= module
 
-这一节是整份配置的宏地板：里面没有一个功能，只有后面二十几节都会用到的三个宏和两个 helper。它在
-~init.el~ 里排第一不是风格问题——~add-hook!~ 与 ~defadvice!~ 在后续每个模块里都在被调用，它们没定
-义，加载就会在第一个使用者处中断。两个宏都来自 DOOM Emacs，实现与注释一并保留，方便和上游对照。
+这一节是整份配置的地基：里面没有一个功能，只有一个宏（~add-hook!~）和几个被多处调用的 helper。它在
+~init.el~ 里排第一不是风格问题——~add-hook!~ 在后续每个模块里都在被调用，它没定义，加载就会在第一
+个使用者处中断。这个宏来自 DOOM Emacs，实现与注释一并保留，方便和上游对照。
 
 *** The =init-emacs-util.el= section for ~add-hook!~
 
@@ -599,36 +599,6 @@ This macro accepts, in order:
                 (unless-daemonp-call-immediately-p
                  `(unless (daemonp)
                     (funcall func))))))))
-#+end_src
-
-*** The =init-emacs-util.el= section for ~defadvice!~
-
-与上一个是同一个来源。~advice-add~ 的形状是「函数、位置、目标」，同一个 advice 挂到多个目标就要
-重复几遍；~defadvice!~ 反过来：先写定义，再用 ~:around #'target~ 或 ~:override '(a b c)~ 列出位
-置与目标，一条声明同时完成定义与挂载。
-
-后文大量出现的 ~:override~ 基本上都是同一个用途——上游有 bug 或与本配置的假设冲突，就地整段替换，
-而不 fork。
-
-#+begin_src emacs-lisp :tangle core/init-emacs-util.el :mkdirp yes
-(defmacro defadvice! (symbol arglist &rest body)
-  "Define an advice called SYMBOL and add it to PLACES.
-
-ARGLIST is as in `defun'. WHERE is a keyword as passed to `advice-add', and
-PLACE is the function to which to add the advice, like in `advice-add'.
-DOCSTRING and BODY are as in `defun'.
-
-\(fn SYMBOL ARGLIST &rest [WHERE PLACES...] BODY\)"
-  (declare (indent defun))
-  (let (where-alist)
-    (while (keywordp (car body))
-      (push `(cons ,(pop body) (ensure-list ,(pop body)))
-            where-alist))
-    `(progn
-       (defun ,symbol ,arglist ,@body)
-       (dolist (targets (list ,@(nreverse where-alist)))
-         (dolist (target (cdr targets))
-           (advice-add target (car targets) #',symbol))))))
 #+end_src
 
 *** The =init-emacs-util.el= section for ~+unfill-region~ and ~+enable-conservative-scrolling~
@@ -1122,14 +1092,14 @@ advice 在规范化保存路径时摘掉 TRAMP 的 autoload handler，免得为�
 
   ;; Avoid autoloading TRAMP when normalizing saved remote paths, while keeping
   ;; other file name handlers active.
-  (defadvice! +save-place-inhibit-tramp-autoload-a (fn &rest args)
-    :around #'save-place--normalize-alist
+  (defun +save-place-inhibit-tramp-autoload-a (fn &rest args)
     (let ((file-name-handler-alist
            (cl-remove-if
             (lambda (handler)
               (eq (cdr handler) 'tramp-autoload-file-name-handler))
             file-name-handler-alist)))
       (apply fn args)))
+  (advice-add 'save-place--normalize-alist :around #'+save-place-inhibit-tramp-autoload-a)
 
   ;; Recenter the view after the jump.
   (add-hook 'save-place-after-find-file-hook
@@ -1219,12 +1189,12 @@ kill-ring 里带属性的字符串会显著撑大历史文件。
               (when savehist-mode
                 (setopt savehist-autosave-interval 1000))))
 
-  (defadvice! +savehist-clean-values-a (save &rest args)
-    :around #'savehist-save
+  (defun +savehist-clean-values-a (save &rest args)
     (let ((kill-ring (mapcar #'substring-no-properties kill-ring))
           (search-ring (mapcar #'substring-no-properties search-ring))
           (regexp-search-ring (mapcar #'substring-no-properties regexp-search-ring)))
-      (apply save args))))
+      (apply save args)))
+  (advice-add 'savehist-save :around #'+savehist-clean-values-a))
 #+end_src
 
 *** The =init-emacs-core.el= section for ~so-long~
@@ -2181,15 +2151,15 @@ Like normal Emacs `C-k'.  Kill to end of line and put content in kill-ring."
   (add-to-list 'project-switch-commands '(ghostel-project-list-buffers "Ghostel buffers") t)
   (add-to-list 'project-kill-buffer-conditions '(derived-mode . ghostel-mode))
   :config
-  (defadvice! +ghostel-project-popup-buffer-name (_orig root)
-    :around #'ghostel--project-buffer-name
+  (defun +ghostel-project-popup-buffer-name (_orig root)
     "Name `ghostel-project' buffers as Popper popup buffers for ROOT."
     (let* ((project-name (file-name-nondirectory
                           (directory-file-name root)))
            (remote (file-remote-p root))
            (remote-suffix (when remote
                             (format "@%s" (string-trim remote "/" ":")))))
-      (format "Ghostel-popup: %s%s" project-name (or remote-suffix "")))))
+      (format "Ghostel-popup: %s%s" project-name (or remote-suffix ""))))
+  (advice-add 'ghostel--project-buffer-name :around #'+ghostel-project-popup-buffer-name))
 
 (use-package ghostel-eshell
   :hook (eshell-load . ghostel-eshell-visual-command-mode))
@@ -2522,8 +2492,7 @@ so `set-cursor-color' calls during input-source switches cannot overwrite it."
   ;; GUI (light) and TTY (dark) frames never paint an invisible cursor.
   ;; Skip in batch (`noninteractive') so `send-string-to-terminal' does not emit
   ;; raw OSC 12 escapes onto stdout.
-  (defadvice! +sis-frame-cursor-colors-a (fn &rest args)
-    :around #'sis--update-cursor-color
+  (defun +sis-frame-cursor-colors-a (fn &rest args)
     (unless noninteractive
       (let* ((frame (selected-frame))
              (buf (window-buffer (selected-window)))
@@ -2537,6 +2506,7 @@ so `set-cursor-color' calls during input-source switches cannot overwrite it."
         (set-frame-parameter frame '+sis-cursor-state
                              (cons buf (buffer-local-value 'current-input-method buf)))
         (apply fn args))))
+  (advice-add 'sis--update-cursor-color :around #'+sis-frame-cursor-colors-a)
 
   ;; Theme change affects every live frame; a new emacsclient frame only needs
   ;; its own cursor initialized (avoiding cross-frame GUI cursor churn & TTY OSC 12 bursts).
@@ -2574,8 +2544,7 @@ so `set-cursor-color' calls during input-source switches cannot overwrite it."
     (add-hook! pre-command-hook :local :remove #'+sis-inline-check-next-command)
     (add-hook! post-self-insert-hook :local :remove #'+sis-inline-remove-redundant-space))
 
-  (defadvice! +sis-inline-record-space (fn &rest args)
-    :around #'sis--inline-deactivate
+  (defun +sis-inline-record-space (fn &rest args)
     (let ((english-tail-p (and (eq sis--inline-lang 'english)
                                (overlayp sis--inline-overlay)
                                (= (point) (overlay-end sis--inline-overlay)))))
@@ -2587,6 +2556,7 @@ so `set-cursor-color' calls during input-source switches cannot overwrite it."
           (setq-local +sis-inline-pending-space-pos (point))
           (add-hook! pre-command-hook :local #'+sis-inline-check-next-command)
           (add-hook! post-self-insert-hook :local #'+sis-inline-remove-redundant-space)))))
+  (advice-add 'sis--inline-deactivate :around #'+sis-inline-record-space)
 
   (defun +sis-inline-check-next-command ()
     (unless (and sis-inline-mode
@@ -2625,12 +2595,12 @@ buffer 的输入法状态，这个 advice 把 ~input-method-function~ 屏掉。
 #+begin_src emacs-lisp :tangle core/init-emacs-ime.el :mkdirp yes
 ;; `y-or-n-p' and `read-char-choice' use `read-key' in this config.
 ;; Read their literal keys without changing the buffer's input-method state.
-(defadvice! +ime-read-key-without-input-method (fn &rest args)
-  :around #'read-key
+(defun +ime-read-key-without-input-method (fn &rest args)
   (let ((input-method-function nil))
     ;; Restore the buffer before unwinding the buffer-local binding.
     (save-current-buffer
       (apply fn args))))
+(advice-add 'read-key :around #'+ime-read-key-without-input-method)
 #+end_src
 
 *** The =init-emacs-ime.el= section for ~liberime~
@@ -3594,26 +3564,27 @@ pulse face 继承 ~region~ 但去掉背景色，免得闪的那一下太抢眼�
     (interactive)
     (pulse-momentary-highlight-one-line (point)))
 
-  (defadvice! +recenter-and-pulse (&rest _)
-    :after '(pop-to-mark-command pop-global-mark)
+  (defun +recenter-and-pulse (&rest _)
     "Recenter and pulse the region or the current line."
     (recenter)
     (require 'xref)
     (xref-pulse-momentarily))
+  (dolist (target '(pop-to-mark-command pop-global-mark))
+    (advice-add target :after #'+recenter-and-pulse))
 
-  (defadvice! +recenter-and-pulse-line (&rest _)
-    :after '(compile-goto-error)
+  (defun +recenter-and-pulse-line (&rest _)
     "Recenter and pulse the current line."
     (recenter)
     (+pulse-line))
+  (advice-add 'compile-goto-error :after #'+recenter-and-pulse-line)
 
   ;; Pulse only in current window
-  (defadvice! +pulse-window-local-a (fn &rest args)
-    :around #'pulse-momentary-highlight-region
+  (defun +pulse-window-local-a (fn &rest args)
     (let ((window (selected-window)))
       (prog1 (apply fn args)
         (when (overlayp pulse-momentary-overlay)
-          (overlay-put pulse-momentary-overlay 'window window))))))
+          (overlay-put pulse-momentary-overlay 'window window)))))
+  (advice-add 'pulse-momentary-highlight-region :around #'+pulse-window-local-a))
 #+end_src
 
 *** The =init-emacs-highlight.el= section to provide the feature
@@ -3760,8 +3731,7 @@ telega 段另外收窄了成本：原实现每个未读事件都 ~(telega-chats-
     (add-to-list 'tab-bar-format 'agent-shell-attention-tab-bar-format))
 
   (with-eval-after-load 'appt
-    (defadvice! +tab-bar-org-agenda-indicator-update (&rest _)
-      :after '(appt-check org-agenda-to-appt)
+    (defun +tab-bar-org-agenda-indicator-update (&rest _)
       (let* ((count (length appt-time-msg-list))
              (notification (and appt-mode-string (cadar appt-time-msg-list)))
              (preview (and notification
@@ -3776,13 +3746,12 @@ telega 段另外收窄了成本：原实现每个未读事件都 ~(telega-chats-
         (unless (equal-including-properties new +tab-bar-org-agenda-indicator-cache)
           (setq +tab-bar-org-agenda-indicator-cache new)
           (force-mode-line-update t))))
+    (dolist (target '(appt-check org-agenda-to-appt))
+      (advice-add target :after #'+tab-bar-org-agenda-indicator-update))
     (+tab-bar-org-agenda-indicator-update))
 
   (with-eval-after-load 'telega
-    (defadvice! +tab-bar-telega-indicator-update (&rest _)
-      :after '(telega--on-updateUnreadChatCount
-               telega--on-updateChatUnreadMentionCount
-               telega--on-updateChatUnreadReactionCount)
+    (defun +tab-bar-telega-indicator-update (&rest _)
       "Update the cached Telega status in the tab bar."
       ;; 只读 `unread_unmuted_count'，不再为每个未读事件遍历全部 chat
       ;; 并跑两次 `telega-filter-chats'（上游 telega-core.el 的
@@ -3806,6 +3775,10 @@ telega 段另外收窄了成本：原实现每个未读事件都 ~(telega-chats-
         (unless (equal-including-properties new +tab-bar-telega-indicator-cache)
           (setq +tab-bar-telega-indicator-cache new)
           (force-mode-line-update t))))
+    (dolist (target '(telega--on-updateUnreadChatCount
+                      telega--on-updateChatUnreadMentionCount
+                      telega--on-updateChatUnreadReactionCount))
+      (advice-add target :after #'+tab-bar-telega-indicator-update))
 
     (add-hook! (telega-ready-hook
                 telega-chats-fetched-hook
@@ -3942,9 +3915,9 @@ prompt。~C-RET~ 绑 ~vertico-exit-input~，用来「输入到此为止」，既
   (setq vertico-buffer-display-action '(display-buffer-in-direction
                                         (direction . below)
                                         (window-height . 0.5)))
-  (defadvice! +vertico-buffer-disable-mode-line ()
-    :before #'vertico-buffer--setup
-    (mode-line-invisible-mode)))
+  (defun +vertico-buffer-disable-mode-line ()
+    (mode-line-invisible-mode))
+  (advice-add 'vertico-buffer--setup :before #'+vertico-buffer-disable-mode-line))
 #+end_src
 
 *** The =init-emacs-completion.el= section for ~orderless~
@@ -5315,7 +5288,7 @@ key"。这里显式补上 ~(autoload 'substitute-prefix-map "substitute" nil t '
 
 这个模块管两件事：窗口自己怎么摆（~winner~ 的窗口配置历史、原生 ~display-buffer-alist~ 的弹窗规则），以及 buffer 列表怎么管（~ibuffer~ 一族）。buffer 列表这一维归到这里走的是 prot 的先例——buffer 管理与窗口管理同节。
 
-下面 6 个块，一节一个话题，顺序与代码顺序一致。第一节的 ~defadvice!~ 在代码里排在所有包之前，所以它不是「关于某个包」的一节，而是一条对 ~toggle-frame-maximized~ 的补丁。
+下面 6 个块，一节一个话题，顺序与代码顺序一致。第一节的 ~defun~ + ~advice-add~ 在代码里排在所有包之前，所以它不是「关于某个包」的一节，而是一条对 ~toggle-frame-maximized~ 的补丁。
 
 *** The =init-emacs-window.el= section for stacked window rotation
 
@@ -5326,8 +5299,7 @@ key"。这里显式补上 ~(autoload 'substitute-prefix-map "substitute" nil t '
 #+begin_src emacs-lisp :tangle core/init-emacs-window.el :mkdirp yes
 ;;; -*- lexical-binding: t -*-
 
-(defadvice! +window-rotate-stacked-after-maximize-a (&rest _)
-  :after #'toggle-frame-maximized
+(defun +window-rotate-stacked-after-maximize-a (&rest _)
   (let* ((frame (selected-frame))
          (wins (window-list frame 'no-minibuf)))
     (when (and (eq (frame-parameter frame 'fullscreen) 'maximized)
@@ -5335,6 +5307,7 @@ key"。这里显式补上 ~(autoload 'substitute-prefix-map "substitute" nil t '
                (window-combined-p (car wins) nil))
       (with-selected-frame frame
         (window-layout-rotate-anticlockwise (frame-root-window frame))))))
+(advice-add 'toggle-frame-maximized :after #'+window-rotate-stacked-after-maximize-a)
 #+end_src
 
 *** The =init-emacs-window.el= section for ~winner~
@@ -5934,10 +5907,11 @@ README：「automatically preview in a side window the file at point in Dired bu
 ;; [xref] Cross reference
 (use-package xref
   :init
-  (defadvice! +xref--push-marker-stack-a (&rest _)
-    :before '(find-function consult-imenu consult-ripgrep)
+  (defun +xref--push-marker-stack-a (&rest _)
     (require 'xref)
     (xref-push-marker-stack (point-marker)))
+  (dolist (target '(find-function consult-imenu consult-ripgrep))
+    (advice-add target :before #'+xref--push-marker-stack-a))
   :config
   (setq
    xref-search-program 'ripgrep
@@ -6986,8 +6960,7 @@ seconds to avoid repeated synchronous stat() calls during font-lock."
   ;; Map generic `conf' blocks to `conf-unix' because `conf-mode' skips its
   ;; auto-dispatch when `delay-mode-hooks' is non-nil.
   (add-to-list 'org-src-lang-modes '("conf" . conf-unix))
-  (defadvice! +org-src-fontify-delay-mode-hooks-a (fn lang start end)
-    :around #'org-src-font-lock-fontify-block
+  (defun +org-src-fontify-delay-mode-hooks-a (fn lang start end)
     "Fontify LANG between START and END with `delay-mode-hooks' defaulted to t."
     (let ((old (default-value 'delay-mode-hooks)))
       (unwind-protect
@@ -6995,6 +6968,7 @@ seconds to avoid repeated synchronous stat() calls during font-lock."
             (setq-default delay-mode-hooks t)
             (funcall fn lang start end))
         (setq-default delay-mode-hooks old))))
+  (advice-add 'org-src-font-lock-fontify-block :around #'+org-src-fontify-delay-mode-hooks-a)
 
   ;; Give custom blocks such as #+begin_question the usual block face,
   ;; skipping built-in Org block types before invoking `org-element-at-point'.
@@ -7265,8 +7239,7 @@ README.org：用与 ~org-latex-preview~ 相同的界面渲染原生 Typst 公式
                             (file-name-base buffer-file-name)
                             (format-time-string "%Y"))))))
 
-  (defadvice! +org-archive-ensure-directory-a (&rest _)
-    :before #'org-archive-subtree
+  (defun +org-archive-ensure-directory-a (&rest _)
     "Ensure the target directory for `org-archive-location' exists."
     (when (and (stringp org-archive-location)
                (string-match "\\`\\(.*\\)::" org-archive-location))
@@ -7278,7 +7251,8 @@ README.org：用与 ~org-latex-preview~ 相同的界面渲染原生 Typst 公式
              (dir (and (not (string-empty-p file))
                        (file-name-directory (expand-file-name file)))))
         (when dir
-          (make-directory dir t))))))
+          (make-directory dir t)))))
+  (advice-add 'org-archive-subtree :before #'+org-archive-ensure-directory-a))
 #+end_src
 
 *** The =init-emacs-agenda.el= section for ~org-refile~
@@ -8092,15 +8066,15 @@ forge 为 ~nil~/~github~ 时改道，其它 forge 交给原函数——因为这
                 (user-error "Failed to retrieve GitHub CLI token (exit %s); run `gh auth login'" status))
               (setq +ghub-gh-token-cache token))))))
   :config
-  (defadvice! +ghub-token-from-gh-cli-a (fn host username package
+  (defun +ghub-token-from-gh-cli-a (fn host username package
                                             &optional nocreate forge)
-    :around #'ghub--token
     "Use `gh auth token' directly for github.com; otherwise call FN."
     (if (and (memq forge '(nil github))
              (or (null host)
                  (member host '("api.github.com" "github.com"))))
         (+ghub--token-from-gh-cli)
-      (funcall fn host username package nocreate forge))))
+      (funcall fn host username package nocreate forge)))
+  (advice-add 'ghub--token :around #'+ghub-token-from-gh-cli-a))
 #+end_src
 
 *** The =init-emacs-vcs.el= section for ~forge~
@@ -8884,15 +8858,15 @@ of spawning a process that can only fail."
                             (message "Local feed update failed; see *elfeed-local-feeds*"))
                           (apply fn args)))))))))
 
-  (defadvice! +elfeed-update-after-local-feeds-a (fn &rest args)
-    :around #'elfeed-update
+  (defun +elfeed-update-after-local-feeds-a (fn &rest args)
     "Like `+elfeed--update-after-local-feeds' with HN generation enabled."
     (+elfeed--update-after-local-feeds fn args t))
+  (advice-add 'elfeed-update :around #'+elfeed-update-after-local-feeds-a)
 
-  (defadvice! +elfeed-update-background-after-local-feeds-a (fn &rest args)
-    :around #'elfeed-update-background
+  (defun +elfeed-update-background-after-local-feeds-a (fn &rest args)
     "Like `+elfeed--update-after-local-feeds' without HN (unless forced)."
     (+elfeed--update-after-local-feeds fn args nil))
+  (advice-add 'elfeed-update-background :around #'+elfeed-update-background-after-local-feeds-a)
 
   (defun +elfeed-update-with-hn-llm ()
     "Alias of `elfeed-update' (interactive path always runs HN generation)."
@@ -9291,9 +9265,8 @@ text properties are invalid."
         :comment "Local SOCKS5 proxy")))
 
   ;; HACK: Show full name only in chatbuf
-  (defadvice! +telega-message-header-username-only-a
+  (defun +telega-message-header-username-only-a
     (orig msg &optional msg-chat msg-sender addon-inserter)
-    :around #'telega-ins--message-header
     (let* ((msg (copy-sequence msg))
            (orig-ins (symbol-function 'telega-ins--msg-sender)))
       (setq msg (plist-put msg :author_signature nil))
@@ -9308,23 +9281,26 @@ text properties are invalid."
                 ((symbol-function 'telega-chat-admin-get)
                  (lambda (&rest _) nil)))
         (funcall orig msg msg-chat msg-sender addon-inserter))))
+  (advice-add 'telega-ins--message-header :around #'+telega-message-header-username-only-a)
 
   ;; HACK: show stickers
-  (defadvice! +telega-enable-image-for-stickers (orig-fn &rest args)
-    :around '(telega-sticker--create-image
-              telega-describe-stickerset
-              telega-ins--sticker-list
-              telega-ins--sticker-image
-              telega-ins--inline-sticker
-              telega-chatbuf-sticker-insert)
+  (defun +telega-enable-image-for-stickers (orig-fn &rest args)
     (let ((telega-use-images t))
       (apply orig-fn args)))
+  (dolist (target '(telega-sticker--create-image
+                    telega-describe-stickerset
+                    telega-ins--sticker-list
+                    telega-ins--sticker-image
+                    telega-ins--inline-sticker
+                    telega-chatbuf-sticker-insert))
+    (advice-add target :around #'+telega-enable-image-for-stickers))
 
   ;; HACK: disable sponsored msg; an upstream rename/refactor makes them silently
   ;;   reappear, so re-check a chat buffer after upgrading telega.
-  (defadvice! +telega-hide-sponsored-messages-a (&rest _)
-    :override #'telega-chatbuf-footer-ins-sponsored-messages
+  (defun +telega-hide-sponsored-messages-a (&rest _)
     nil)
+  (advice-add 'telega-chatbuf-footer-ins-sponsored-messages
+              :override #'+telega-hide-sponsored-messages-a)
 
   ;; HACK: TUI 无图像能力时用 macOS Quick Look (`qlmanage -p') 预览图片
   ;; `image-mode' 在 `display-images-p' 为 nil 时直接报
@@ -9359,36 +9335,35 @@ Falls back to `+macos-open-and-raise' / `open' when `qlmanage' is unavailable."
             (+macos-open-and-raise path)
           (call-process "open" nil 0 nil path)))))
 
-  (defadvice! +telega-photo--open-record-tty-a (photo &optional _for-msg)
-    :before #'telega-photo--open
+  (defun +telega-photo--open-record-tty-a (photo &optional _for-msg)
     (when-let* ((hr (telega-photo--highres photo))
                 (hr-file (telega-file--renew hr :photo))
                 (file-id (plist-get hr-file :id)))
       (if (display-images-p)
           (remhash file-id +telega-tty-open-file-ids)
         (puthash file-id t +telega-tty-open-file-ids))))
+  (advice-add 'telega-photo--open :before #'+telega-photo--open-record-tty-a)
 
-  (defadvice! +telega-doc--open-record-tty-a (msg &optional _document)
-    :before #'telega-msg-open-document
+  (defun +telega-doc--open-record-tty-a (msg &optional _document)
     (when-let* ((msg-id (plist-get msg :id)))
       (if (display-images-p)
           (remhash msg-id +telega-tty-open-file-ids)
         (puthash msg-id t +telega-tty-open-file-ids))))
+  (advice-add 'telega-msg-open-document :before #'+telega-doc--open-record-tty-a)
 
   (defvar +telega--open-from-tty nil
     "Dynamically bound non-nil when `telega-open-file' was triggered from TTY.")
 
-  (defadvice! +telega-open-file-tty-a (orig filename &optional msg)
-    :around #'telega-open-file
+  (defun +telega-open-file-tty-a (orig filename &optional msg)
     (let* ((msg-id (and msg (plist-get msg :id)))
            (from-tty (and msg-id (gethash msg-id +telega-tty-open-file-ids))))
       (when from-tty
         (remhash msg-id +telega-tty-open-file-ids))
       (let ((+telega--open-from-tty (or from-tty (not (display-graphic-p)))))
         (funcall orig filename msg))))
+  (advice-add 'telega-open-file :around #'+telega-open-file-tty-a)
 
-  (defadvice! +telega-image-view-file-tty-a (orig tl-file &optional for-msg)
-    :around #'telega-image-view-file
+  (defun +telega-image-view-file-tty-a (orig tl-file &optional for-msg)
     (let* ((file-id (plist-get tl-file :id))
            (from-tty (and file-id (gethash file-id +telega-tty-open-file-ids))))
       (when from-tty
@@ -9396,19 +9371,20 @@ Falls back to `+macos-open-and-raise' / `open' when `qlmanage' is unavailable."
       (if (and (display-images-p) (not from-tty))
           (funcall orig tl-file for-msg)
         (+telega-quicklook-file (telega-file--path tl-file)))))
+  (advice-add 'telega-image-view-file :around #'+telega-image-view-file-tty-a)
 
   (add-hook! telega-ready-hook
     (defun +telega-disable-sponsored-messages-h ()
       (telega--toggleHasSponsoredMessagesEnabled nil)))
 
   ;; HACK: remove filter line in main filter
-  (defadvice! +telega-hide-default-filter-footer-a (orig-fn &rest args)
-    :around #'telega-filters--footer
+  (defun +telega-hide-default-filter-footer-a (orig-fn &rest args)
     (if (and (telega-filter-default-p)
              (not telega--sort-criteria)
              (not telega--sort-inverted))
         ""
       (apply orig-fn args)))
+  (advice-add 'telega-filters--footer :around #'+telega-hide-default-filter-footer-a)
 
   ;; Lucius-style chat chrome.  His Matrix bridge, notification keyword
   ;; filter, and nerd-icons symbols are not copied: the bridge data is
@@ -9473,8 +9449,7 @@ Falls back to `+macos-open-and-raise' / `open' when `qlmanage' is unavailable."
   ;; `*Telega Root*' while a GUI frame is selected, blowing up alignment by
   ;; `frame-char-width' (7x) on TTY frames.  Use integer column specs whenever
   ;; any TTY frame exists, and keep 4 columns of right-margin slack on root.
-  (defadvice! +telega-ins--move-to-column-column-spec-a (column)
-    :override #'telega-ins--move-to-column
+  (defun +telega-ins--move-to-column-column-spec-a (column)
     (let ((align-to (if (and (display-graphic-p)
                              (not (cl-some (lambda (f) (not (display-graphic-p f)))
                                            (frame-list))))
@@ -9482,6 +9457,7 @@ Falls back to `+macos-open-and-raise' / `open' when `qlmanage' is unavailable."
                       column)))
       (telega-ins--with-props `(display (space :align-to ,align-to))
         (telega-ins " "))))
+  (advice-add 'telega-ins--move-to-column :override #'+telega-ins--move-to-column-column-spec-a)
   (setq telega-root-auto-fill-margin-columns 4)
 
   ;; 主题全局只有一个（GUI/TTY 各自默认，见 init-emacs-theme），不用 enable-theme-functions 自动重绘：
@@ -9591,9 +9567,9 @@ Emacs 的 X 后端完成，不再依赖外部的 ~twitter-cli~；Chirp 只做 bu
          ("C-, e" . browse-url-emacs))
   :config
   (when (eq system-type 'darwin)
-    (defadvice! +browse-url-macosx-raise-a (url &optional _new-window)
-      :override #'browse-url-default-macosx-browser
-      (+macos-open-and-raise (browse-url-encode-url url) t))))
+    (defun +browse-url-macosx-raise-a (url &optional _new-window)
+      (+macos-open-and-raise (browse-url-encode-url url) t))
+    (advice-add 'browse-url-default-macosx-browser :override #'+browse-url-macosx-raise-a)))
 #+end_src
 
 *** The =init-emacs-web.el= section for ~eww~
@@ -10075,8 +10051,7 @@ Pi treats the text before the first slash as the provider, so
                   'mouse-face 'mode-line-highlight
                   'local-map map)))
 
-  (defadvice! +agent-shell-extend-header-model (original state &rest args)
-    :around #'agent-shell--make-header-model
+  (defun +agent-shell-extend-header-model (original state &rest args)
     "Append clickable collaboration and Fast mode options to the header."
     (let* ((model (apply original state args))
            (parts
@@ -10088,6 +10063,7 @@ Pi treats the text before the first slash as the provider, so
             (when-let* ((parts (delq nil parts)))
               (string-join parts " · ")))
       model))
+  (advice-add 'agent-shell--make-header-model :around #'+agent-shell-extend-header-model)
 
   (advice-add #'agent-shell--update-bootstrapping-fragment :override #'ignore))
 #+end_src
@@ -10348,15 +10324,14 @@ AVAudioSinkNode RealtimeSafe、Apple SpeechAnalyzer 可用性与已装离线语�
 除了 =core/init-emacs-*.el= 这些配置模块，本配置里还有一层「自己的库」：宏与函数。它们不是
 第三方包，也不打算发布，但被多个模块共用，改动的影响面比单个模块大。
 
-** ~add-hook!~ 与 ~defadvice!~
+** ~add-hook!~
 
-两个宏定义在 ~init-emacs-util~，是全文的基础设施：
+~add-hook!~ 定义在 ~init-emacs-util~，是全文的基础设施：一次给多个 hook 装一批函数，支持 ~:local~、
+~:append~、~:depth~、~:remove~、~:call-immediately~、~:unless-daemonp-call-immediately~ 等关键字。
+后者用于「非 daemon 启动时立即执行一次」的场景（例如加载主题），daemon 下则推迟到有 frame 时。
 
-- ~add-hook!~ 一次给多个 hook 装一批函数，支持 ~:local~、~:append~、~:depth~、~:remove~、
-  ~:call-immediately~、~:unless-daemonp-call-immediately~ 等关键字。后者用于「非 daemon 启动时
-  立即执行一次」的场景（例如加载主题），daemon 下则推迟到有 frame 时。
-- ~defadvice!~ 把 ~advice-add~ 写成声明式，形式和 ~use-package~ 的 ~:config~ 接近，避免在模块里
-  散落 ~advice-add~ / ~advice-remove~ 的成对调用。
+advice 不再走自定义宏：每个 advice 都是普通的 ~defun~ + 一条 ~advice-add~（多个目标时用 ~dolist~
+包一层），关键字与 ~advice-add~ 完全一致，:~around~ / ~:before~ / ~:after~ / ~:override~ 原样可见。
 
 ** 以 ~+~ 为前缀的函数
 

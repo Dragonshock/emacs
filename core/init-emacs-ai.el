@@ -343,8 +343,7 @@ Pi treats the text before the first slash as the provider, so
                   'mouse-face 'mode-line-highlight
                   'local-map map)))
 
-  (defadvice! +agent-shell-extend-header-model (original state &rest args)
-    :around #'agent-shell--make-header-model
+  (defun +agent-shell-extend-header-model (original state &rest args)
     "Append clickable collaboration and Fast mode options to the header."
     (let* ((model (apply original state args))
            (parts
@@ -356,6 +355,7 @@ Pi treats the text before the first slash as the provider, so
             (when-let* ((parts (delq nil parts)))
               (string-join parts " · ")))
       model))
+  (advice-add 'agent-shell--make-header-model :around #'+agent-shell-extend-header-model)
 
   (advice-add #'agent-shell--update-bootstrapping-fragment :override #'ignore))
 
