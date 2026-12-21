@@ -93,7 +93,6 @@
  ("no-littering" . "10de0ce7a22d2d3ea7e54e7fe96f800c1806aa11")
  ("nongnu-elpa" . "ef1c3678c780ec10b97bdbd3c51a0b39c95888b3")
  ("ob-mermaid" . "30c2da02e3d24dbec0d004d3c6dfe7b381500b05")
- ("once" . "78a03dfa53a48304b82cbf2a0c3c0b89351fbb2f")
  ("orderless" . "d177e267f07817a6cb590a81b4ff4e2fca0ce76a")
  ("org" . "5bab7f1952af67eb3713750b0d59e05897f634b7")
  ("org-pomodoro" . "1dacdcda7587866417a9b31ab5607b18d6c6f3c4")

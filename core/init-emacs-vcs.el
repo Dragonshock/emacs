@@ -69,11 +69,6 @@
 ;; [magit] Version control interface
 (use-package magit
   :straight t
-  :require-incrementally
-  (compat with-editor eieio transient
-          magit-section magit-base magit-git magit-mode magit-process
-          git-commit magit-transient magit-margin magit-autorevert magit-core
-          magit-diff magit-log magit-wip magit-apply magit-repos t)
   :bind (("C-x g" . magit))
   :hook ((magit-process-mode . goto-address-mode))
   :config

@@ -135,7 +135,8 @@ straight 的引导写在 ~init-emacs-straight~，它必须早于任何 ~:straigh
 
 这份配置放在 ==/.config/emacs=，由 Nix 安装的 Emacs 31.1 读取；==/.emacs.d= 不存在，所以 Emacs
 直接走 XDG 路径。配置同时支持 daemon 与普通启动：两者统一保持延迟加载（~use-package-always-defer t~），
-由 ~once~ 在空闲时增量推进（daemon 下缩短空闲等待到 1 秒），避免 daemon 启动期同步加载上百个包。
+每个包都等自己的 ~:hook~ / ~:bind~ / ~:mode~ 或 autoload 真正被用到时才加载，daemon 启动期不必同步
+读入上百个包。
 
 ** 从零安装
 
@@ -571,7 +572,7 @@ Emacs names internal buffers with a leading space (e.g. Org's reused
 ** The =init-emacs-straight.el= module
 
 这一节负责整个包管理底座：引导 straight.el、把 Emacs 内置但容易被第三方包从 ELPA 重复拉取的库钉
-回内置、定下 ~use-package~ 的全局关键字，再装上增量加载工具 ~once~ 与状态总览 ~straight-overview~。
+回内置、定下 ~use-package~ 的全局关键字，再接上状态总览 ~straight-overview~。
 它必须排在 ~init-emacs-util~ 之后、其它模块之前——后面每一节里出现的 ~:straight~ 都依赖这里建立的
 包系统。
 
@@ -633,7 +634,7 @@ straight.el 自称「purely functional 的包管理器」：每个包的来源�
 也不触发 recipe inheritance，与模块加载顺序解耦，且绝不会产生 ~"Two different recipes given for ..."~
 警告；同时 ~straight-recipe-source~ 也会对其返回 ~nil~。注意两点：
 - 必须写在 ~bootstrap.el~ 加载之后并用 ~add-to-list~，保留上游 ~defcustom~ 默认值
-  ~'(emacs nadvice python image-mode)~，同时早于任何第三方包声明（~once~ 及后续所有模块）。
+  ~'(emacs nadvice python image-mode)~，同时早于任何第三方包声明（以及后续所有模块）。
 - 已列入此表的包（如 ~tramp~）不要在对应的 ~use-package~ 块上再叠加 ~:straight (:type built-in)~——
   列表形式 recipe 会绕过本快速路径并从 ~gnu-elpa-mirror~ 继承 ~:host/:repo/:files~，导致每次启动都在
   ~straight--recipe-cache~ 里来回改写。
@@ -707,7 +708,7 @@ straight.el 自称「purely functional 的包管理器」：每个包的来源�
 ~project~、~eglot~、~flymake~）写 ~:straight (:type built-in)~，避免 straight 重复克隆 ELPA 镜像。
 另外，~use-package-always-defer~ 统一为 ~t~、~use-package-always-demand~ 统一为 ~nil~（无论普通会话
 还是 daemon）：此前按 ~daemonp~ 开启 ~always-demand~ 会让 daemon 在监听 socket 前同步加载上百个包并
-触发 20 个子进程（实测 >5 秒）；统一延迟后 daemon 约 0.2 秒即可就绪，再交给下面的 ~once~ 在空闲时预热。
+触发 20 个子进程（实测 >5 秒）；统一延迟后 daemon 约 0.2 秒即可就绪，其余包按需在首次使用时加载。
 
 + 包名（Emacs 内置）：~use-package~
 + Git 仓库：
@@ -719,37 +720,6 @@ straight.el 自称「purely functional 的包管理器」：每个包的来源�
       use-package-always-defer t
       use-package-expand-minimally t
       use-package-enable-imenu-support t)
-#+end_src
-
-*** The =init-emacs-straight.el= section for ~once~
-
-~once~ 的作者是 Fox Kiester，定位写在 README 第一句上：给 init.el 用的额外延迟求值工具；核心是
-「某个条件第一次成立时跑一次这段代码」，作者把它当作 DOOM 的 ~:after-call~ 与 ~doom-first-*-hook~
-的通用替代。
-
-本配置用它做增量加载：把延迟加载的工作摊到启动之后的一段时间里，节奏由 ~once-idle-timer~ 与
-~once-incremental-run-interval~ 控制；~once-use-package-keyword-aliases~ 让后续模块可以写
-~:require-incrementally~，不必每个包都改写法。~:files~ 里多带的 =once-use-package/*.el= 就是那个
-关键字别名层。普通会话与 daemon 统一启用增量加载（daemon 下空闲 1 秒即开始后台预热，普通会话等 5 秒），
-让 daemon 秒级开放 socket 后再在后台无感预热重包。
-
-+ 包名（GitHub emacs-magus/once）：~once~
-+ Git 仓库：
-  - GitHub：<https://github.com/emacs-magus/once>
-
-#+begin_src emacs-lisp :tangle core/init-emacs-straight.el :mkdirp yes
-;; [once] Incremental loading
-(use-package once
-  :straight (:host github :repo "emacs-magus/once"
-                   :files (:defaults "once-use-package/*.el"))
-  :demand t
-  :init
-  (setq once-idle-timer (if (daemonp) 1.0 5.0)
-        once-incremental-run-interval 0.5
-        once-use-package-keyword-aliases '(:once-require-incrementally :require-incrementally))
-  :config
-  (require 'once-use-package)
-  (once-enable-incremental-loading))
 #+end_src
 
 *** The =init-emacs-straight.el= section for ~straight-overview~
@@ -2576,8 +2546,8 @@ LevelDB SSTable 引发鼠须管 compaction 报错。=~/.config/emacs/rime/= 中�
                   `(progn ,native-comp-async-env-modifier-form
                           (setq liberime-load-on-require nil))
                 '(setq liberime-load-on-require nil))))
-      ;; Warm Rime after a longer idle pause (20s) instead of the 5s `once'
-      ;; burst; pressing `toggle-input-method' earlier autoloads `rimel' ->
+      ;; Warm Rime after a longer idle pause (20s) instead of at startup;
+      ;; pressing `toggle-input-method' earlier autoloads `rimel' ->
       ;; `liberime' immediately and triggers `liberime-after-start-hook'.
       (unless noninteractive
         (run-with-idle-timer
@@ -2644,9 +2614,9 @@ rimel 是 Rime 的 input-method 前端：图形帧用 posframe 横排候选，�
 inline preedit 与一组 disable predicate 让它在代码与公式环境里自动退到英文。注意
 ~default-input-method~ 在这里设为 ~"rimel"~——所有权从 core 的编码小节移交到此。~rimel~ 自身的
 autoload（=rimel-autoloads.el=）已执行 ~register-input-method~ 将 rimel 登记成输入法，
-~toggle-input-method~ 无需重复注册即可切换。~liberime~ / ~liberime-regexp~ / ~rimel~ 三者统一移出
-~once~ 的 5 秒空闲队列，改由 ~liberime~ 在空闲 20 秒后单次预热（提前按 ~s-SPC~ 则直接经 autoload 即时加载），
-避免启动 5 秒后主线程被 ~librime~ 初始化卡顿。整段同样守在
+~toggle-input-method~ 无需重复注册即可切换。~liberime~ / ~liberime-regexp~ / ~rimel~ 三者统一不在启动期加载，
+改由 ~liberime~ 在空闲 20 秒后单次预热（提前按 ~s-SPC~ 则直接经 autoload 即时加载），
+避免启动后主线程被 ~librime~ 初始化卡顿。整段同样守在
 ~+liberime-available~ 下，确保无 librime 时不会传递安装 ~liberime~，也不会在后台预热时弹出
 ~*liberime load*~ 窗口。
 
@@ -6675,9 +6645,8 @@ refile、capture、agenda）在 ~init-emacs-agenda~。所以这里几乎全是�
 
 下面 8 个块，一块一个包：~org-persist~、~org~（最大的一块）、~org-element~、~ob-mermaid~、
 ~ox~、~htmlize~、~org-typst-preview~，最后是 ~provide~。
-~org~ 这一块自己带 ~:require-incrementally~ 的子文件清单，其余包都靠 ~:after org~ 排队。
-清单对应的是当初的加载切分，不是 org 10.0-pre 的全部库：更新的库（~org-cdlatex~ 到
-~org-timestamp~ 这一段）由 ~org.el~ 自己急切 ~require~,不必也不该补进这份延迟清单。
+不再预声明子文件清单：打开第一个 Org 文件时由 ~org-mode~ 的 autoload 一次性加载 Org 本体，导出器、
+capture、agenda 等再走各自的入口（~:bind~ / ~:hook~ / ~require~）按需加载。
 
 *** The =init-emacs-org.el= section for ~org-persist~
 
@@ -6762,10 +6731,6 @@ minor mode，同时不影响 ~font-lock-ensure~ 正常语法着色；并把 ~org
 ;; [org]
 (use-package org
   :straight t
-  :require-incrementally
-  (calendar find-func format-spec org-macs org-compat org-faces
-            org-entities org-fold-core org-fold oc org-keys ol org-table
-            org-footnote org-list org-pcomplete org-src org-macro ob t)
   :preface
   (defvar +org-latex-preview-max-buffer-size (* 256 1024)
     "Skip auto-enabling `org-latex-preview-mode' in buffers larger than this.")
@@ -6977,19 +6942,17 @@ seconds to avoid repeated synchronous stat() calls during font-lock."
 Org 的语法解析器：把 buffer 解析成语法对象（~org-syntax.html~ 是它的语法定义），
 ~org-element-at-point~、~org-element-context~ 这些查询都建立在这上面，Org 自己与所有导出器都消费它。
 
-它是 Org 自带文件（不单独安装），块里用 ~:require-incrementally (org t)~
-（与 ~org~ 同一批子文件按需加载）。代码上面那句注释说明了唯一的硬性顺序——它必须有 Org 先加载好，
-因为它依赖 Org 已定义的结构；这也是本模块里唯一一处非写不可的加载顺序，其余包（~ox~、
-~ob-mermaid~）谁先谁后都无所谓。
+它是 Org 自带文件（不单独安装），由 Org 自己（以及需要它的导出器）在加载时 ~require~；这里只留一行
+声明，不额外排加载顺序。
 
 + 包名（GNU ELPA）：~org-element~
 + Git 仓库：
   - GitHub：<https://github.com/emacs-straight/org-mode>
 
 #+begin_src emacs-lisp :tangle core/init-emacs-org.el :mkdirp yes
-;; `org-element' and its `org-persist' dependency need Org loaded first.
-(use-package org-element
-  :require-incrementally (org t))
+;; `org-element' is required by Org itself (and by the exporters that need it),
+;; so a plain declaration is enough: autoload order handles the rest.
+(use-package org-element)
 #+end_src
 
 *** The =init-emacs-org.el= section for ~ob-mermaid~
@@ -7236,8 +7199,8 @@ README.org：用与 ~org-latex-preview~ 相同的界面渲染原生 Typst 公式
 
 *** The =init-emacs-agenda.el= section for ~org-capture~
 
-源文件 Commentary：=org-remember.el= 的替代实现，流程更精简、目标类型更多。~:require-incrementally
-(org-agenda t)~ 说明它依赖 agenda 那一批子文件。
+源文件 Commentary：=org-remember.el= 的替代实现，流程更精简、目标类型更多。它依赖 ~org-agenda~ 的
+那批子文件，加载由 ~C-c o c~ 的 autoload 触发。
 
 9 条模板按「先收后理」组织：~t~/~n~ 进 =inbox.org= 当任务或笔记（都带 ~:CREATED: %U~ 与
 ~%a~ 回链），~a~ 直接进 =actions.org= 的 Actions 标题下，~p~ 是分组（~pw~ 工作项目、~pp~ 个人项目，
@@ -7254,7 +7217,6 @@ README.org：用与 ~org-latex-preview~ 相同的界面渲染原生 Typst 公式
 #+begin_src emacs-lisp :tangle core/init-emacs-agenda.el :mkdirp yes
 ;; [org-capture]
 (use-package org-capture
-  :require-incrementally (org-agenda t)
   :bind ("C-c o c" . org-capture)
   :config
   (setq
@@ -7344,7 +7306,6 @@ scheduled/deadline、todo/tags/search 块不缩进；过滤上 ~org-agenda-dim-b
 #+begin_src emacs-lisp :tangle core/init-emacs-agenda.el :mkdirp yes
 ;; [org-agenda]
 (use-package org-agenda
-  :require-incrementally t
   :hook (org-agenda-finalize . +agenda-show-breadcrumbs)
   :bind (("C-c o a" . org-agenda)
          :map org-agenda-mode-map
@@ -7657,7 +7618,7 @@ Org 的计时模块（源文件 Commentary：Org mode 的 clocking 代码）。�
 #+begin_src emacs-lisp :tangle core/init-emacs-agenda.el :mkdirp yes
 ;; [appt] Convert today's timed Org entries into desktop notifications.
 (use-package appt
-  :require-incrementally (org-agenda t)
+  :hook (after-init . (lambda () (require 'appt)))
   :preface
   (defvar org-agenda-files)
   (defvar +appt-refresh-timer nil
@@ -7873,9 +7834,8 @@ advice；另接两根线：~after-focus-change-function~（仅在失焦到聚焦
 README：Magit 是用 Emacs Lisp 写的 Git 界面，目标是完整的 Git porcelain——README 自己的说法是
 「只有 Magit 和 Git 本身配得上 porcelain 这个词」。
 
-~:require-incrementally~（~init-emacs-straight~ 里给 once 的 ~once-require-incrementally~ 起的别名）后面
-是一串子库，末尾的 ~t~ 会被 once 替换成包自己的主库，于是连 =magit.el= 本体也进惰性队列：启动后由
-空闲计时器逐个 require，而不是一次性把十几个库全读进来。
+加载完全交给 autoload：第一次按 ~C-x g~ 时才 ~require~ =magit.el=，它自己会按需拉进
+~magit-section~ / ~transient~ 等子库；启动期不再预排一串子库。
 
 ~:config~ 里几条开关：不画空白差异、不替用户保存仓库里所有 buffer（太魔幻）、commit
 buffer 不显示相关 ref（很少有用，只是拖慢）、diff 用 indicator faces、不标注行尾空白，并把
@@ -7895,11 +7855,6 @@ magit 的 diff 菜单尾部加一个 "D"，而不是另起一个入口。
 ;; [magit] Version control interface
 (use-package magit
   :straight t
-  :require-incrementally
-  (compat with-editor eieio transient
-          magit-section magit-base magit-git magit-mode magit-process
-          git-commit magit-transient magit-margin magit-autorevert magit-core
-          magit-diff magit-log magit-wip magit-apply magit-repos t)
   :bind (("C-x g" . magit))
   :hook ((magit-process-mode . goto-address-mode))
   :config

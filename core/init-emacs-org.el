@@ -8,10 +8,6 @@
 ;; [org]
 (use-package org
   :straight t
-  :require-incrementally
-  (calendar find-func format-spec org-macs org-compat org-faces
-            org-entities org-fold-core org-fold oc org-keys ol org-table
-            org-footnote org-list org-pcomplete org-src org-macro ob t)
   :preface
   (defvar +org-latex-preview-max-buffer-size (* 256 1024)
     "Skip auto-enabling `org-latex-preview-mode' in buffers larger than this.")
@@ -217,9 +213,9 @@ seconds to avoid repeated synchronous stat() calls during font-lock."
                                          1))
   (org-set-emph-re 'org-emphasis-regexp-components org-emphasis-regexp-components))
 
-;; `org-element' and its `org-persist' dependency need Org loaded first.
-(use-package org-element
-  :require-incrementally (org t))
+;; `org-element' is required by Org itself (and by the exporters that need it),
+;; so a plain declaration is enough: autoload order handles the rest.
+(use-package org-element)
 
 ;; [ob-mermaid] Generate Mermaid diagrams through Org Babel
 (use-package ob-mermaid

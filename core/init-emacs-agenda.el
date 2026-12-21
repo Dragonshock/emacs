@@ -62,7 +62,6 @@
 
 ;; [org-capture]
 (use-package org-capture
-  :require-incrementally (org-agenda t)
   :bind ("C-c o c" . org-capture)
   :config
   (setq
@@ -120,7 +119,6 @@ SCHEDULED: %(let ((time (org-read-date t t nil \"First occurrence: \")))
 
 ;; [org-agenda]
 (use-package org-agenda
-  :require-incrementally t
   :hook (org-agenda-finalize . +agenda-show-breadcrumbs)
   :bind (("C-c o a" . org-agenda)
          :map org-agenda-mode-map
@@ -337,7 +335,7 @@ SCHEDULED: %(let ((time (org-read-date t t nil \"First occurrence: \")))
 
 ;; [appt] Convert today's timed Org entries into desktop notifications.
 (use-package appt
-  :require-incrementally (org-agenda t)
+  :hook (after-init . (lambda () (require 'appt)))
   :preface
   (defvar org-agenda-files)
   (defvar +appt-refresh-timer nil

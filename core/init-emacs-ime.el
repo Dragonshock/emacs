@@ -245,8 +245,8 @@ so `set-cursor-color' calls during input-source switches cannot overwrite it."
                   `(progn ,native-comp-async-env-modifier-form
                           (setq liberime-load-on-require nil))
                 '(setq liberime-load-on-require nil))))
-      ;; Warm Rime after a longer idle pause (20s) instead of the 5s `once'
-      ;; burst; pressing `toggle-input-method' earlier autoloads `rimel' ->
+      ;; Warm Rime after a longer idle pause (20s) instead of at startup;
+      ;; pressing `toggle-input-method' earlier autoloads `rimel' ->
       ;; `liberime' immediately and triggers `liberime-after-start-hook'.
       (unless noninteractive
         (run-with-idle-timer
