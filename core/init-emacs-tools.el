@@ -39,13 +39,14 @@ Prefers Home Manager's `mupdf.pc', then Homebrew's `mupdf', then system
        (built-p "make module CC=cc")))))
 
 (if-let* ((build-command (+emureader-pre-build-command)))
-    ;; `:vc' bakes its arguments at macro-expansion time, so build the
-    ;; declaration at runtime to inject the probed `:shell-command'.
-    (eval `(use-package emureader
-             :vc (:url "https://codeberg.org/MonadicSheep/emureader"
-                  :shell-command ,build-command
-                  :main-file "emureader.el"))
-          t)
+    (progn
+      ;; `emureader' is on GNU ELPA, whose archive spec has no
+      ;; `:shell-command'; register the probed command before installing.
+      (+package-vc-register
+       `(emureader :url "https://codeberg.org/MonadicSheep/emureader"
+                   :shell-command ,build-command :main-file "emureader.el"))
+      (use-package emureader
+        :vc (:url "https://codeberg.org/MonadicSheep/emureader" :rev :newest)))
   (message "init-emacs-tools: mupdf not found; skipping emureader"))
 
 (let ((emacs-call-dir (expand-file-name "~/repo/local/emacs-call/code-root/v1/elisp")))

@@ -3,8 +3,8 @@
 ;;; Minibuffer
 
 (use-package vertico
-  ;; MELPA's recipe already ships extensions/vertico-*.el; a custom :files
-  ;; here conflicts with the archive's own recipe for the package.
+  ;; MELPA's recipe already ships extensions/vertico-*.el; a custom file
+  ;; selection here conflicts with the archive's own recipe for the package.
   :bind (:map vertico-map
               ("TAB" . minibuffer-complete)
               ("<tab>" . minibuffer-complete)
@@ -198,8 +198,8 @@
 
 (use-package corfu
   ;; MELPA's recipe already ships extensions/corfu-*.el, which covers
-  ;; corfu-history, corfu-popupinfo and corfu-quick.  A custom :files here
-  ;; conflicts with the archive's own recipe for the same package.
+  ;; corfu-history, corfu-popupinfo and corfu-quick.  A custom file
+  ;; selection here conflicts with the archive's own recipe for the same package.
   :preface
   (defun +corfu-enable-in-minibuffer ()
     "Enable Corfu in the minibuffer if `completion-at-point' is bound."

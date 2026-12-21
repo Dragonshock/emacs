@@ -77,6 +77,12 @@ still exists, the legacy straight build/repo trees."
 (+liberime-setup-build-env)
 (setq +liberime-available (+liberime-available-p))
 
+;; `liberime' is also on MELPA, whose archive spec has no `:make'; register
+;; our full spec first so package-vc runs the module build.
+(when +liberime-available
+  (+package-vc-register
+   '(liberime :url "https://github.com/emacs-rime/liberime" :make "all")))
+
 ;; [sis] automatically switch input source
 
 (defcustom +enable-sis nil

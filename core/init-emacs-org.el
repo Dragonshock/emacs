@@ -8,39 +8,14 @@
 
 ;; [org]
 (use-package org
-  :preface
-  (defvar +org-latex-preview-max-buffer-size (* 256 1024)
-    "Skip auto-enabling `org-latex-preview-mode' in buffers larger than this.")
-
-  (defvar +org-latex-preview-tools-available 'unchecked
-    "Cached availability of both `latex' and `dvisvgm' on `exec-path'.")
-
-  (defun +org-latex-preview-tools-available-p ()
-    "Return non-nil when both `latex' and `dvisvgm' are executable."
-    (when (eq +org-latex-preview-tools-available 'unchecked)
-      (setq +org-latex-preview-tools-available
-            (and (executable-find "latex")
-                 (executable-find "dvisvgm")
-                 t)))
-    +org-latex-preview-tools-available)
-
-  (defun +org-latex-preview-mode-maybe-h ()
-    "Enable `org-latex-preview-mode' when LaTeX/dvisvgm exist and buffer is modest."
-    (when (and (not (+hidden-buffer-p))
-               (+org-latex-preview-tools-available-p)
-               (< (buffer-size) +org-latex-preview-max-buffer-size))
-      (org-latex-preview-mode 1)))
   :init
   (setq org-modules '(org-habit)
         org-directory (file-truename "~/notes/"))
   :custom-face
   (org-quote ((t (:inherit org-block-begin-line))))
   :hook ((org-babel-after-execute . org-link-preview-refresh)
-         (org-mode . +org-latex-preview-mode-maybe-h)
          (org-mode . (lambda () (setq-local dabbrev-abbrev-skip-leading-regexp "[=*]"))))
   :config
-  ;; Keep generated LaTeX previews in org-persist's cache.
-  (setopt org-latex-preview-cache 'persist)
   (setq
    ;; Recognize a), A), a., and A. as list markers.
    org-list-allow-alphabetical t
@@ -220,12 +195,14 @@ old value, or the absence of a local binding)."
       t))
   (add-hook 'org-cycle-tab-first-hook #'+org-cycle-visible-heading)
 
-  ;; Better Org Latex Preview
-  (setq org-latex-preview-process-default 'dvisvgm
+  ;; Org 9.8.7's LaTeX preview chain (the Org 10 `org-latex-preview-*' API
+  ;; does not exist here): `org-preview-latex-default-process' chooses the
+  ;; converter and `org-format-latex-options' carries the image options.
+  (setq org-preview-latex-default-process 'dvisvgm
         org-highlight-latex-and-related '(latex))
-  (plist-put org-latex-preview-appearance-options :scale 1.2)
-  ;; Let LaTeX and Typst previews show the surrounding face's background.
-  (plist-put org-latex-preview-appearance-options :background "Transparent")
+  (plist-put org-format-latex-options :scale 1.2)
+  ;; Let LaTeX previews use the surrounding face's background.
+  (plist-put org-format-latex-options :background "Transparent")
 
   ;; Allow CJK characters and full-width punctuation next to
   ;; emphasis markers.  Keep ASCII letters excluded to avoid

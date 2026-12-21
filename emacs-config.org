@@ -586,6 +586,14 @@ Emacs names internal buffers with a leading space (e.g. Org's reused
 ~use-package-always-defer t~ 保持延迟加载，每个包仍然等自己的 ~:hook~ / ~:bind~ / ~:mode~ 或
 autoload 被用到时才加载。~package-native-compile~ 打开原生编译。
 
+Custom 的写入与 init.el 分开：~custom-file~ 指到 =var/custom.el=，本模块启动时先建目录再按需加载。
+否则 ~use-package :vc~ 与 ~custom-set-faces~ 会把 ~custom-set-variables~ / ~custom-set-faces~ 追加
+到 tangle 产物 init.el 的尾巴上，下次 tangle 又把它抹掉，形成反复的 diff 噪音。
+
+`+package-vc-register` 是给少数需要构建步骤的包用的补丁入口：`package-vc--desc->spec` 在包同时存在
+于 MELPA / GNU ELPA 时会优先使用**归档里的** spec，从而丢掉 ~:vc~ 声明里的 ~:make~ /
+~:shell-command~。安装前把完整 spec 放进 ~package-vc-selected-packages~，构建步骤才会生效。
+
 + 包名（Emacs 内置）：~package~ / ~use-package~
 + Git 仓库：
   - GitHub：<https://github.com/emacs-mirror/emacs>（源码随 Emacs 自带）
@@ -598,11 +606,31 @@ autoload 被用到时才加载。~package-native-compile~ 打开原生编译。
 (add-to-list 'package-archives
              '("melpa" . "https://melpa.org/packages/") t)
 
+;; Keep Custom out of init.el: `use-package :vc' and `org' faces otherwise
+;; append `custom-set-variables'/`custom-set-faces' to the tangle output.
+;; Loading this file explicitly also makes saved `package-vc-selected-packages'
+;; available before any `:vc' declaration runs.
+(setq custom-file (expand-file-name "var/custom.el" user-emacs-directory))
+(make-directory (file-name-directory custom-file) t)
+(when (file-exists-p custom-file)
+  (load custom-file nil 'nomessage))
+
 ;; `package-enable-at-startup' is t by default, so Emacs has normally
 ;; initialized package.el before loading this file; redo it only when
 ;; something disabled that.
 (unless (bound-and-true-p package--initialized)
   (package-initialize))
+
+(defun +package-vc-register (spec)
+  "Put SPEC at the front of `package-vc-selected-packages'.
+`package-vc--desc->spec' prefers the archive specification when a package
+also exists on MELPA/GNU ELPA, which silently drops build keywords such as
+`:make' or `:shell-command'.  Registering the full specification here makes
+the build step survive for packages that need it."
+  (setq package-vc-selected-packages
+        (cons spec
+              (assq-delete-all (car spec)
+                               (bound-and-true-p package-vc-selected-packages)))))
 
 (setopt use-package-always-ensure t
         use-package-always-defer t
@@ -2192,6 +2220,12 @@ still exists, the legacy straight build/repo trees."
 
 (+liberime-setup-build-env)
 (setq +liberime-available (+liberime-available-p))
+
+;; `liberime' is also on MELPA, whose archive spec has no `:make'; register
+;; our full spec first so package-vc runs the module build.
+(when +liberime-available
+  (+package-vc-register
+   '(liberime :url "https://github.com/emacs-rime/liberime" :make "all")))
 #+end_src
 
 *** The =init-emacs-ime.el= section for ~sis~
@@ -3571,8 +3605,8 @@ prompt。~C-RET~ 绑 ~vertico-exit-input~，用来「输入到此为止」，既
 ;;; Minibuffer
 
 (use-package vertico
-  ;; MELPA's recipe already ships extensions/vertico-*.el; a custom :files
-  ;; here conflicts with the archive's own recipe for the package.
+  ;; MELPA's recipe already ships extensions/vertico-*.el; a custom file
+  ;; selection here conflicts with the archive's own recipe for the package.
   :bind (:map vertico-map
               ("TAB" . minibuffer-complete)
               ("<tab>" . minibuffer-complete)
@@ -3966,8 +4000,8 @@ README 提醒 capf 可能执行任意代码，这里接受该风险的理由写�
 
 (use-package corfu
   ;; MELPA's recipe already ships extensions/corfu-*.el, which covers
-  ;; corfu-history, corfu-popupinfo and corfu-quick.  A custom :files here
-  ;; conflicts with the archive's own recipe for the same package.
+  ;; corfu-history, corfu-popupinfo and corfu-quick.  A custom file
+  ;; selection here conflicts with the archive's own recipe for the same package.
   :preface
   (defun +corfu-enable-in-minibuffer ()
     "Enable Corfu in the minibuffer if `completion-at-point' is bound."
@@ -6418,6 +6452,9 @@ README：编辑 Mermaid 图的 major mode（流程图、时序图的语法高亮
 
 #+begin_src emacs-lisp :tangle core/init-emacs-writing.el :mkdirp yes
 ;; [omd] Offline Markdown/Org live preview via bundled Go omd-server
+(+package-vc-register
+ '(omd :url "https://github.com/Dragonshock/emacs-omd"
+       :shell-command "make build" :main-file "omd.el"))
 (use-package omd
   :vc (:url "https://github.com/Dragonshock/emacs-omd"
       :shell-command "make build"
@@ -6465,8 +6502,8 @@ capture、agenda 等再走各自的入口（~:bind~ / ~:hook~ / ~require~）按�
 
 它是 Org 自带的文件（跟 ~org~ 同一个仓库，不单独安装），设置只有一条：
 ~org-persist-directory~ 指到 no-littering 的 var 目录（默认走 XDG cache 目录，不受 no-littering 管）。
-这条设置的实际份量在下一节：~org-latex-preview-cache 'persist~ 把 LaTeX 预览图交给 org-persist
-缓存，所以这个目录决定了预览图落在哪。它同时也是 ~org-element~ 的依赖（见下）。
+Emacs 31.1 的 Org 9.8.7 没有 Org 10 的 ~org-latex-preview-cache~，所以这里只负责 ~org-element~
+与其它 ~org-persist~ 使用者的缓存落点。
 
 + 包名（GNU ELPA）：~org-persist~
 + Git 仓库：
@@ -6492,8 +6529,10 @@ major mode，用纯文本」。本配置直接用 Emacs 31.1 内置的 Org（9.8
 （bbdb、gnus、rmail、eww 等），这一条等于把它们全关掉、只留 habit，代价是那些链接前缀不再内建；
 ~org-directory (file-truename "~/notes/")~——~file-truename~ 解掉符号链接，之后 agenda 里所有
 ~expand-file-name~ 都基于这个绝对路径。另有一条 ~:custom-face~ 让 ~org-quote~ 继承 begin-line 的
-脸，三条 ~:hook~（Babel 执行后刷新链接预览；经 ~+org-latex-preview-mode-maybe-h~ 按需启用 Org 10.0-pre 内置的 ~org-latex-preview-mode~，仅在非隐藏、体积小于 256 KiB 且检测到 ~latex~ 与 ~dvisvgm~ 可用时自动开启，替代旧外部包 ~org-fragtog~；进 ~org-mode~ 时把 ~dabbrev~ 的前导字符跳过集合设成
-~[=*]~，于是 ~=code=~ 里补全不会把等号带进去）。
+脸，两条 ~:hook~（Babel 执行后刷新链接预览 ~org-link-preview-refresh~；进 ~org-mode~ 时把
+~dabbrev~ 的前导字符跳过集合设成 ~[=*]~，于是 ~=code=~ 里补全不会把等号带进去）。Org 9.8.7 没有
+Org 10 的 ~org-latex-preview-mode~，因此不再有进 buffer 自动开预览的 hook；预览按需用
+~C-c C-x C-l~（~org-toggle-latex-fragment~）。
 
 ~:config~ 里 30 多条变量按主题分成五组，逐组说要点。外观：~org-startup-folded nil~（默认
 ~showeverything~，即强制全展开；nil 表示听 ~#+STARTUP~ 与文件自己的可见性）、
@@ -6532,10 +6571,12 @@ org-link-frame-setup) #'find-file)~ 让 file 链接原地打开；~+org-file-lin
 ~example~ / ~export~ / ~quote~ / ~src~ / ~verse~），只为真正的自定义 special block 附加 ~org-block~ face。
 （表格那条 post-command 自动重对齐 hook ~+org-realign-table-maybe-h~ 已于 2026-11-22 移除。）
 
-预览那条链值得单独读：~org-latex-preview-cache 'persist~（用 ~setopt~ 写明走 org-persist 缓存）、
-~org-latex-preview-process-default 'dvisvgm~（固定使用 dvisvgm）、~org-latex-preview-appearance-options~ 的 ~:scale 1.2~ 与
-~:background "Transparent"~（让 LaTeX 与 Typst 预览都取周围 face 的背景）。光标进出 LaTeX 片段时的自动展开/恢复直接由 Org 10.0-pre 内置的 ~org-latex-preview-mode~
-通过 ~:hook~ 接管（替代已移除的外部包 ~org-fragtog~），与默认的按需预览行为兼容。~org-highlight-latex-and-related '(latex)~ 从默认 nil 打开。最后是中文写作的刚需：
+预览那条链按 Org 9.8.7 的原生变量写：~org-preview-latex-default-process 'dvisvgm~（默认 ~dvipng~，
+这里固定用 dvisvgm）、~org-format-latex-options~ 的 ~:scale 1.2~ 与 ~:background "Transparent"~
+（放大到 1.2 倍，并让预览图取周围 face 的背景）。Org 9.8.7 没有 Org 10 的 ~org-latex-preview-mode~ /
+~org-latex-preview-appearance-options~ / ~org-latex-preview-cache~，因此原来「进 buffer 自动预览」的
+hook 与 org-persist 预览缓存一并移除；按需预览仍走内置的 ~org-toggle-latex-fragment~。
+~org-highlight-latex-and-related '(latex)~ 从默认 nil 打开。最后是中文写作的刚需：
 ~org-emphasis-regexp-components~ 的边界放宽到包含 ~[:nonascii:]~，否则中文紧贴 ~=...=~ 时强调不
 生效；改完必须再调 ~org-set-emph-re~ 才会重建 ~org-emph-re~，所以末尾那一行不是重复。
 
@@ -6546,39 +6587,14 @@ org-link-frame-setup) #'find-file)~ 让 file 链接原地打开；~+org-file-lin
 #+begin_src emacs-lisp :tangle core/init-emacs-org.el :mkdirp yes
 ;; [org]
 (use-package org
-  :preface
-  (defvar +org-latex-preview-max-buffer-size (* 256 1024)
-    "Skip auto-enabling `org-latex-preview-mode' in buffers larger than this.")
-
-  (defvar +org-latex-preview-tools-available 'unchecked
-    "Cached availability of both `latex' and `dvisvgm' on `exec-path'.")
-
-  (defun +org-latex-preview-tools-available-p ()
-    "Return non-nil when both `latex' and `dvisvgm' are executable."
-    (when (eq +org-latex-preview-tools-available 'unchecked)
-      (setq +org-latex-preview-tools-available
-            (and (executable-find "latex")
-                 (executable-find "dvisvgm")
-                 t)))
-    +org-latex-preview-tools-available)
-
-  (defun +org-latex-preview-mode-maybe-h ()
-    "Enable `org-latex-preview-mode' when LaTeX/dvisvgm exist and buffer is modest."
-    (when (and (not (+hidden-buffer-p))
-               (+org-latex-preview-tools-available-p)
-               (< (buffer-size) +org-latex-preview-max-buffer-size))
-      (org-latex-preview-mode 1)))
   :init
   (setq org-modules '(org-habit)
         org-directory (file-truename "~/notes/"))
   :custom-face
   (org-quote ((t (:inherit org-block-begin-line))))
   :hook ((org-babel-after-execute . org-link-preview-refresh)
-         (org-mode . +org-latex-preview-mode-maybe-h)
          (org-mode . (lambda () (setq-local dabbrev-abbrev-skip-leading-regexp "[=*]"))))
   :config
-  ;; Keep generated LaTeX previews in org-persist's cache.
-  (setopt org-latex-preview-cache 'persist)
   (setq
    ;; Recognize a), A), a., and A. as list markers.
    org-list-allow-alphabetical t
@@ -6758,12 +6774,14 @@ old value, or the absence of a local binding)."
       t))
   (add-hook 'org-cycle-tab-first-hook #'+org-cycle-visible-heading)
 
-  ;; Better Org Latex Preview
-  (setq org-latex-preview-process-default 'dvisvgm
+  ;; Org 9.8.7's LaTeX preview chain (the Org 10 `org-latex-preview-*' API
+  ;; does not exist here): `org-preview-latex-default-process' chooses the
+  ;; converter and `org-format-latex-options' carries the image options.
+  (setq org-preview-latex-default-process 'dvisvgm
         org-highlight-latex-and-related '(latex))
-  (plist-put org-latex-preview-appearance-options :scale 1.2)
-  ;; Let LaTeX and Typst previews show the surrounding face's background.
-  (plist-put org-latex-preview-appearance-options :background "Transparent")
+  (plist-put org-format-latex-options :scale 1.2)
+  ;; Let LaTeX previews use the surrounding face's background.
+  (plist-put org-format-latex-options :background "Transparent")
 
   ;; Allow CJK characters and full-width punctuation next to
   ;; emphasis markers.  Keep ASCII letters excluded to avoid
@@ -8097,13 +8115,14 @@ Prefers Home Manager's `mupdf.pc', then Homebrew's `mupdf', then system
        (built-p "make module CC=cc")))))
 
 (if-let* ((build-command (+emureader-pre-build-command)))
-    ;; `:vc' bakes its arguments at macro-expansion time, so build the
-    ;; declaration at runtime to inject the probed `:shell-command'.
-    (eval `(use-package emureader
-             :vc (:url "https://codeberg.org/MonadicSheep/emureader"
-                  :shell-command ,build-command
-                  :main-file "emureader.el"))
-          t)
+    (progn
+      ;; `emureader' is on GNU ELPA, whose archive spec has no
+      ;; `:shell-command'; register the probed command before installing.
+      (+package-vc-register
+       `(emureader :url "https://codeberg.org/MonadicSheep/emureader"
+                   :shell-command ,build-command :main-file "emureader.el"))
+      (use-package emureader
+        :vc (:url "https://codeberg.org/MonadicSheep/emureader" :rev :newest)))
   (message "init-emacs-tools: mupdf not found; skipping emureader"))
 #+end_src
 

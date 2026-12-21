@@ -78,6 +78,9 @@
   (setq mermaid-output-format ".svg"))
 
 ;; [omd] Offline Markdown/Org live preview via bundled Go omd-server
+(+package-vc-register
+ '(omd :url "https://github.com/Dragonshock/emacs-omd"
+       :shell-command "make build" :main-file "omd.el"))
 (use-package omd
   :vc (:url "https://github.com/Dragonshock/emacs-omd"
       :shell-command "make build"
