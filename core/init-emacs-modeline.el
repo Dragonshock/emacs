@@ -1,26 +1,7 @@
 ;;; -*- lexical-binding: t -*-
 
-;; [mode-line] Minimal content
-;; Keep only what changes and is worth a glance: modified flag, buffer name,
-;; line/column, VC branch, major mode, position percentage, plus appt reminders
-;; (via `global-mode-string', which is now appt-only since battery is gone).
-;; Dropped: input-method indicator, TRAMP "-", frame id, scroll status
-;; (All/Top/Bot), project name, every minor-mode lighter, and the battery.
-(setq-default mode-line-format
-              '("%e"
-                mode-line-front-space
-                mode-line-modified
-                " "
-                mode-line-buffer-identification
-                "  "
-                mode-line-position
-                (vc-mode vc-mode)
-                "  "
-                mode-name
-                global-mode-string
-                mode-line-end-spaces))
-
-;; The default `mode-line-position' prints the scroll status before line:column.
+;; Keep the built-in `mode-line-format'; only override the position segment.
+;; Default `mode-line-position' prints the scroll status before line:column.
 ;; Rewrite it as "(line,col)  pct" only.
 (setq-default mode-line-position
               '((line-number-mode "(%l")

@@ -7,9 +7,7 @@
       '((number fg-link)
         (fringe bg-main)
         (bg-line-number-inactive bg-main)
-        (bg-line-number-active bg-inactive)
-        (bg-mode-line-active bg-main)
-        (bg-mode-line-inactive bg-dim)))
+        (bg-line-number-active bg-inactive)))
 
 ;; Per-variant examples (uncomment to use):
 ;; (setq modus-operandi-palette-overrides '((bg-main "#fafafa")))
@@ -43,8 +41,7 @@
     (dolist (face '(vertical-border window-divider fill-column-indicator
                     diredfl-exec-priv flymake-end-of-line-diagnostics-face
                     flymake-error-echo-at-eol flymake-note-echo-at-eol
-                    flymake-warning-echo-at-eol mode-line mode-line-active
-                    mode-line-inactive mu4e-header-key-face mu4e-unread-face
+                    flymake-warning-echo-at-eol mu4e-header-key-face mu4e-unread-face
                     tab-bar tab-bar-tab-inactive tab-bar-tab-ungrouped
                     telega-msg-heading telega-root-heading telega-unmuted-count))
       (unless (facep face) (make-face face)))
@@ -60,28 +57,17 @@
        `(flymake-error-echo-at-eol ((t (:inherit modus-themes-slant :foreground ,err :height 0.85 :underline t))))
        `(flymake-note-echo-at-eol ((t (:inherit modus-themes-slant :foreground ,info :height 0.85 :underline t))))
        `(flymake-warning-echo-at-eol ((t (:inherit modus-themes-slant :foreground ,warning :height 0.85 :underline t))))
-       ;; `custom-theme-set-faces' replaces the theme's whole spec for a face,
-       ;; so repeat the base attributes (inherit/background/foreground) that
-       ;; upstream's mode-line faces carry; only `:box nil' is the local change.
-       `(mode-line ((t (:inherit modus-themes-ui-variable-pitch
-                        :background ,bg-mode-line-active
-                        :foreground ,fg-mode-line-active
-                        :box nil))))
-       `(mode-line-active ((t (:inherit modus-themes-ui-variable-pitch
-                               :background ,bg-mode-line-active
-                               :foreground ,fg-mode-line-active
-                               :box nil))))
-       `(mode-line-inactive ((t (:inherit modus-themes-ui-variable-pitch
-                                 :background ,bg-mode-line-inactive
-                                 :foreground ,fg-mode-line-inactive
-                                 :box nil))))
        '(mu4e-header-key-face ((t (:inherit (diary bold)))))
        '(mu4e-unread-face ((t (:inherit shr-h4))))
        `(tab-bar ((t (:inherit modus-themes-ui-variable-pitch :background unspecified))))
        '(tab-bar-tab-inactive ((t (:inherit shadow :background unspecified :box nil))))
        '(tab-bar-tab-ungrouped ((t (:background unspecified :box nil))))
        `(telega-msg-heading ((t (:background ,bg-main))))
-       `(telega-root-heading ((t (:inherit bold :background ,bg-hl-line))))
+       `(telega-root-heading
+         ((((background light))
+           :inherit bold :background "light gray" :foreground "dim gray" :extend t)
+          (((background dark))
+           :inherit bold :background "dim gray" :foreground "light gray" :extend t)))
        '(telega-unmuted-count ((t (:inherit button :foreground unspecified))))))))
 
 (add-hook 'enable-theme-functions #'+modus-themes-apply-custom-faces)

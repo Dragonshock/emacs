@@ -862,7 +862,9 @@ Like normal Emacs `C-k'.  Kill to end of line and put content in kill-ring."
         ghostel-max-scrollback (* 50 1024 1024))
   (make-directory ghostel-module-directory t)
   :config
-  (add-to-list 'ghostel-eval-cmds '("magit-status-setup-buffer" magit-status-setup-buffer)))
+  (add-to-list 'ghostel-eval-cmds '("magit-status-setup-buffer" magit-status-setup-buffer))
+  ;; 状态标签用内置的纯文本版本，避免 emoji 把 mode-line 撑到 25px。
+  (setq ghostel-status-mode-line-labels 'words))
 
 (use-package ghostel-project
   :ensure nil
@@ -888,6 +890,17 @@ Like normal Emacs `C-k'.  Kill to end of line and put content in kill-ring."
 (use-package ghostel-eshell
   :ensure nil
   :hook (eshell-load . ghostel-eshell-visual-command-mode))
+
+(with-eval-after-load 'whispr-buffer
+  (defun +whispr-modeline-monochrome-a (orig)
+    "Replace tall emoji in Whispr's mode-line string with pure ASCII labels."
+    (let ((s (funcall orig)))
+      (setq s (string-replace "🎤" "M:" s))
+      (setq s (string-replace "🔊" "S:" s))
+      (setq s (string-replace "🔇" "X:" s))
+      (setq s (string-replace "⚠️" "!" s))
+      s))
+  (advice-add 'whispr-buffer-mode-line-string :around #'+whispr-modeline-monochrome-a))
 
 ;; warp/truncation indicator in tty
 (set-display-table-slot standard-display-table

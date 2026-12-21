@@ -427,6 +427,18 @@ text properties are invalid."
         telega-symbol-forward "→"
         telega-symbol-story-reply "↩"
 
+        ;; Pure ASCII in mode-line / buffer-name so height stays locked to PragmataPro 14.
+        telega-symbol-member "m"
+        telega-symbol-direct-messages "DM:"
+        telega-symbol-reaction "r"
+        telega-symbol-flames "TTL"
+        telega-symbol-video-chat-active (propertize "VC" 'face 'success)
+        telega-symbol-video-chat-passive (propertize "VC" 'face 'telega-shadow)
+        telega-symbol-lock "L:"
+        telega-symbol-alarm "A:"
+        telega-symbol-verified "V"
+        telega-symbol-premium (propertize "P" 'face 'telega-blue)
+
         ;; filters
         telega-filters-custom nil
         telega-filter-custom-show-folders nil

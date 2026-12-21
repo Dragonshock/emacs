@@ -114,6 +114,11 @@ Emacs default."
         mu4e-headers-list-mark '("l" . "🔈 ")
         mu4e-headers-personal-mark '("p" . "👨 ")
         mu4e-headers-calendar-mark '("c" . "📅 ")
+        ;; Pure ASCII in mode-line so height stays locked to PragmataPro 14.
+        mu4e-modeline-all-clear '("C:" . "C:")
+        mu4e-modeline-all-read '("R:" . "R:")
+        mu4e-modeline-unread-items '("U:" . "U:")
+        mu4e-modeline-new-items '("N:" . "N:")
         mu4e-contexts
         (delq nil
               (list
