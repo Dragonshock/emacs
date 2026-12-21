@@ -97,7 +97,6 @@ Shell gate remains ELFEED_HN_LLM (see scripts/update-elfeed-feeds).")
 
 ;; [elfeed] Read rss within Emacs
 (use-package elfeed
-  :straight t
   :init
   ;; Local generators rewrite Atom files, then the original update fetches
   ;; file:// + remote feeds.  All local atoms live under var/rss/ (no-littering).
@@ -274,7 +273,6 @@ of spawning a process that can only fail."
   (make-directory elfeed-enclosure-default-dir t))
 
 (use-package telega
-  :straight t
   ;; Removed `:require-incrementally': loading telega eagerly on idle spawns
   ;; two synchronous `ffmpeg' subshells (~230ms main-thread stall) even when
   ;; Telegram is never opened.  Still loads on demand via `C-c t' / `M-x telega'.
@@ -686,6 +684,7 @@ Falls back to `+macos-open-and-raise' / `open' when `qlmanage' is unavailable."
   )
 
 (use-package telega-dired-dwim
+  :ensure nil
   :after telega
   :demand t)
 
@@ -696,7 +695,7 @@ Falls back to `+macos-open-and-raise' / `open' when `qlmanage' is unavailable."
 ;; `chirp-tweet-separator-indent' (entries are now separated by blank lines;
 ;; `chirp-show-entry-separators' controls optional rules in graphical frames).
 (use-package chirp
-  :straight (:host github :repo "LuciusChen/chirp")
+  :vc (:url "https://github.com/LuciusChen/chirp" :rev :newest)
   :commands (chirp
              chirp-following
              chirp-bookmarks
@@ -720,6 +719,7 @@ Falls back to `+macos-open-and-raise' / `open' when `qlmanage' is unavailable."
 
 ;; [browse-url] Pass a URL to browser
 (use-package browse-url
+  :ensure nil
   :bind (("C-, o" . browse-url-at-point)
          ("C-, e" . browse-url-emacs))
   :config
@@ -730,10 +730,12 @@ Falls back to `+macos-open-and-raise' / `open' when `qlmanage' is unavailable."
 
 ;; [eww] Builtin browser
 (use-package eww
+  :ensure nil
   :config
   (setq shr-max-image-proportion 0.5))
 
 (use-package xwidget
+  :ensure nil
   :config
   (setq xwidget-webkit-buffer-name-format "*XWidget: %T*"))
 

@@ -5,7 +5,7 @@
   (add-hook hook #'visual-line-mode))
 
 (use-package markdown-ts-mode
-  :straight (:type built-in)
+  :ensure nil
   :mode (("\\.md\\'" . markdown-ts-mode)
          ("\\.markdown\\'" . markdown-ts-mode))
   :init
@@ -42,12 +42,12 @@
 
 ;; [md-babel] Execute Markdown fenced blocks through Org Babel
 (use-package md-babel
-  :straight (:host github :repo "roife/md-babel")
+  :vc (:url "https://github.com/roife/md-babel" :rev :newest)
   :hook (markdown-ts-mode . md-babel-mode))
 
 ;; [typst-ts-mode]
 (use-package typst-ts-mode
-  :straight (:host codeberg :repo "meow_king/typst-ts-mode")
+  :vc (:url "https://codeberg.org/meow_king/typst-ts-mode" :rev :newest)
   :init
   (setq typst-ts-lsp-download-path
         (no-littering-expand-var-file-name "lsp/tinymist/tinymist"))
@@ -57,7 +57,7 @@
 
 ;; [auctex]
 (use-package tex
-  :straight auctex
+  :ensure auctex
   :config
   (setq TeX-parse-self t             ; parse on load
         TeX-auto-save t              ; parse on save
@@ -74,18 +74,14 @@
         TeX-save-query nil))
 
 (use-package mermaid-mode
-  :straight t
   :config
   (setq mermaid-output-format ".svg"))
 
 ;; [omd] Offline Markdown/Org live preview via bundled Go omd-server
 (use-package omd
-  :straight (:host github
-             :repo "Dragonshock/emacs-omd"
-             ;; Include the compiled Go binary alongside omd.el so auto-detection finds it
-             :files ("omd.el" ("server/bin" "server/bin/omd-server"))
-             ;; Build server/bin/omd-server during straight installation/updates
-             :pre-build (("make" "build")))
+  :vc (:url "https://github.com/Dragonshock/emacs-omd"
+      :shell-command "make build"
+      :main-file "omd.el")
   :commands (omd-mode
              omd-open-in-webkit
              omd-open-in-browser

@@ -2,6 +2,7 @@
 
 ;; [dired] File manager
 (use-package dired
+  :ensure nil
   :bind (:map dired-mode-map
               ("C-c C-p" . wdired-change-to-wdired-mode)
               ;; Emacs-native commands worth a key (they exist upstream, just unbound):
@@ -43,7 +44,6 @@
 
 ;; [dired-git-info] Show git info in dired
 (use-package dired-git-info
-  :straight t
   :after dired
   :bind (:map dired-mode-map
               ("G" . dired-git-info-mode))
@@ -53,6 +53,7 @@
 
 ;; [dired-aux] Extra Dired functionality
 (use-package dired-aux
+  :ensure nil
   :after dired
   :config
   ;; Ask whether destination dirs should get created when copying/removing files.
@@ -65,6 +66,7 @@
 
 ;; [dired-x] Extra Dired functionality
 (use-package dired-x
+  :ensure nil
   :after dired
   :bind (:map dired-mode-map
               ("." . dired-omit-mode)
@@ -82,6 +84,7 @@
 
 ;; [wdired] Editable Dired buffer
 (use-package wdired
+  :ensure nil
   :after dired
   :config
   (setq wdired-allow-to-change-permissions t
@@ -89,6 +92,7 @@
 
 ;; [image-dired] Thumbnail grid, externally-opened previews
 (use-package image-dired
+  :ensure nil
   :after dired
   :bind (:map image-dired-thumbnail-mode-map
               ("RET" . image-dired-thumbnail-display-external))
@@ -102,12 +106,10 @@
 
 ;; [fd-dired] Using `fd' with `find-dired'
 (use-package fd-dired
-  :straight t
   :bind ([remap find-dired] . fd-dired))
 
 ;; [dired-subtree] Expand/collapse directory subtrees in place
 (use-package dired-subtree
-  :straight t
   :after dired
   :bind (:map dired-mode-map
               ("TAB" . dired-subtree-toggle)
@@ -129,17 +131,15 @@
 ;;   a/
 ;;   a/b/c/d/
 (use-package ffx
-  :straight (:host github :repo "roife/ffx.el")
+  :vc (:url "https://github.com/roife/ffx.el" :rev :newest)
   :hook (after-init . ffx-mode))
 
 ;; [diredfl] Make dired colorful
 (use-package diredfl
-  :straight t
   :hook (dired-mode . diredfl-mode))
 
 ;; [dired-preview] Preview the file at point
 (use-package dired-preview
-  :straight t
   :hook (dired-mode . dired-preview-mode)
   :bind (:map dired-mode-map ("V" . dired-preview-mode))
   :config

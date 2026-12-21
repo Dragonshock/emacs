@@ -20,7 +20,7 @@
 (add-to-list 'load-path (expand-file-name "core" user-emacs-directory))
 
 (require 'init-emacs-util)
-(require 'init-emacs-straight)
+(require 'init-emacs-package)
 (require 'init-emacs-core)
 (require 'init-emacs-ime)
 (require 'init-emacs-theme)

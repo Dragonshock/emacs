@@ -33,6 +33,7 @@
 
 ;; [tab-bar] Tab bar
 (use-package tab-bar
+  :ensure nil
   :hook (after-init . tab-bar-mode)
   :bind* (("M-t" . tab-new)
           ("M-q" . tab-close)

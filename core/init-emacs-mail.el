@@ -2,7 +2,7 @@
 
 ;; Local mail reader. Upstream stopped at Himalaya mode hooks and does not
 ;; load a mail client. mu and mu4e come from the same Nix package (the
-;; `mu4e' output); do not clone djcb/mu with straight or the binary and
+;; `mu4e' output); do not install djcb/mu separately or the binary and
 ;; Elisp versions diverge.
 ;;
 ;; Addresses stay in gitignored private.el:
@@ -175,6 +175,7 @@ home-manager path that the symlink points at still has both."
   (+mu4e-apply))
  (t
   (use-package mu4e
+    :ensure nil
     :commands (mu4e)
     :config
     (+mu4e-apply))))

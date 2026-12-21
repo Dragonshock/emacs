@@ -1,7 +1,6 @@
 ;;; -*- lexical-binding: t -*-
 
 (use-package no-littering
-  :straight t
   :demand t
   :config
   ;; The existing configuration enables backups and auto-save.  This moves
@@ -150,6 +149,7 @@
 ;; History
 ;;; [save-place-mode] save place lastly visited
 (use-package saveplace
+  :ensure nil
   :hook (after-init . save-place-mode)
   :config
   ;; The :set function arms the timer, but only while the mode is on.
@@ -178,6 +178,7 @@
 
 ;;; [recentf] recently visited files
 (use-package recentf
+  :ensure nil
   :bind (("C-x C-r" . recentf-open-files))
   :hook (after-init . recentf-mode)
   :config
@@ -194,7 +195,7 @@
                               "/\\.?ido\\.last\\'" "\\.revive\\'" "/G?TAGS\\'" "/\\.elfeed/"
                               "^/\\(?:private/\\)?tmp/" "^/\\(?:private/\\)?var/folders/.+$" "^/ssh:"
                               (lambda (file) (file-in-directory-p file package-user-dir))
-                              (recentf-expand-file-name (expand-file-name "straight/" user-emacs-directory))
+                              (recentf-expand-file-name package-user-dir)
                               (recentf-expand-file-name no-littering-var-directory)
                               (recentf-expand-file-name no-littering-etc-directory)
                               (expand-file-name recentf-save-file))
@@ -213,6 +214,7 @@
 
 ;;; [savehist] Save variables to file
 (use-package savehist
+  :ensure nil
   :hook (after-init . savehist-mode)
   :config
   (setq savehist-additional-variables '(kill-ring
@@ -234,6 +236,7 @@
 
 ;; [so-long] Workaround for long one-line file
 (use-package so-long
+  :ensure nil
   :hook (after-init . global-so-long-mode)
   :config
   (dolist (mode '(conf-mode text-mode))
@@ -377,10 +380,9 @@
  ("M-v" . +scroll-window-down))
 
 ;; [tramp] Edit file remotely
-;; Built-in (2.8.2.31.1); pinned via `straight-built-in-pseudo-packages' in
-;; `init-emacs-straight' (do not add `:straight (:type built-in)' here, which
-;; would bypass the pseudo-package fast path and inherit from gnu-elpa-mirror).
+;; Built-in (2.8.2.31.1), which satisfies tramp-rpc's >= 2.8.1.4 dependency.
 (use-package tramp
+  :ensure nil
   :config
   (setq tramp-default-method "rpc"
         tramp-backup-directory-alist backup-directory-alist
@@ -388,9 +390,7 @@
 
 
 (use-package tramp-rpc
-  :straight (:type git
-                   :host github
-                   :repo "ArthurHeymans/emacs-tramp-rpc")
+  :vc (:url "https://github.com/ArthurHeymans/emacs-tramp-rpc" :rev :newest)
   :after tramp
   :init
   (setq tramp-rpc-deploy-local-cache-directory
@@ -402,6 +402,7 @@
 
 ;; [minibuffer]
 (use-package minibuffer
+  :ensure nil
   :hook (after-init . minibuffer-electric-default-mode)
   :config
   (setq minibuffer-default-prompt-format " [%s]" ; shorten " (default %s)" => " [%s]"
@@ -410,6 +411,7 @@
 
 ;; [comint] Command interpreter
 (use-package comint
+  :ensure nil
   :config
   (setq comint-prompt-read-only t
         comint-buffer-maximum-size 2048
@@ -422,7 +424,6 @@
 
 ;; [environment variables]
 (use-package exec-path-from-shell
-  :straight t
   :init
   (defconst +exec-path-cache-file
     (no-littering-expand-var-file-name "exec-path-cache.el")
@@ -578,11 +579,11 @@
     (+exec-path--append-fallbacks)))
 
 ;; [posframe]
-(use-package posframe :straight t)
+(use-package posframe)
 
 ;; [project] Project manager
 (use-package project
-  :straight (:type built-in)
+  :ensure nil
   :bind (:map project-prefix-map
               ("m" . magit-status))
   :config
@@ -596,6 +597,7 @@
 
 ;; [eshell] Emacs command shell
 (use-package esh-mode
+  :ensure nil
   :defines eshell-prompt-function
   :functions eshell/alias
   :hook ((eshell-mode . compilation-shell-minor-mode))
@@ -811,13 +813,11 @@ If no project is found, create a temporary Eshell instance in the current direct
 
 ;; [esh-syntax-highlighting] Fish-like syntax highlighting
 (use-package eshell-syntax-highlighting
-  :straight t
   :after eshell
   :hook (eshell-mode . eshell-syntax-highlighting-mode))
 
 ;; [eshell-z] `cd' to frequent directory in `eshell'
 (use-package eshell-z
-  :straight t
   :preface
   (defun +eshell-z-load-h ()
     "Load `eshell-z' so Eshell tracks visited directories."
@@ -825,12 +825,12 @@ If no project is found, create a temporary Eshell instance in the current direct
   :hook (eshell-mode . +eshell-z-load-h))
 
 (use-package esh-autosuggest-corfu
-  :straight (:host github :repo "roife/esh-autosuggest-corfu")
+  :vc (:url "https://github.com/roife/esh-autosuggest-corfu" :rev :newest)
   :hook (eshell-mode . esh-autosuggest-corfu-mode))
 
 ;; [esh-tldr] Browse local tldr pages
 (use-package esh-tldr
-  :straight (:host github :repo "roife/esh-tldr")
+  :vc (:url "https://github.com/roife/esh-tldr" :rev :newest)
   ;; `consult-esh-tldr' was removed; pages complete via `completing-read'.
   :commands (esh-tldr esh-tldr-dwim)
   :bind ("C-h t" . esh-tldr-dwim)
@@ -838,7 +838,6 @@ If no project is found, create a temporary Eshell instance in the current direct
   (setq esh-tldr-use-tempel t))
 
 (use-package ghostel
-  :straight t
   :preface
   (defun +ghostel-send-C-k-and-kill ()
     "Send `C-k' to ghostel.
@@ -866,6 +865,7 @@ Like normal Emacs `C-k'.  Kill to end of line and put content in kill-ring."
   (add-to-list 'ghostel-eval-cmds '("magit-status-setup-buffer" magit-status-setup-buffer)))
 
 (use-package ghostel-project
+  :ensure nil
   :after project
   :bind (:map project-prefix-map
               ("t" . ghostel-project)
@@ -886,6 +886,7 @@ Like normal Emacs `C-k'.  Kill to end of line and put content in kill-ring."
   (advice-add 'ghostel--project-buffer-name :around #'+ghostel-project-popup-buffer-name))
 
 (use-package ghostel-eshell
+  :ensure nil
   :hook (eshell-load . ghostel-eshell-visual-command-mode))
 
 ;; warp/truncation indicator in tty
@@ -899,6 +900,7 @@ Like normal Emacs `C-k'.  Kill to end of line and put content in kill-ring."
 
 ;; [xterm]
 (use-package term/xterm
+  :ensure nil
   :init
   (setq xterm-extra-capabilities '(modifyOtherKeys setSelection)
         ;; herdr 不转发 OSC 10/11 与 XTVERSION (\e[>0q) 查询回包。

@@ -2,6 +2,7 @@
 
 ;; [compile]
 (use-package compile
+  :ensure nil
   :config
   (setq compilation-always-kill t       ; kill compilation process before starting another
         compilation-ask-about-save nil  ; save all buffers on `compile'
@@ -28,6 +29,7 @@
 
 ;; [xref] Cross reference
 (use-package xref
+  :ensure nil
   :init
   (defun +xref--push-marker-stack-a (&rest _)
     (require 'xref)
@@ -43,7 +45,7 @@
 
 ;; [Eglot] LSP support
 (use-package eglot
-  :straight (:type built-in)
+  :ensure nil
   :preface
   (defconst +eglot-auto-start-modes
     '(c-mode c++-mode rust-mode python-mode java-mode
@@ -130,7 +132,6 @@
   (add-hook 'eglot-managed-mode-hook #'+eglot-managed-mode-h))
 
 (use-package eglot-tempel
-  :straight t
   :after (eglot tempel)
   :demand t
   :config
@@ -138,6 +139,7 @@
 
 ;; [Eldoc]
 (use-package eldoc
+  :ensure nil
   :bind (("C-h h" . eldoc))
   :config
   (setq eldoc-echo-area-prefer-doc-buffer t
@@ -146,18 +148,17 @@
 
 ;; [help]
 (use-package help
+  :ensure nil
   :bind (("s-?" . display-local-help)))
 
 ;; [consult-eglot] Eglot support for consult
 (use-package consult-eglot
   :after consult eglot
-  :straight t
   :bind (:map eglot-mode-map
               ([remap xref-find-apropos] . consult-eglot-symbols)))
 
 ;; [dape] Debug Adapter Protocol client
 (use-package dape
-  :straight t
   :init
   (setq dape-buffer-window-arrangement 'right)
   :config
@@ -168,7 +169,7 @@
 
 ;; [flymake] On-the-fly syntax checker
 (use-package flymake
-  :straight (:type built-in)
+  :ensure nil
   :preface
   (defun +flymake-show-buffer-diagnostics-single-a (args)
     "Pass at most one diagnostic to `flymake-show-buffer-diagnostics'.
@@ -202,7 +203,6 @@ separate argument, although the command accepts only one."
 
 ;; [direnv] Buffer-local project environments
 (use-package envrc
-  :straight t
   :hook (after-init . envrc-global-mode))
 
 (provide 'init-emacs-prog)

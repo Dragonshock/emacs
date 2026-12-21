@@ -12,6 +12,7 @@
 
 ;; [winner] Restore old window configurations
 (use-package winner
+  :ensure nil
   :commands (winner-undo winner-redo)
   :init
   (setq winner-dont-bind-my-keys t)
@@ -63,7 +64,7 @@
              (cons "\\`\\*Warnings\\*\\'" +display-buffer-below-popup))
 
 (use-package ibuffer
-  :straight (:type built-in)
+  :ensure nil
   :bind (("C-x C-b" . ibuffer)
          :map ibuffer-mode-map
          ("RET" . +ibuffer-visit-buffer))
@@ -92,7 +93,6 @@
 
 ;; [ibuffer-project] Group buffers by project root or directory.
 (use-package ibuffer-project
-  :straight t
   :hook (ibuffer . +ibuffer-project-setup-h)
   :preface
   (defconst +ibuffer-special-filter-groups

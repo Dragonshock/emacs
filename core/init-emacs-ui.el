@@ -82,6 +82,7 @@
 (setq enable-recursive-minibuffers t
       echo-keystrokes 0.02)
 (use-package mb-depth
+  :ensure nil
   :hook (after-init . minibuffer-depth-indicate-mode))
 ;; Keep the cursor out of the read-only portions of the minibuffer.
 ;; `setopt' triggers `minibuffer-prompt-properties--setter', which installs

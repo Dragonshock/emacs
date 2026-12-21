@@ -2,6 +2,7 @@
 
 ;; [vc-mode] Version control interface
 (use-package vc
+  :ensure nil
   :init
   (setq vc-handled-backends '(Git)
         vc-consult-headers nil)
@@ -12,14 +13,12 @@
 
 ;; [git-link] Get remote repo URL for buffer location
 (use-package git-link
-  :straight t
   :bind (("C-, g l" . git-link)
          ("C-, g c" . git-link-commit)
          ("C-, g h" . git-link-homepage)))
 
 ;; [diff-hl] Highlight uncommitted changes using VC
 (use-package diff-hl
-  :straight t
   :hook ((after-init  . global-diff-hl-mode)
          (vc-dir-mode . diff-hl-dir-mode)
          (dired-mode  . diff-hl-dired-mode))
@@ -68,7 +67,6 @@
 
 ;; [magit] Version control interface
 (use-package magit
-  :straight t
   :bind (("C-x g" . magit))
   :hook ((magit-process-mode . goto-address-mode))
   :config
@@ -118,7 +116,7 @@ checking afterwards would test the wrong buffer and never kill."
     [("D" "Difftastic Diff" +toggle-magit-difftastic)]))
 
 (use-package magit-difftastic
-  :straight (:host github :repo "rschmukler/magit-difftastic")
+  :vc (:url "https://github.com/rschmukler/magit-difftastic" :rev :newest)
   :after magit
   :config
   (setq magit-difftastic-display "inline"
@@ -128,7 +126,6 @@ checking afterwards would test the wrong buffer and never kill."
 ;; Use the GitHub CLI credential directly.  Keep the token in memory only
 ;; and fetch it lazily.
 (use-package ghub
-  :straight t
   :preface
   (defvar +ghub-gh-token-cache nil)
 
@@ -156,7 +153,6 @@ checking afterwards would test the wrong buffer and never kill."
   (advice-add 'ghub--token :around #'+ghub-token-from-gh-cli-a))
 
 (use-package forge
-  :straight t
   :commands (forge-dispatch forge-pull forge-add-repository)
   :preface
   (defun +forge-ensure-loaded-h ()
@@ -173,7 +169,6 @@ checking afterwards would test the wrong buffer and never kill."
 
 ;; Show TODOs in magit
 (use-package magit-todos
-  :straight t
   :commands magit-todos-mode
   :preface
   (defun +magit-todos-enable-h ()
@@ -190,7 +185,6 @@ checking afterwards would test the wrong buffer and never kill."
 
 ;; [remoto] Browse GitHub repositories without cloning
 (use-package remoto
-  :straight t
   :config
   ;; remoto 2.5 removed `remoto--find-github-token'.  GitHub tokens are now
   ;; read by `remoto--find-token'; keep taking them from `gh auth token'.
@@ -206,6 +200,7 @@ checking afterwards would test the wrong buffer and never kill."
 
 ;; [smerge] Highlight all the conflicted regions for git
 (use-package smerge-mode
+  :ensure nil
   :preface
   (defun +smerge-flymake-backend (report-fn &rest _args)
     "Report unresolved merge conflicts in the current buffer."
@@ -244,11 +239,10 @@ checking afterwards would test the wrong buffer and never kill."
 
 ;; [git-modes] Git configuration major modes
 (use-package git-modes
-  :straight t)
+  )
 
 ;; [abridge-diff]
 (use-package abridge-diff
-  :straight t
   :commands abridge-diff-mode
   :preface
   (defun +abridge-diff-setup-h ()

@@ -1,7 +1,6 @@
 ;;; -*- lexical-binding: t -*-
 
 (use-package gptel
-  :straight t
   :commands (gptel gptel-send gptel-mode gptel-menu gptel-rewrite)
   :init
   (setq gptel-model 'auto/deepseek-flash
@@ -112,7 +111,7 @@ when the store cannot be read."
   (add-hook 'gptel-post-response-functions #'gptel-end-of-response))
 
 (use-package gptel-magit
-  :straight (gptel-magit :type git :host github :repo "roife/gptel-magit")
+  :vc (:url "https://github.com/roife/gptel-magit" :rev :newest)
   :hook ((magit-mode . gptel-magit-install))
   :config
   (setq gptel-magit-body-length 72
@@ -305,7 +304,6 @@ Use this format:
   (keymap-set embark-region-map "D" #'+gptel-quick-dict))
 
 (use-package agent-shell
-  :straight t
   :bind (("C-c g a" . agent-shell)
          ("C-c g p" . agent-shell-prompt-compose)
          ("C-c g w" . agent-shell-send-dwim)
@@ -410,14 +408,14 @@ Pi treats the text before the first slash as the provider, so
   (advice-add #'agent-shell--update-bootstrapping-fragment :override #'ignore))
 
 (use-package agent-shell-fork-tree
-  :straight (:type git :host github :repo "roife/agent-shell-fork-tree")
+  :vc (:url "https://github.com/roife/agent-shell-fork-tree" :rev :newest)
   :hook (agent-shell-mode . agent-shell-fork-tree-mode)
   :custom
   (agent-shell-fork-tree-auto-rebuild nil)
   :bind (("C-c g f" . agent-shell-fork-tree)))
 
 (use-package agent-shell-btw
-  :straight (:type git :host github :repo "roife/agent-shell-btw")
+  :vc (:url "https://github.com/roife/agent-shell-btw" :rev :newest)
   :bind (("C-c g b" . agent-shell-btw))
   :init
   (with-eval-after-load 'agent-shell
@@ -427,7 +425,7 @@ Pi treats the text before the first slash as the provider, so
     (keymap-set agent-shell-viewport-view-mode-map "C-c b" #'agent-shell-btw)))
 
 (use-package agent-shell-links
-  :straight (:type git :host github :repo "ultronozm/agent-shell-links.el")
+  :vc (:url "https://github.com/ultronozm/agent-shell-links.el" :rev :newest)
   :commands (agent-shell-links-bookmark-enable
              agent-shell-links-org-follow
              agent-shell-links-org-store)
@@ -440,7 +438,7 @@ Pi treats the text before the first slash as the provider, so
      :store #'agent-shell-links-org-store)))
 
 (use-package agent-shell-tramp
-  :straight (:type git :host github :repo "junyi-hou/agent-shell-tramp")
+  :vc (:url "https://github.com/junyi-hou/agent-shell-tramp" :rev :newest)
   :after agent-shell
   :demand t
   :init
@@ -451,7 +449,6 @@ Pi treats the text before the first slash as the provider, so
   (agent-shell-tramp-mode 1))
 
 (use-package agent-shell-attention
-  :straight t
   :commands agent-shell-attention-mode
   :hook (agent-shell-mode . +agent-shell-attention-enable)
   :bind (("C-c g j" . agent-shell-attention-jump)
@@ -467,7 +464,7 @@ Pi treats the text before the first slash as the provider, so
         agent-shell-attention-notify-function nil))
 
 (use-package agent-recall
-  :straight (:type git :host github :repo "mrx-xo/agent-recall")
+  :vc (:url "https://github.com/mrx-xo/agent-recall" :rev :newest)
   :hook (agent-shell-mode . agent-recall-track-sessions)
   :bind (("C-c g h" . agent-recall-browse)
          ("C-c g u" . agent-recall-resume))
@@ -483,12 +480,13 @@ Pi treats the text before the first slash as the provider, so
         agent-recall-resume-continue-transcript t))
 
 (use-package agent-recall-consult
+  :ensure nil
   :bind ("C-c g /" . agent-recall-consult-search)
   :init
   (setq agent-recall-consult-resumable-only nil))
 
 (use-package agent-review
-  :straight (:type git :host github :repo "nineluj/agent-review")
+  :vc (:url "https://github.com/nineluj/agent-review" :rev :newest)
   :commands agent-review
   :bind ("C-c g r" . +agent-review-grok)
   :preface
@@ -501,7 +499,7 @@ Pi treats the text before the first slash as the provider, so
 
 (when (eq system-type 'darwin)
   (use-package whispr
-    :straight nil
+    :ensure nil
     ;; :load-path 只接受字符串或字符串列表；写 "~/..." 即可，由 Emacs load 展开。
     :load-path "~/repo/longzhen-project/emacs-whispr/code-root/emacs-whispr/lisp"
     :commands (whispr-dictate

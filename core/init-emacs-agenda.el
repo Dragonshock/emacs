@@ -47,6 +47,7 @@
 
 ;; [org-refile]
 (use-package org-refile
+  :ensure nil
   :hook (org-after-refile-insert . save-buffer)
   :init
   ;; Refile clarified inbox items into an action list or a project.
@@ -62,6 +63,7 @@
 
 ;; [org-capture]
 (use-package org-capture
+  :ensure nil
   :bind ("C-c o c" . org-capture)
   :config
   (setq
@@ -119,6 +121,7 @@ SCHEDULED: %(let ((time (org-read-date t t nil \"First occurrence: \")))
 
 ;; [org-agenda]
 (use-package org-agenda
+  :ensure nil
   :hook (org-agenda-finalize . +agenda-show-breadcrumbs)
   :bind (("C-c o a" . org-agenda)
          :map org-agenda-mode-map
@@ -231,6 +234,7 @@ SCHEDULED: %(let ((time (org-read-date t t nil \"First occurrence: \")))
 
 ;; [calendar]
 (use-package calendar
+  :ensure nil
   :bind (("C-c o C" . calendar)
          :map calendar-mode-map
          ("H" . calendar-cursor-holidays))
@@ -245,7 +249,7 @@ SCHEDULED: %(let ((time (org-read-date t t nil \"First occurrence: \")))
 
 ;; [calfw] One calendar view for Org entries and subscribed days off/workdays.
 (use-package calfw
-  :straight (:host github :repo "kiwanami/emacs-calfw")
+  :vc (:url "https://github.com/kiwanami/emacs-calfw" :rev :newest)
   :preface
   (defun +agenda-calendar (&optional view)
     "Open Org and China holidays, keeping the date selected in Agenda."
@@ -272,17 +276,15 @@ SCHEDULED: %(let ((time (org-read-date t t nil \"First occurrence: \")))
               '((name . hide-calendar-sources))))
 
 (use-package calfw-org
-  :straight (:host github :repo "kiwanami/emacs-calfw"
-                   :files ("calfw-org.el"))
+  :ensure nil
   :after calfw)
 
 (use-package calfw-ical
-  :straight (:host github :repo "kiwanami/emacs-calfw"
-                   :files ("calfw-ical.el"))
+  :ensure nil
   :after calfw)
 
 (use-package calfw-blocks
-  :straight (:host github :repo "haji-ali/calfw-blocks")
+  :vc (:url "https://github.com/haji-ali/calfw-blocks" :rev :newest)
   :after calfw-org
   :demand t
   :preface
@@ -331,10 +333,12 @@ SCHEDULED: %(let ((time (org-read-date t t nil \"First occurrence: \")))
 
 ;; [org-clock] Portable desktop notification backend.
 (use-package org-clock
+  :ensure nil
   :commands (org-show-notification))
 
 ;; [appt] Convert today's timed Org entries into desktop notifications.
 (use-package appt
+  :ensure nil
   :hook (after-init . (lambda () (require 'appt)))
   :preface
   (defvar org-agenda-files)
@@ -385,7 +389,6 @@ SCHEDULED: %(let ((time (org-read-date t t nil \"First occurrence: \")))
 
 ;; [org-pomodoro] Clock focused work sessions on the Org task at point.
 (use-package org-pomodoro
-  :straight t
   :after org
   :bind ("C-c o p" . org-pomodoro)
   :config

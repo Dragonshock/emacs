@@ -2,6 +2,7 @@
 
 ;; [hl-line] Highlight current line
 (use-package hl-line
+  :ensure nil
   :hook (after-init . global-hl-line-mode)
   :config
   (setq hl-line-sticky-flag nil
@@ -11,6 +12,7 @@
 
 ;; [whitespace] Show visualize TAB, (HARD) SPC, newline
 (use-package whitespace
+  :ensure nil
   :hook ((prog-mode conf-mode yaml-ts-mode) . whitespace-mode)
   :config
   ;; only show bad whitespace
@@ -19,18 +21,17 @@
 
 ;; [display-fill-column-indicator] Show a line at 80 char
 (use-package display-fill-column-indicator
+  :ensure nil
   :hook (prog-mode . display-fill-column-indicator-mode))
 
 ;; [rainbow-mode] Colorize color names in buffers
 (use-package rainbow-mode
-  :straight t
   :bind (:map help-mode-map
               ("r" . rainbow-mode))
   :hook ((html-mode mhtml-ts-mode css-mode css-ts-mode) . rainbow-mode))
 
 ;; [hl-todo] Highlight TODO and similar keywords in comments and strings
 (use-package hl-todo
-  :straight t
   :custom-face
   (hl-todo ((t (:inherit default :height 0.9 :width condensed :weight bold :inverse-video t))))
   :hook (((prog-mode conf-mode yaml-ts-mode) . hl-todo-mode))
@@ -82,6 +83,7 @@
 
 ;; [pulse] Highlight line after jumps
 (use-package pulse
+  :ensure nil
   :custom-face
   (pulse-highlight-start-face ((t (:inherit region :background unspecified))))
   (pulse-highlight-face ((t (:inherit region :background unspecified :extend t))))

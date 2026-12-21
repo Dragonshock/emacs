@@ -1,35 +1,38 @@
 ;;; -*- lexical-binding: t -*-
 ;; Langs
 (use-package cc-mode
+  :ensure nil
   :config
   (setq c-basic-offset 4)
   (c-set-offset 'case-label '+))
 
 (use-package c-ts-mode
-  :straight (:type built-in)
+  :ensure nil
   :config
   (setq c-ts-indent-offset 4))
 
 (use-package csv-mode
-  :straight t)
+  )
 
 (use-package rainbow-csv
-  :straight (:host github :repo "emacs-vs/rainbow-csv")
+  :vc (:url "https://github.com/emacs-vs/rainbow-csv" :rev :newest)
   :hook ((csv-mode tsv-mode) . rainbow-csv-mode))
 
 (use-package fish-mode
-  :straight t)
+  )
 
 (use-package js
+  :ensure nil
   :config
   (setq js-indent-level 2))
 
 (use-package css-mode
+  :ensure nil
   :config
   (setq css-indent-offset 2))
 
 (use-package jupyter-notebook
-  :straight (:type git :host github :repo "roife/jupyter.el")
+  :vc (:url "https://github.com/roife/jupyter.el" :rev :newest)
   :mode ("\\.ipynb\\'" . jupyter-notebook-mode)
   :commands jupyter-notebook-new
   :custom
@@ -37,18 +40,15 @@
 
 ;; [nix]
 (use-package nix-mode
-  :straight t
   :mode "\\.nix\\'")
 
 ;; [graphviz-dot]
 (use-package graphviz-dot-mode
-  :straight t
   :config
   (setq graphviz-dot-indent-width 4))
 
 ;; Major mode for editing web templates
 (use-package web-mode
-  :straight t
   :mode ("\\.[px]?html?\\'"
          "\\.\\(?:tpl\\|blade\\)\\(?:\\.php\\)?\\'"
          "\\.erb\\'"
@@ -74,6 +74,7 @@
 
 ;; [treesit]
 (use-package treesit
+  :ensure nil
   :when (treesit-available-p)
   :init
   ;; Native `setopt' loads `treesit' (via `custom-load-symbol') to reach the

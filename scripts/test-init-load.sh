@@ -63,28 +63,31 @@ else
     check PASS "output does not contain 'Cannot open load file: ashen'"
 fi
 
-# The GUI warning "Two different recipes given for corfu" comes from a
-# custom :files that disagrees with MELPA's recipe.  Assert the config no
-# longer carries one.
+# Package manager migrated from straight.el to built-in package.el + :vc.
+if [ -f "$repo_dir/core/init-emacs-package.el" ] && [ ! -f "$repo_dir/core/init-emacs-straight.el" ]; then
+    check PASS "init-emacs-package.el present and init-emacs-straight.el removed"
+else
+    check FAIL "init-emacs-package.el present and init-emacs-straight.el removed"
+fi
+
+# corfu and vertico should use standard MELPA packages (no custom :straight/:vc override).
 for pkg in corfu vertico; do
-    recipe=$(awk -v pkg="$pkg" 'index($0, "(use-package " pkg) == 1 {found=1; next}
-                               found && /^\(/{exit}
-                               found && /:straight/{print; exit}' \
+    override=$(awk -v pkg="$pkg" 'index($0, "(use-package " pkg) == 1 {found=1; next}
+                                 found && /^\(/{exit}
+                                 found && /:(straight|vc|files)/{print; exit}' \
                     "$repo_dir/emacs-config.org")
-    case "$recipe" in
-        *":straight t"*)
-            check PASS "$pkg uses MELPA's recipe (custom :files removed)" ;;
-        *)
-            check FAIL "$pkg uses MELPA's recipe (got: ${recipe:-none})" ;;
-    esac
+    if [ -z "$override" ]; then
+        check PASS "$pkg uses standard MELPA package (no custom :straight/:vc/:files)"
+    else
+        check FAIL "$pkg uses standard MELPA package (got: $override)"
+    fi
 done
 
-# Built-in packages pinned via `straight-built-in-pseudo-packages' must resolve
-# to Emacs's own lisp/ tree rather than straight/build/.
+# Built-in packages must resolve to Emacs's own lisp/ tree rather than elpa/ or straight/.
 for pkg in tramp seq jsonrpc peg; do
     loc=$(sed -nE "s/^BUILTIN-LOC:${pkg}=//p" "$out" | head -n 1)
     case "$loc" in
-        ""|"nil"|*"/straight/"*)
+        ""|"nil"|*"/elpa/"*|*"/straight/"*)
             check FAIL "$pkg resolves to built-in Emacs library (got: ${loc:-missing})" ;;
         *)
             check PASS "$pkg resolves to built-in Emacs library" ;;

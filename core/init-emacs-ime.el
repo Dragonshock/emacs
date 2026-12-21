@@ -44,15 +44,22 @@ Checks both Homebrew and Nix/Home Manager prefixes, giving Nix priority."
                                   (expand-file-name "lib/pkgconfig" prefix)))))
 
 (defun +liberime-core-built-p ()
-  "Return non-nil if a compiled `liberime-core' dynamic module already exists."
+  "Return non-nil if a compiled `liberime-core' dynamic module already exists.
+Searches the native `elpa/' layout written by `package-vc' and, while it
+still exists, the legacy straight build/repo trees."
   (when module-file-suffix
-    (let ((root (or (bound-and-true-p straight-base-dir) user-emacs-directory))
-          (module (concat "liberime-core" module-file-suffix)))
-      (seq-some (lambda (rel)
-                  (file-exists-p (expand-file-name rel root)))
-                (list (concat "straight/build/liberime/src/" module)
-                      (concat "straight/build/liberime/" module)
-                      (concat "straight/repos/liberime/src/" module))))))
+    (let* ((module (concat "liberime-core" module-file-suffix))
+           (legacy (bound-and-true-p straight-base-dir)))
+      (or (file-expand-wildcards
+           (expand-file-name (concat "liberime*/src/" module) package-user-dir))
+          (file-expand-wildcards
+           (expand-file-name (concat "liberime*/" module) package-user-dir))
+          (and legacy
+               (seq-some (lambda (rel)
+                           (file-exists-p (expand-file-name rel legacy)))
+                         (list (concat "straight/build/liberime/src/" module)
+                               (concat "straight/build/liberime/" module)
+                               (concat "straight/repos/liberime/src/" module))))))))
 
 (defun +liberime-available-p ()
   "Return non-nil if `liberime' can be loaded or compiled on this machine."
@@ -82,7 +89,6 @@ enough for plain Rime input; set this to t to get the `sis' helpers back."
 
 (when +enable-sis
   (use-package sis
-    :straight t
     :hook (;; When add space after chinese char, automatically switch to english mode
            (liberime-after-start . sis-global-inline-mode)
            ;; Enable the context-mode for all buffers
@@ -241,8 +247,7 @@ enough for plain Rime input; set this to t to get the `sis' helpers back."
 
 (if +liberime-available
     (use-package liberime
-      :straight (liberime :type git :host github :repo "emacs-rime/liberime"
-                          :pre-build ("make"))
+      :vc (:url "https://github.com/emacs-rime/liberime" :make "all")
       :init
       (setq liberime-shared-data-dir (expand-file-name "rime/" user-emacs-directory)
             liberime-user-data-dir liberime-shared-data-dir)
@@ -297,7 +302,7 @@ Squirrel merges the newly exported .userdb.txt."
 
 (when +liberime-available
   (use-package liberime-regexp
-    :straight (:host github :repo "roife/liberime-regexp")
+    :vc (:url "https://github.com/roife/liberime-regexp" :rev :newest)
     :hook ((liberime-after-start . liberime-regexp-enable)
            (liberime-after-start . liberime-regexp-segment-mode))
     :config
@@ -315,7 +320,6 @@ Squirrel merges the newly exported .userdb.txt."
         (progn
           (fset 'char-displayable-p #'ignore)
           (use-package rimel
-            :straight t
             :init
             (setq default-input-method "rimel"
                   rimel-show-candidate 'posframe

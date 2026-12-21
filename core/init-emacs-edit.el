@@ -14,6 +14,7 @@
 
 ;; [autorevert] Native global auto-revert (polling, quiet)
 (use-package autorevert
+  :ensure nil
   :hook (after-init . global-auto-revert-mode)
   :init
   (setq auto-revert-verbose t
@@ -27,11 +28,11 @@
 
 ;; [editorconfig] Respect project-local formatting rules
 (use-package editorconfig
+  :ensure nil
   :hook (after-init . editorconfig-mode))
 
 ;; [apheleia] Format buffers asynchronously without moving point
 (use-package apheleia
-  :straight t
   :commands (apheleia-format-buffer)
   :bind (("C-c c f" . apheleia-format-buffer))
   :hook (after-init . apheleia-global-mode)
@@ -40,6 +41,7 @@
 
 ;; [ispell] Spell-checker backend
 (use-package ispell
+  :ensure nil
   :hook ((org-mode . +ispell-org-skip-regions-h)
          ((markdown-mode markdown-ts-mode) . +ispell-markdown-skip-regions-h))
   :config
@@ -70,6 +72,7 @@
 
 ;; [flyspell] Spell-checking overlays for writing modes
 (use-package flyspell
+  :ensure nil
   :preface
   (defvar +flyspell-aspell-available 'unchecked
     "Cached result of `(executable-find \"aspell\")'.")
@@ -101,6 +104,7 @@
 
 ;; [ediff] Diff & patch
 (use-package ediff
+  :ensure nil
   :hook (ediff-before-setup . +ediff-save-window-config)
   :config
   ;; unfold outlines when using ediff
@@ -147,7 +151,6 @@
 
 ;; [beginend] Better M-< M-> for programming
 (use-package beginend
-  :straight t
   :hook (after-init . beginend-global-mode)
   :config
   (beginend-define-mode telega-root-mode
@@ -163,6 +166,7 @@
 
 ;; [subword] Handling capitalized subwords
 (use-package subword
+  :ensure nil
   :hook (((prog-mode minibuffer-setup) . subword-mode)))
 
 ;; [kill-region-dwim] Emacs 31.1 built-in DWIM C-w (replaces easy-kill)
@@ -180,12 +184,12 @@
 
 ;; [expreg]
 (use-package expreg
-  :straight t
   :bind (("C-=" . expreg-expand)
          ("C--" . expreg-contract)))
 
 ;; [hideshow] Code folding
 (use-package hideshow
+  :ensure nil
   :preface
   (defun +hideshow-setup ()
     "Set up hideshow block definitions for modes that need overrides."
@@ -225,14 +229,12 @@
 
 ;; [vundo] Undo tree
 (use-package vundo
-  :straight t
   :config
   (setq vundo-compact-display t
         vundo-roll-back-on-quit t))
 
 ;; [undohist] Persist undo history
 (use-package undo-fu-session
-  :straight t
   :hook (after-init . undo-fu-session-global-mode)
   :config
   (setq undo-fu-session-incompatible-files '("\\.gpg$" "/COMMIT_EDITMSG\\'" "/git-rebase-todo\\'"))
@@ -243,11 +245,12 @@
 
 ;; [undo-hl] Highlight undo changes
 (use-package undo-hl
-  :straight (:host github :repo "casouri/undo-hl")
+  :vc (:url "https://github.com/casouri/undo-hl" :rev :newest)
   :hook (((prog-mode text-mode conf-mode) . undo-hl-mode)))
 
 ;; [re-builder]
 (use-package re-builder
+  :ensure nil
   :bind (:map reb-mode-map
               ("C-c C-k" . reb-quit)
               ("C-c C-p" . reb-prev-match)
@@ -257,7 +260,6 @@
 
 ;; [separedit]
 (use-package separedit
-  :straight t
   :bind (:map prog-mode-map
               ("C-c '" . separedit))
   :config
@@ -269,7 +271,6 @@
 ;; and break any later sub-key under `C-c r'.  Declaring the keymap autoload
 ;; here keeps `substitute' deferred while ensuring `C-c r' is a valid prefix.
 (use-package substitute
-  :straight t
   :init
   (autoload 'substitute-prefix-map "substitute" nil t 'keymap)
   :bind ("C-c r" . substitute-prefix-map)
@@ -285,7 +286,6 @@
 
 ;; [goto-chg] Jump to the last change
 (use-package goto-chg
-  :straight t
   :bind (("C-(" . goto-last-change)
          ("C-)" . goto-last-change-reverse)))
 

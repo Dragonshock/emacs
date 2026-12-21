@@ -2,12 +2,12 @@
 
 ;; [org-persist]
 (use-package org-persist
+  :ensure nil
   :init
   (setq org-persist-directory (no-littering-expand-var-file-name "org/persist/")))
 
 ;; [org]
 (use-package org
-  :straight t
   :preface
   (defvar +org-latex-preview-max-buffer-size (* 256 1024)
     "Skip auto-enabling `org-latex-preview-mode' in buffers larger than this.")
@@ -239,11 +239,11 @@ old value, or the absence of a local binding)."
 
 ;; `org-element' is required by Org itself (and by the exporters that need it),
 ;; so a plain declaration is enough: autoload order handles the rest.
-(use-package org-element)
+(use-package org-element
+  :ensure nil)
 
 ;; [ob-mermaid] Generate Mermaid diagrams through Org Babel
 (use-package ob-mermaid
-  :straight t
   :after org
   :commands (org-babel-execute:mermaid)
   :init
@@ -258,6 +258,7 @@ old value, or the absence of a local binding)."
 
 ;; [ox]
 (use-package ox
+  :ensure nil
   :config
   (setq org-export-with-smart-quotes t
         org-html-validation-link nil
@@ -265,11 +266,11 @@ old value, or the absence of a local binding)."
 
 ;; [htmlize] Syntax highlighting for exported HTML source blocks
 (use-package htmlize
-  :straight t)
+  )
 
 ;; [org-typst-preview] Render native Typst formulae asynchronously.
 (use-package org-typst-preview
-  :straight (:host github :repo "roife/org-typst-preview")
+  :vc (:url "https://github.com/roife/org-typst-preview" :rev :newest)
   :after org
   :preface
   (defvar +org-typst-preview-max-buffer-size (* 256 1024)

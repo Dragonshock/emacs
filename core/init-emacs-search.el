@@ -1,6 +1,7 @@
 ;;; -*- lexical-binding: t -*-
 ;; [isearch] Use builtin isearch to replace `anzu'
 (use-package isearch
+  :ensure nil
   :bind (:map isearch-mode-map
               ([remap isearch-delete-char] . isearch-del-char))
   :config
@@ -22,12 +23,12 @@
 
 ;; [goto-addr] Click to open URL
 (use-package goto-addr
+  :ensure nil
   :hook ((text-mode . goto-address-mode)
          (prog-mode . goto-address-prog-mode)))
 
 ;; [avy] Jump with several key strock
 (use-package avy
-  :straight t
   :bind (("C-, ." . avy-goto-char)
          ("C-, ," . avy-goto-char-2)
          ("C-, l" . avy-goto-line)
@@ -39,7 +40,6 @@
 
 ;; [link-hint] Open URL in text with avy
 (use-package link-hint
-  :straight t
   :bind
   ("C-, j" . link-hint-open-link)
   ("C-, c" . link-hint-copy-link))

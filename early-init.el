@@ -121,6 +121,3 @@
                             inhibit-message nil)
               (redraw-frame))
             -90))
-
-;; Inhibit package.el initialization: straight owns the packages.
-(setq package-enable-at-startup nil)

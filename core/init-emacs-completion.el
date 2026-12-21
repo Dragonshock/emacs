@@ -4,8 +4,7 @@
 
 (use-package vertico
   ;; MELPA's recipe already ships extensions/vertico-*.el; a custom :files
-  ;; here made straight warn about two different recipes for the package.
-  :straight t
+  ;; here conflicts with the archive's own recipe for the package.
   :bind (:map vertico-map
               ("TAB" . minibuffer-complete)
               ("<tab>" . minibuffer-complete)
@@ -16,6 +15,7 @@
         vertico-count 15))
 
 (use-package vertico-directory
+  :ensure nil
   :after vertico
   :bind (:map vertico-map
               ("RET" . vertico-directory-enter)
@@ -23,11 +23,13 @@
               ("M-DEL" . vertico-directory-delete-word)))
 
 (use-package vertico-quick
+  :ensure nil
   :after vertico
   :bind (:map vertico-map
               ("C-," . vertico-quick-jump)))
 
 (use-package vertico-buffer
+  :ensure nil
   :after vertico
   :hook (vertico-mode . vertico-buffer-mode)
   :config
@@ -41,7 +43,6 @@
 ;;; Matching styles
 
 (use-package orderless
-  :straight t
   :init
   ;; Keep `orderless-affix-dispatch' so a modifier works as a prefix or a
   ;; suffix.  `@' marks annotations here; orderless uses `&' for that.
@@ -71,13 +72,11 @@
         completion-pcm-leading-wildcard t))
 
 (use-package marginalia
-  :straight t
   :hook (vertico-mode . marginalia-mode))
 
 ;;; Actions and search commands
 
 (use-package embark
-  :straight t
   :bind (("C-;" . embark-act)
          ("M-;" . embark-dwim)
          ("C-h E" . embark-bindings)
@@ -109,11 +108,9 @@
     (magit-status (locate-dominating-file file ".git"))))
 
 (use-package embark-consult
-  :straight t
   :after (embark consult))
 
 (use-package consult
-  :straight t
   :bind (([remap bookmark-jump]                 . consult-bookmark)
          ([remap list-registers]                . consult-register)
          ([remap goto-line]                     . consult-goto-line)
@@ -188,7 +185,6 @@
 
 ;; [consult-dir] Insert path quickly in minibuffer
 (use-package consult-dir
-  :straight t
   :after vertico
   :bind (([remap list-directory] . consult-dir)
          :map vertico-map
@@ -203,8 +199,7 @@
 (use-package corfu
   ;; MELPA's recipe already ships extensions/corfu-*.el, which covers
   ;; corfu-history, corfu-popupinfo and corfu-quick.  A custom :files here
-  ;; made straight warn about two different recipes for the same package.
-  :straight t
+  ;; conflicts with the archive's own recipe for the same package.
   :preface
   (defun +corfu-enable-in-minibuffer ()
     "Enable Corfu in the minibuffer if `completion-at-point' is bound."
@@ -248,12 +243,14 @@
   (add-to-list 'corfu-continue-commands #'+corfu-move-to-minibuffer))
 
 (use-package corfu-history
+  :ensure nil
   :after corfu
   :demand t
   :config
   (corfu-history-mode 1))
 
 (use-package corfu-popupinfo
+  :ensure nil
   :after corfu
   :demand t
   :config
@@ -261,12 +258,12 @@
   (setq corfu-popupinfo-delay '(1.0 . 1.0)))
 
 (use-package corfu-quick
+  :ensure nil
   :after corfu
   :bind (:map corfu-map
               ("C-, ," . corfu-quick-complete)))
 
 (use-package cape
-  :straight t
   :hook ((TeX-mode LaTeX-mode org-mode markdown-ts-mode) . +cape-tex-setup)
   :init
   (defvar +cape-dabbrev-max-buffer-size (* 300 1024)
@@ -298,7 +295,6 @@ Excludes hidden buffers, other buffers larger than
 ;;; Snippets
 
 (use-package tempel
-  :straight t
   :bind (:map tempel-map
               ("TAB" . tempel-next)
               ("<tab>" . tempel-next)
@@ -316,10 +312,10 @@ Excludes hidden buffers, other buffers larger than
               -90 t)))
 
 (use-package tempel-collection
-  :straight t
   :after tempel)
 
 (use-package dabbrev
+  :ensure nil
   :config
   (setq dabbrev-ignored-buffer-regexps '("\\.\\(?:pdf\\|jpe?g\\|png\\)\\'"))
   (dolist (mode '(telega-chat-mode telega-root-mode
