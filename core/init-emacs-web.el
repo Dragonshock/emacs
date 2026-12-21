@@ -467,12 +467,12 @@ text properties are invalid."
                           (apply-partially #'+telega-capf-in-input capf))
                         telega-completions-capf-functions)))
 
-  (add-hook! telega-before-auth-hook
-    (defun +telega-enable-local-proxy-h ()
-      "Add and enable the local SOCKS5 proxy before Telega authorizes."
-      (telega--addProxy '(:server "127.0.0.1" :port 6153 :type (:@type "proxyTypeSocks5"))
-        :enable-p t
-        :comment "Local SOCKS5 proxy")))
+  (defun +telega-enable-local-proxy-h ()
+    "Add and enable the local SOCKS5 proxy before Telega authorizes."
+    (telega--addProxy '(:server "127.0.0.1" :port 6153 :type (:@type "proxyTypeSocks5"))
+      :enable-p t
+      :comment "Local SOCKS5 proxy"))
+  (add-hook 'telega-before-auth-hook #'+telega-enable-local-proxy-h)
 
   ;; HACK: Show full name only in chatbuf
   (defun +telega-message-header-username-only-a
@@ -583,9 +583,9 @@ Falls back to `+macos-open-and-raise' / `open' when `qlmanage' is unavailable."
         (+telega-quicklook-file (telega-file--path tl-file)))))
   (advice-add 'telega-image-view-file :around #'+telega-image-view-file-tty-a)
 
-  (add-hook! telega-ready-hook
-    (defun +telega-disable-sponsored-messages-h ()
-      (telega--toggleHasSponsoredMessagesEnabled nil)))
+  (defun +telega-disable-sponsored-messages-h ()
+    (telega--toggleHasSponsoredMessagesEnabled nil))
+  (add-hook 'telega-ready-hook #'+telega-disable-sponsored-messages-h)
 
   ;; HACK: remove filter line in main filter
   (defun +telega-hide-default-filter-footer-a (orig-fn &rest args)

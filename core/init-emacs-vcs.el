@@ -49,7 +49,7 @@
 
   ;; Integration with magit
   (with-eval-after-load 'magit
-    (add-hook! magit-post-refresh-hook #'diff-hl-magit-post-refresh))
+    (add-hook 'magit-post-refresh-hook #'diff-hl-magit-post-refresh))
 
   ;; Update on unfocused -> focused transitions only, via `diff-hl-update-once'.
   (defvar +diff-hl--frame-focused-p nil)

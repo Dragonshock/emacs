@@ -1,7 +1,8 @@
 ;;; -*- lexical-binding: t -*-
 
 ;; [visual-line-mode] Soft line-wrapping
-(add-hook! (org-mode-hook markdown-ts-mode-hook) #'visual-line-mode)
+(dolist (hook '(org-mode-hook markdown-ts-mode-hook))
+  (add-hook hook #'visual-line-mode))
 
 (use-package markdown-ts-mode
   :straight (:type built-in)

@@ -36,6 +36,8 @@ theme is disabled; the target theme is only loaded when not already on."
     (unless (memq theme custom-enabled-themes)
       (load-theme theme t))))
 
-(add-hook! after-make-frame-functions :unless-daemonp-call-immediately #'+load-theme)
+(add-hook 'after-make-frame-functions #'+load-theme)
+(unless (daemonp)
+  (funcall #'+load-theme))
 
 (provide 'init-emacs-theme)

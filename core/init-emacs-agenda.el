@@ -21,14 +21,14 @@
    org-archive-subtree-save-file-p t
    org-deadline-warning-days 3)
 
-  (add-hook! org-mode-hook
-    (defun +org-set-project-archive-location ()
-      "Archive entries by source filename and year."
-      (when buffer-file-name
-        (setq-local org-archive-location
-                    (format "archives/%s-%s.org::* Archived"
-                            (file-name-base buffer-file-name)
-                            (format-time-string "%Y"))))))
+  (defun +org-set-project-archive-location ()
+    "Archive entries by source filename and year."
+    (when buffer-file-name
+      (setq-local org-archive-location
+                  (format "archives/%s-%s.org::* Archived"
+                          (file-name-base buffer-file-name)
+                          (format-time-string "%Y")))))
+  (add-hook 'org-mode-hook #'+org-set-project-archive-location)
 
   (defun +org-archive-ensure-directory-a (&rest _)
     "Ensure the target directory for `org-archive-location' exists."
@@ -180,11 +180,12 @@ SCHEDULED: %(let ((time (org-read-date t t nil \"First occurrence: \")))
   ;; Keep event times compact instead of padding them with dots.
   ;; (setf (nth 2 org-agenda-time-grid) "")
   ;; Defer indentation until an agenda entry is displayed.
-  (add-hook! org-agenda-after-show-hook
-    (when (and (derived-mode-p 'org-mode)
-               org-startup-indented
-               (not (bound-and-true-p org-indent-mode)))
-      (org-indent-mode 1)))
+  (add-hook 'org-agenda-after-show-hook
+            (lambda (&rest _)
+              (when (and (derived-mode-p 'org-mode)
+                         org-startup-indented
+                         (not (bound-and-true-p org-indent-mode)))
+                (org-indent-mode 1))))
 
   (setq org-agenda-files
         (mapcar (lambda (name)
@@ -266,7 +267,7 @@ SCHEDULED: %(let ((time (org-read-date t t nil \"First occurrence: \")))
   :config
   (setq calfw-calendar-buffer-name "*Org Calendar*"
         calfw-display-calendar-holidays t)
-  (add-hook! calfw-calendar-mode-hook #'+enable-conservative-scrolling)
+  (add-hook 'calfw-calendar-mode-hook #'+enable-conservative-scrolling)
   ;; HACK: hide the sources footer; an upstream rename/refactor makes it silently
   ;;   reappear, so re-check the calendar visually after upgrading calfw.
   (advice-add 'calfw--render-footer :override (lambda (&rest _) (string))

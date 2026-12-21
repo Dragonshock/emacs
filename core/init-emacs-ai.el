@@ -58,8 +58,8 @@ WebKit stores the value as a UTF-16LE blob.  Fall back to whatever
                   :stream t
                   :key (lambda () "magpie")
                   :models '(auto/deepseek-flash)))
-  (add-hook! gptel-post-stream-hook #'gptel-auto-scroll)
-  (add-hook! gptel-post-response-functions #'gptel-end-of-response))
+  (add-hook 'gptel-post-stream-hook #'gptel-auto-scroll)
+  (add-hook 'gptel-post-response-functions #'gptel-end-of-response))
 
 (use-package gptel-magit
   :straight (gptel-magit :type git :host github :repo "roife/gptel-magit")

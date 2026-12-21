@@ -10,16 +10,16 @@
   ;; Automatically truncate compilation buffers so they don't accumulate too
   ;; much data and bog down the rest of Emacs.
   (autoload 'comint-truncate-buffer "comint" nil t)
-  (add-hook! compilation-filter-hook
-    (defun +compilation--truncate-buffer-h (&optional _string)
-      "Rate-limit `comint-truncate-buffer' in compilation buffers."
-      (require 'comint)
-      (when (> (buffer-size)
-               (* 80 comint-buffer-maximum-size))
-        (let ((gc-cons-threshold most-positive-fixnum)
-              (gc-cons-percentage 1.0))
-          (with-silent-modifications
-            (comint-truncate-buffer))))))
+  (defun +compilation--truncate-buffer-h (&optional _string)
+    "Rate-limit `comint-truncate-buffer' in compilation buffers."
+    (require 'comint)
+    (when (> (buffer-size)
+             (* 80 comint-buffer-maximum-size))
+      (let ((gc-cons-threshold most-positive-fixnum)
+            (gc-cons-percentage 1.0))
+        (with-silent-modifications
+          (comint-truncate-buffer)))))
+  (add-hook 'compilation-filter-hook #'+compilation--truncate-buffer-h)
 
   (add-hook 'compilation-filter-hook #'ansi-color-compilation-filter))
 
@@ -116,18 +116,18 @@
   (push '(java-mode . +jdtls-command-contact) eglot-server-programs)
 
   (add-to-list 'eglot-stay-out-of 'flymake-diagnostic-functions)
-  (add-hook! eglot-managed-mode-hook
-    (defun +eglot-managed-mode-h ()
-      "Install or remove integrations as Eglot starts or stops managing."
-      (if (eglot-managed-p)
-          (progn
-            (add-hook! flymake-diagnostic-functions :local #'eglot-flymake-backend)
-            ;; We call Eldoc manually while Eglot is active.
-            (setq-local eldoc-documentation-strategy 'eldoc-documentation-compose-eagerly)
-            (eldoc-mode -1))
-        (remove-hook 'flymake-diagnostic-functions #'eglot-flymake-backend t))
-      (when flymake-mode
-        (flymake-start)))))
+  (defun +eglot-managed-mode-h ()
+    "Install or remove integrations as Eglot starts or stops managing."
+    (if (eglot-managed-p)
+        (progn
+          (add-hook 'flymake-diagnostic-functions #'eglot-flymake-backend nil t)
+          ;; We call Eldoc manually while Eglot is active.
+          (setq-local eldoc-documentation-strategy 'eldoc-documentation-compose-eagerly)
+          (eldoc-mode -1))
+      (remove-hook 'flymake-diagnostic-functions #'eglot-flymake-backend t))
+    (when flymake-mode
+      (flymake-start)))
+  (add-hook 'eglot-managed-mode-hook #'+eglot-managed-mode-h))
 
 (use-package eglot-tempel
   :straight t
@@ -162,7 +162,9 @@
   (setq dape-buffer-window-arrangement 'right)
   :config
   ;; Save file-visiting buffers before starting a debug session.
-  (add-hook! dape-start-hook (save-some-buffers t t)))
+  (add-hook 'dape-start-hook
+            (lambda (&rest _)
+              (save-some-buffers t t))))
 
 ;; [flymake] On-the-fly syntax checker
 (use-package flymake

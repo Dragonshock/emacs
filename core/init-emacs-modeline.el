@@ -116,16 +116,18 @@
                       telega--on-updateChatUnreadReactionCount))
       (advice-add target :after #'+tab-bar-telega-indicator-update))
 
-    (add-hook! (telega-ready-hook
-                telega-chats-fetched-hook
-                telega-kill-hook
-                telega-online-status-hook)
-      #'+tab-bar-telega-indicator-update))
+    (dolist (hook '(telega-ready-hook
+                     telega-chats-fetched-hook
+                     telega-kill-hook
+                     telega-online-status-hook))
+      (add-hook hook #'+tab-bar-telega-indicator-update)))
 
   ;; WORKAROUND: fresh tab-bar for daemon/client frames (scoped to selected frame)
-  (add-hook! (server-after-make-frame-hook window-setup-hook) :call-immediately
-    (defun +refresh-tab-bar (&rest _)
-      (tab-bar--update-tab-bar-lines (list (selected-frame)))
-      (force-mode-line-update))))
+  (defun +refresh-tab-bar (&rest _)
+    (tab-bar--update-tab-bar-lines (list (selected-frame)))
+    (force-mode-line-update))
+  (dolist (hook '(server-after-make-frame-hook window-setup-hook))
+    (add-hook hook #'+refresh-tab-bar))
+  (funcall #'+refresh-tab-bar))
 
 (provide 'init-emacs-modeline)

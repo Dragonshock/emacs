@@ -64,18 +64,18 @@
 
 
 ;; Disable menu/tool/scroll bars in daemon/client frames (no-op if already off)
-(add-hook! after-make-frame-functions
-  (defun +disable-frame-chrome (&optional frame)
-    "Keep daemon/client frames from restoring menu/tool/scroll bars."
-    (let ((frame (or frame (selected-frame))))
-      (when (frame-live-p frame)
-        (unless (eql (frame-parameter frame 'menu-bar-lines) 0)
-          (set-frame-parameter frame 'menu-bar-lines 0))
-        (when (display-graphic-p frame)
-          (unless (eql (frame-parameter frame 'tool-bar-lines) 0)
-            (set-frame-parameter frame 'tool-bar-lines 0))
-          (when (frame-parameter frame 'vertical-scroll-bars)
-            (set-frame-parameter frame 'vertical-scroll-bars nil)))))))
+(defun +disable-frame-chrome (&optional frame)
+  "Keep daemon/client frames from restoring menu/tool/scroll bars."
+  (let ((frame (or frame (selected-frame))))
+    (when (frame-live-p frame)
+      (unless (eql (frame-parameter frame 'menu-bar-lines) 0)
+        (set-frame-parameter frame 'menu-bar-lines 0))
+      (when (display-graphic-p frame)
+        (unless (eql (frame-parameter frame 'tool-bar-lines) 0)
+          (set-frame-parameter frame 'tool-bar-lines 0))
+        (when (frame-parameter frame 'vertical-scroll-bars)
+          (set-frame-parameter frame 'vertical-scroll-bars nil))))))
+(add-hook 'after-make-frame-functions #'+disable-frame-chrome)
 
 ;; [Minibuffer]
 ;; Allow minibuffer commands while in the minibuffer.
@@ -110,50 +110,52 @@
 (defvar +org-font-available 'unchecked
   "Cached result of checking whether `+org-font' is installed.")
 
-(add-hook! org-mode-hook
-  (defun +org-set-buffer-font ()
-    "Set this Org buffer's face to `+org-font' when available."
-    (when (display-graphic-p)
-      (when (eq +org-font-available 'unchecked)
-        (setq +org-font-available
-              (not (null (find-font (font-spec :family "PragmataPro Liga"))))))
-      (when +org-font-available
-        (let ((face 'org-mode-font-face))
-          (unless (facep face)
-            (make-face face)
-            (set-face-attribute face nil :font +org-font))
-          (buffer-face-set face))))))
+(defun +org-set-buffer-font ()
+  "Set this Org buffer's face to `+org-font' when available."
+  (when (display-graphic-p)
+    (when (eq +org-font-available 'unchecked)
+      (setq +org-font-available
+            (not (null (find-font (font-spec :family "PragmataPro Liga"))))))
+    (when +org-font-available
+      (let ((face 'org-mode-font-face))
+        (unless (facep face)
+          (make-face face)
+          (set-face-attribute face nil :font +org-font))
+        (buffer-face-set face)))))
+(add-hook 'org-mode-hook #'+org-set-buffer-font)
 
-(add-hook! server-after-make-frame-hook :unless-daemonp-call-immediately
-  (defun +setup-fonts ()
-    "Setup global GUI fonts once, falling back cleanly when preferred fonts are absent."
-    (when (and (display-graphic-p) (not +default-fontset-configured-p))
-      (when-let* ((font (seq-find (lambda (name)
-                                    (find-font (font-spec :name name)))
-                                  (list +default-font "SF Mono 14" "Menlo 14"))))
-        (set-face-attribute 'default nil :font font :weight 'normal))
-      (dolist (face '(fixed-pitch fixed-pitch-serif variable-pitch))
-        (+set-face-family-like-default face))
+(defun +setup-fonts ()
+  "Setup global GUI fonts once, falling back cleanly when preferred fonts are absent."
+  (when (and (display-graphic-p) (not +default-fontset-configured-p))
+    (when-let* ((font (seq-find (lambda (name)
+                                  (find-font (font-spec :name name)))
+                                (list +default-font "SF Mono 14" "Menlo 14"))))
+      (set-face-attribute 'default nil :font font :weight 'normal))
+    (dolist (face '(fixed-pitch fixed-pitch-serif variable-pitch))
+      (+set-face-family-like-default face))
 
-      (when (find-font (font-spec :family "LXGW WenKai"))
-        (dolist (charset '(han kana hangul cjk-misc bopomofo))
-          (set-fontset-font t charset (font-spec :family "LXGW WenKai"))))
+    (when (find-font (font-spec :family "LXGW WenKai"))
+      (dolist (charset '(han kana hangul cjk-misc bopomofo))
+        (set-fontset-font t charset (font-spec :family "LXGW WenKai"))))
 
-      (setq use-default-font-for-symbols nil)
-      (let (chosen)
-        (dolist (family '("PragmataPro" "Apple Symbols"))
-          (when (and (not chosen)
-                     (find-font (font-spec :family family)))
-            (set-fontset-font t 'symbol (font-spec :family family) nil 'prepend)
-            (setq chosen t))))
-      (when (find-font (font-spec :family "Apple Color Emoji"))
-        (let ((spec (font-spec :family "Apple Color Emoji")))
-          ;; Also cover EYE and CARD INDEX DIVIDERS, which macOS otherwise
-          ;; draws as text. Do not use the `unicode' charset: that overrides
-          ;; the Latin font.
-          (dolist (target '(emoji #x1F441 #x1F5C2))
-            (set-fontset-font t target spec))))
-      (setq +default-fontset-configured-p t))))
+    (setq use-default-font-for-symbols nil)
+    (let (chosen)
+      (dolist (family '("PragmataPro" "Apple Symbols"))
+        (when (and (not chosen)
+                   (find-font (font-spec :family family)))
+          (set-fontset-font t 'symbol (font-spec :family family) nil 'prepend)
+          (setq chosen t))))
+    (when (find-font (font-spec :family "Apple Color Emoji"))
+      (let ((spec (font-spec :family "Apple Color Emoji")))
+        ;; Also cover EYE and CARD INDEX DIVIDERS, which macOS otherwise
+        ;; draws as text. Do not use the `unicode' charset: that overrides
+        ;; the Latin font.
+        (dolist (target '(emoji #x1F441 #x1F5C2))
+          (set-fontset-font t target spec))))
+    (setq +default-fontset-configured-p t)))
+(add-hook 'server-after-make-frame-hook #'+setup-fonts)
+(unless (daemonp)
+  (funcall #'+setup-fonts))
 
 ;; Smooth Scroll (less "jumpy" than defaults)
 (setopt mouse-wheel-scroll-amount '(2 ((shift) . hscroll)))
@@ -169,7 +171,7 @@
 (setq window-divider-default-places t
       window-divider-default-bottom-width 0
       window-divider-default-right-width 1)
-(add-hook! window-setup-hook #'window-divider-mode)
+(add-hook 'window-setup-hook #'window-divider-mode)
 
 (setq frame-title-format
       '((:eval (or buffer-file-truename "%b"))))

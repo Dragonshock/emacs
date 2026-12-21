@@ -93,20 +93,20 @@ hook runs.  An empty title leaves input active and hides the mark."
   ;; Cache cursor state per frame via frame parameter `+sis-cursor-state' so
   ;; switching between GUI and Herdr TTY frames via `emacs-call' does not bust
   ;; a single global cache and emit redundant OSC 12 escapes.
-  (add-hook! buffer-list-update-hook
-    (defun +sis-refresh-cursor-color (&optional force)
-      (when sis-global-cursor-color-mode
-        (let* ((frame (selected-frame))
-               (buf (window-buffer (selected-window))))
-          (when (or (minibufferp buf)
-                    (not (string-prefix-p " " (buffer-name buf))))
-            (with-current-buffer buf
-              (let ((state (cons buf current-input-method)))
-                (when (or force
-                          (not (equal state (frame-parameter frame '+sis-cursor-state))))
-                  (set-frame-parameter frame '+sis-cursor-state state)
-                  (sis--get)
-                  (sis--update-cursor-color)))))))))
+  (defun +sis-refresh-cursor-color (&optional force)
+    (when sis-global-cursor-color-mode
+      (let* ((frame (selected-frame))
+             (buf (window-buffer (selected-window))))
+        (when (or (minibufferp buf)
+                  (not (string-prefix-p " " (buffer-name buf))))
+          (with-current-buffer buf
+            (let ((state (cons buf current-input-method)))
+              (when (or force
+                        (not (equal state (frame-parameter frame '+sis-cursor-state))))
+                (set-frame-parameter frame '+sis-cursor-state state)
+                (sis--get)
+                (sis--update-cursor-color))))))))
+  (add-hook 'buffer-list-update-hook #'+sis-refresh-cursor-color)
 
   (defun +sis--frame-cursor-color (frame)
     "Return the active theme's base cursor color for FRAME.
@@ -141,27 +141,30 @@ so `set-cursor-color' calls during input-source switches cannot overwrite it."
 
   ;; Theme change affects every live frame; a new emacsclient frame only needs
   ;; its own cursor initialized (avoiding cross-frame GUI cursor churn & TTY OSC 12 bursts).
-  (add-hook! enable-theme-functions :unless-daemonp-call-immediately
-    (defun +sis-set-cursor-color (&rest _)
-      (dolist (frame (frame-list))
-        (when (frame-live-p frame)
-          (with-selected-frame frame
-            (+sis-refresh-cursor-color t))))))
+  (defun +sis-set-cursor-color (&rest _)
+    (dolist (frame (frame-list))
+      (when (frame-live-p frame)
+        (with-selected-frame frame
+          (+sis-refresh-cursor-color t)))))
+  (add-hook 'enable-theme-functions #'+sis-set-cursor-color)
+  (unless (daemonp)
+    (funcall #'+sis-set-cursor-color))
 
   ;; Walk `(frame-list)' without `force' so existing frames hit their per-frame
   ;; `+sis-cursor-state' cache (zero OSC 12 churn) while a newly attached TTY
   ;; frame initializes even if `selected-frame' still points to GUI.
-  (add-hook! server-after-make-frame-hook
-    (defun +sis-set-cursor-color-for-frame (&rest _)
-      (dolist (frame (frame-list))
-        (when (frame-live-p frame)
-          (with-selected-frame frame
-            (+sis-refresh-cursor-color))))))
+  (defun +sis-set-cursor-color-for-frame (&rest _)
+    (dolist (frame (frame-list))
+      (when (frame-live-p frame)
+        (with-selected-frame frame
+          (+sis-refresh-cursor-color)))))
+  (add-hook 'server-after-make-frame-hook #'+sis-set-cursor-color-for-frame)
 
   ;; Recover the terminal cursor color when leaving Emacs (TUI only, skip batch).
-  (add-hook! kill-emacs-hook
-    (unless noninteractive
-      (sis--reset-tty-cursor-color)))
+  (add-hook 'kill-emacs-hook
+            (lambda (&rest _)
+              (unless noninteractive
+                (sis--reset-tty-cursor-color))))
 
   ;; Inline-mode
   (defconst +sis-chinese-puncs "，。？！；：、（）【】「」『』“”‘’《》〈〉")
@@ -172,8 +175,8 @@ so `set-cursor-color' calls during input-source switches cannot overwrite it."
 
   (defun +sis-inline-clear-space ()
     (setq-local +sis-inline-pending-space-pos nil)
-    (add-hook! pre-command-hook :local :remove #'+sis-inline-check-next-command)
-    (add-hook! post-self-insert-hook :local :remove #'+sis-inline-remove-redundant-space))
+    (remove-hook 'pre-command-hook #'+sis-inline-check-next-command t)
+    (remove-hook 'post-self-insert-hook #'+sis-inline-remove-redundant-space t))
 
   (defun +sis-inline-record-space (fn &rest args)
     (let ((english-tail-p (and (eq sis--inline-lang 'english)
@@ -185,8 +188,8 @@ so `set-cursor-color' calls during input-source switches cannot overwrite it."
                    (eq this-command 'self-insert-command)
                    (eq (char-before) ?\s))
           (setq-local +sis-inline-pending-space-pos (point))
-          (add-hook! pre-command-hook :local #'+sis-inline-check-next-command)
-          (add-hook! post-self-insert-hook :local #'+sis-inline-remove-redundant-space)))))
+          (add-hook 'pre-command-hook #'+sis-inline-check-next-command nil t)
+          (add-hook 'post-self-insert-hook #'+sis-inline-remove-redundant-space nil t)))))
   (advice-add 'sis--inline-deactivate :around #'+sis-inline-record-space)
 
   (defun +sis-inline-check-next-command ()

@@ -8,7 +8,7 @@
 
 ;; Each entry maps to one `core/init-*.el', tangled from `emacs-config.org'.
 ;; The order IS the dependency order:
-;;   init-emacs-util  first: every other module uses its `add-hook!'
+;;   init-emacs-util  first: other modules use its helpers (`+hidden-buffer-p' etc.)
 ;;   init-emacs-theme before init-emacs-platform: historical leftover; the
 ;;              platform files used to call `+system-appearance-changed' at load
 ;;              time.  Since the fixed theme (2026-11-27) they no longer

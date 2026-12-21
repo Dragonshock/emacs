@@ -410,7 +410,7 @@ echo area 被裁的问题。
 =init.el= 的 ~require~ 列表与本文件「模块」章节的顺序逐条一致。模块之间几乎不互相 ~require~，
 所以顺序只在这一层有意义。真正敏感的几条边：
 
-- ~init-emacs-util~ 必须最先：~add-hook!~ 是后面所有模块的语法基础。
+- ~init-emacs-util~ 保持最先：后面若干模块直接调用它的 helper（如 ~+hidden-buffer-p~）。
 - ~init-emacs-straight~ 必须早于任何 ~:straight~ 声明，它负责 bootstrap。
 - ~init-emacs-theme~ 保持排在 ~init-emacs-platform~ 之前：这是历史依赖边的遗留顺序（平台层曾在加
   载时调用 ~+system-appearance-changed~）。2026-11-27 固定主题后平台层已不再触发主题回调，这条边
@@ -427,7 +427,7 @@ echo area 被裁的问题。
 
 *** Foundation
 
-- ~init-emacs-util~ —— 地基：~add-hook!~ 宏与几个共用 helper，后面每一节都在用。
+- ~init-emacs-util~ —— helper 层：~+hidden-buffer-p~、~+unfill-region~ 等共用函数。
 - ~init-emacs-straight~ —— 包管理器引导、内置伪包固定与 ~use-package~ 集成。
 - ~init-emacs-core~ —— 没有专属模块的内置行为的收容所，也是全文最长的一节。
 - ~init-emacs-ime~ —— Rime 输入法栈（sis / liberime / rimel），~default-input-method~ 的所有者。
@@ -475,7 +475,7 @@ echo area 被裁的问题。
 
 ;; Each entry maps to one `core/init-*.el', tangled from `emacs-config.org'.
 ;; The order IS the dependency order:
-;;   init-emacs-util  first: every other module uses its `add-hook!'
+;;   init-emacs-util  first: other modules use its helpers (`+hidden-buffer-p' etc.)
 ;;   init-emacs-theme before init-emacs-platform: historical leftover; the
 ;;              platform files used to call `+system-appearance-changed' at load
 ;;              time.  Since the fixed theme (2026-11-27) they no longer
@@ -522,84 +522,9 @@ echo area 被裁的问题。
 
 ** The =init-emacs-util.el= module
 
-这一节是整份配置的地基：里面没有一个功能，只有一个宏（~add-hook!~）和几个被多处调用的 helper。它在
-~init.el~ 里排第一不是风格问题——~add-hook!~ 在后续每个模块里都在被调用，它没定义，加载就会在第一
-个使用者处中断。这个宏来自 DOOM Emacs，实现与注释一并保留，方便和上游对照。
-
-*** The =init-emacs-util.el= section for ~add-hook!~
-
-~add-hook!~ 不是某个包里的东西，而是从 DOOM Emacs 的 ~core-lib.el~ 抄来的宏：本配置只取这一个
-宏，没有引入 DOOM 本体，实现、注释与 docstring 都按上游原样保留，方便日后对照。
-
-内置的 ~add-hook~ 一次只装一个函数到一个 hook，而配置里更常见的形状是「一批函数装到一批 hook」，
-并且经常要指定 ~:append~（不指定时函数被插到最前，顺序与包自带的相反）或 ~:local~
-（buffer-local）。~add-hook!~ 把这三个维度压进一次调用，还允许直接写 ~defun~ 形式，省掉「先定义
-再挂载」两步。
-
-真正需要留意的是两个「立即调用」选项。~:call-immediately~ 立刻把函数跑一遍；
-~:unless-daemonp-call-immediately~ 只在非 daemon 会话里立刻跑。二者不等价，而这一区别后面是决定
-性的：daemon 启动时没有图形帧，主题以及一切与帧相关的初始化必须推迟到第一次真正建帧，那里用的都
-是后者。
-
-#+begin_src emacs-lisp :tangle core/init-emacs-util.el :mkdirp yes
-;;; -*- lexical-binding: t -*-
-
-;; Thanks to DOOM Emacs
-(defmacro add-hook! (hooks &rest rest)
-  "A convenience macro for adding N functions to M hooks.
-
-This macro accepts, in order:
-
-  1. The hook(s) to add to.
-  2. Optional properties :local, :append, and/or :depth [N].
-  3. The function(s) to be added: this can be a quoted function, a quoted list
-     thereof, a list of `defun' or `cl-defun' forms, or arbitrary forms (will
-     implicitly be wrapped in a lambda).
-
-\(fn HOOKS [:append :local [:depth N] :remove :call-immediately :unless-daemonp-call-immediately] FUNCTIONS-OR-FORMS...)"
-  (declare (indent defun))
-  (let* ((hook-forms (if (listp hooks) hooks (list hooks)))
-         (func-forms ())
-         (defn-forms ())
-         append-p local-p remove-p call-immediately-p unless-daemonp-call-immediately-p depth)
-    (while (keywordp (car rest))
-      (pcase (pop rest)
-        (:append (setq append-p t))
-        (:depth  (setq depth (pop rest)))
-        (:local  (setq local-p t))
-        (:remove (setq remove-p t))
-        (:call-immediately (setq call-immediately-p t))
-        (:unless-daemonp-call-immediately
-         (setq unless-daemonp-call-immediately-p t))))
-    (while rest
-      (let* ((next (pop rest))
-             (first (car-safe next)))
-        (push (cond ((memq first '(function nil)) next)
-                    ((eq first 'quote)
-                     (let ((quoted (cadr next)))
-                       (if (atom quoted)
-                           next
-                         (when (cdr quoted)
-                           (setq rest (cons (list first (cdr quoted)) rest)))
-                         (list first (car quoted)))))
-                    ((memq first '(defun cl-defun))
-                     (push next defn-forms)
-                     (list 'function (cadr next)))
-                    ((prog1 `(lambda (&rest _) ,@(cons next rest))
-                       (setq rest nil))))
-              func-forms)))
-    `(progn
-       ,@defn-forms
-       (dolist (func (list ,@func-forms))
-         (dolist (hook ',(reverse hook-forms))
-           ,(if remove-p
-                `(remove-hook hook func ,local-p)
-              `(add-hook hook func ,(or depth append-p) ,local-p)))
-         ,(cond (call-immediately-p `(funcall func))
-                (unless-daemonp-call-immediately-p
-                 `(unless (daemonp)
-                    (funcall func))))))))
-#+end_src
+这一节是整份配置的 helper 层：里面没有功能入口，只有几个被多处调用的辅助函数（~+hidden-buffer-p~、
+~+unfill-region~、~+enable-conservative-scrolling~）。它在 ~init.el~ 里保持最先加载，与其它模块的
+顺序约束无关，只是让阅读顺序从「基础设施 → 模块」开始。
 
 *** The =init-emacs-util.el= section for ~+unfill-region~ and ~+enable-conservative-scrolling~
 
@@ -610,6 +535,8 @@ This macro accepts, in order:
 ~+unfill-region~ 是 ~fill-region~ 的反操作，把换行还原成空格。
 
 #+begin_src emacs-lisp :tangle core/init-emacs-util.el :mkdirp yes
+;;; -*- lexical-binding: t -*-
+
 (defun +unfill-region (start end)
   "Replace newline chars in region from START to END by single spaces.
 This command does the inverse of `fill-region'."
@@ -1052,13 +979,13 @@ tty 帧单独处理：编码系统是 per-frame 的，图形帧与终端帧可�
 ;; core no longer touches it (handoff on 2026-11-21).
 (setq system-time-locale "C")
 
-(add-hook! tty-setup-hook
-  (defun +setup-tty-coding-system (&optional frame)
-    "Use UTF-8 for keyboard input and terminal output in TTY frames."
-    (let ((frame (or frame (selected-frame))))
-      (unless (display-graphic-p frame)
-        (set-keyboard-coding-system 'utf-8-unix frame)
-        (set-terminal-coding-system 'utf-8-unix frame t)))))
+(defun +setup-tty-coding-system (&optional frame)
+  "Use UTF-8 for keyboard input and terminal output in TTY frames."
+  (let ((frame (or frame (selected-frame))))
+    (unless (display-graphic-p frame)
+      (set-keyboard-coding-system 'utf-8-unix frame)
+      (set-terminal-coding-system 'utf-8-unix frame t))))
+(add-hook 'tty-setup-hook #'+setup-tty-coding-system)
 #+end_src
 
 *** The =init-emacs-core.el= section for ~saveplace~
@@ -1154,9 +1081,9 @@ File 菜单里的子项、以及列出成 buffer 的 ~recentf-open-files~（这�
   (add-to-list 'recentf-filename-handlers #'substring-no-properties)
 
   ;; Add dired directories to recentf file list.
-  (add-hook! dired-mode-hook
-    (defun +dired--add-to-recentf-h ()
-      (recentf-add-file default-directory))))
+  (defun +dired--add-to-recentf-h ()
+    (recentf-add-file default-directory))
+  (add-hook 'dired-mode-hook #'+dired--add-to-recentf-h))
 #+end_src
 
 *** The =init-emacs-core.el= section for ~savehist~
@@ -1884,33 +1811,35 @@ If no project is found, create a temporary Eshell instance in the current direct
                   (eshell/cd dir-name)
                   (eshell-send-input))
                 ;; Add a hook to close the window when Eshell exits
-                (add-hook! eshell-exit-hook :local
-                  (ignore-errors
-                    (delete-window (get-buffer-window popup-buffer-name)))))))))))
+                (add-hook 'eshell-exit-hook
+                          (lambda (&rest _)
+                            (ignore-errors
+                              (delete-window (get-buffer-window popup-buffer-name))))
+                          nil t))))))))
 
-  (add-hook! eshell-first-time-mode-hook
-    (defun +eshell/define-alias ()
-      "Define alias for eshell"
-      (pcase-dolist (`(,name . ,command)
-                     '((eshell-f . find-file)
-                       (eshell-fo . find-file-other-window)
-                       (eshell-d . dired)
-                       (eshell-q . eshell/exit)
-                       (eshell-vim . find-file)
-                       (eshell-vi . find-file)))
-        (defalias name command))
-      (pcase-dolist (`(,name . ,definition)
-                     '(("l" . "ls -lah $*")
-                       ("ll" . "ls -laG $*")
-                       ("rg" . "rg --color=always $*")
-                       ("gst" . "git status $*")
-                       ("ga" . "git add $*")
-                       ("gc" . "git commit $*")
-                       ("gp" . "git push $*")
-                       ("gb" . "git branch $*")
-                       ("gch" . "git checkout $*")
-                       ("gcb" . "git checkout -b $*")))
-        (eshell/alias name definition))))
+  (defun +eshell/define-alias ()
+    "Define alias for eshell"
+    (pcase-dolist (`(,name . ,command)
+                   '((eshell-f . find-file)
+                     (eshell-fo . find-file-other-window)
+                     (eshell-d . dired)
+                     (eshell-q . eshell/exit)
+                     (eshell-vim . find-file)
+                     (eshell-vi . find-file)))
+      (defalias name command))
+    (pcase-dolist (`(,name . ,definition)
+                   '(("l" . "ls -lah $*")
+                     ("ll" . "ls -laG $*")
+                     ("rg" . "rg --color=always $*")
+                     ("gst" . "git status $*")
+                     ("ga" . "git add $*")
+                     ("gc" . "git commit $*")
+                     ("gp" . "git push $*")
+                     ("gb" . "git branch $*")
+                     ("gch" . "git checkout $*")
+                     ("gcb" . "git checkout -b $*")))
+      (eshell/alias name definition)))
+  (add-hook 'eshell-first-time-mode-hook #'+eshell/define-alias)
 
   ;;; A bunch of eshell functions
   ;; [emacs, e, ec, ecc]
@@ -1997,13 +1926,14 @@ If no project is found, create a temporary Eshell instance in the current direct
                            'kill-buffer)))))
 
   ;; Sync buffer name
-  (add-hook! (eshell-directory-change-hook eshell-mode-hook)
-    (defun +eshell-sync-dir-buffer-name ()
-      "Change eshell buffer name by directory change."
-      (when (and (equal major-mode 'eshell-mode)
-                 ;; avoid renaming buffer name like Eshell-popup: ...
-                 (not (string-match-p "^Eshell-popup: " (buffer-name))))
-        (rename-buffer (concat "Esh: " (abbreviate-file-name default-directory)) t)))))
+  (defun +eshell-sync-dir-buffer-name ()
+    "Change eshell buffer name by directory change."
+    (when (and (equal major-mode 'eshell-mode)
+               ;; avoid renaming buffer name like Eshell-popup: ...
+               (not (string-match-p "^Eshell-popup: " (buffer-name))))
+      (rename-buffer (concat "Esh: " (abbreviate-file-name default-directory)) t)))
+  (dolist (hook '(eshell-directory-change-hook eshell-mode-hook))
+    (add-hook hook #'+eshell-sync-dir-buffer-name)))
 #+end_src
 
 *** The =init-emacs-core.el= section for ~eshell-syntax-highlighting~
@@ -2462,20 +2392,20 @@ hook runs.  An empty title leaves input active and hides the mark."
   ;; Cache cursor state per frame via frame parameter `+sis-cursor-state' so
   ;; switching between GUI and Herdr TTY frames via `emacs-call' does not bust
   ;; a single global cache and emit redundant OSC 12 escapes.
-  (add-hook! buffer-list-update-hook
-    (defun +sis-refresh-cursor-color (&optional force)
-      (when sis-global-cursor-color-mode
-        (let* ((frame (selected-frame))
-               (buf (window-buffer (selected-window))))
-          (when (or (minibufferp buf)
-                    (not (string-prefix-p " " (buffer-name buf))))
-            (with-current-buffer buf
-              (let ((state (cons buf current-input-method)))
-                (when (or force
-                          (not (equal state (frame-parameter frame '+sis-cursor-state))))
-                  (set-frame-parameter frame '+sis-cursor-state state)
-                  (sis--get)
-                  (sis--update-cursor-color)))))))))
+  (defun +sis-refresh-cursor-color (&optional force)
+    (when sis-global-cursor-color-mode
+      (let* ((frame (selected-frame))
+             (buf (window-buffer (selected-window))))
+        (when (or (minibufferp buf)
+                  (not (string-prefix-p " " (buffer-name buf))))
+          (with-current-buffer buf
+            (let ((state (cons buf current-input-method)))
+              (when (or force
+                        (not (equal state (frame-parameter frame '+sis-cursor-state))))
+                (set-frame-parameter frame '+sis-cursor-state state)
+                (sis--get)
+                (sis--update-cursor-color))))))))
+  (add-hook 'buffer-list-update-hook #'+sis-refresh-cursor-color)
 
   (defun +sis--frame-cursor-color (frame)
     "Return the active theme's base cursor color for FRAME.
@@ -2510,27 +2440,30 @@ so `set-cursor-color' calls during input-source switches cannot overwrite it."
 
   ;; Theme change affects every live frame; a new emacsclient frame only needs
   ;; its own cursor initialized (avoiding cross-frame GUI cursor churn & TTY OSC 12 bursts).
-  (add-hook! enable-theme-functions :unless-daemonp-call-immediately
-    (defun +sis-set-cursor-color (&rest _)
-      (dolist (frame (frame-list))
-        (when (frame-live-p frame)
-          (with-selected-frame frame
-            (+sis-refresh-cursor-color t))))))
+  (defun +sis-set-cursor-color (&rest _)
+    (dolist (frame (frame-list))
+      (when (frame-live-p frame)
+        (with-selected-frame frame
+          (+sis-refresh-cursor-color t)))))
+  (add-hook 'enable-theme-functions #'+sis-set-cursor-color)
+  (unless (daemonp)
+    (funcall #'+sis-set-cursor-color))
 
   ;; Walk `(frame-list)' without `force' so existing frames hit their per-frame
   ;; `+sis-cursor-state' cache (zero OSC 12 churn) while a newly attached TTY
   ;; frame initializes even if `selected-frame' still points to GUI.
-  (add-hook! server-after-make-frame-hook
-    (defun +sis-set-cursor-color-for-frame (&rest _)
-      (dolist (frame (frame-list))
-        (when (frame-live-p frame)
-          (with-selected-frame frame
-            (+sis-refresh-cursor-color))))))
+  (defun +sis-set-cursor-color-for-frame (&rest _)
+    (dolist (frame (frame-list))
+      (when (frame-live-p frame)
+        (with-selected-frame frame
+          (+sis-refresh-cursor-color)))))
+  (add-hook 'server-after-make-frame-hook #'+sis-set-cursor-color-for-frame)
 
   ;; Recover the terminal cursor color when leaving Emacs (TUI only, skip batch).
-  (add-hook! kill-emacs-hook
-    (unless noninteractive
-      (sis--reset-tty-cursor-color)))
+  (add-hook 'kill-emacs-hook
+            (lambda (&rest _)
+              (unless noninteractive
+                (sis--reset-tty-cursor-color))))
 
   ;; Inline-mode
   (defconst +sis-chinese-puncs "，。？！；：、（）【】「」『』“”‘’《》〈〉")
@@ -2541,8 +2474,8 @@ so `set-cursor-color' calls during input-source switches cannot overwrite it."
 
   (defun +sis-inline-clear-space ()
     (setq-local +sis-inline-pending-space-pos nil)
-    (add-hook! pre-command-hook :local :remove #'+sis-inline-check-next-command)
-    (add-hook! post-self-insert-hook :local :remove #'+sis-inline-remove-redundant-space))
+    (remove-hook 'pre-command-hook #'+sis-inline-check-next-command t)
+    (remove-hook 'post-self-insert-hook #'+sis-inline-remove-redundant-space t))
 
   (defun +sis-inline-record-space (fn &rest args)
     (let ((english-tail-p (and (eq sis--inline-lang 'english)
@@ -2554,8 +2487,8 @@ so `set-cursor-color' calls during input-source switches cannot overwrite it."
                    (eq this-command 'self-insert-command)
                    (eq (char-before) ?\s))
           (setq-local +sis-inline-pending-space-pos (point))
-          (add-hook! pre-command-hook :local #'+sis-inline-check-next-command)
-          (add-hook! post-self-insert-hook :local #'+sis-inline-remove-redundant-space)))))
+          (add-hook 'pre-command-hook #'+sis-inline-check-next-command nil t)
+          (add-hook 'post-self-insert-hook #'+sis-inline-remove-redundant-space nil t)))))
   (advice-add 'sis--inline-deactivate :around #'+sis-inline-record-space)
 
   (defun +sis-inline-check-next-command ()
@@ -2898,7 +2831,9 @@ theme is disabled; the target theme is only loaded when not already on."
     (unless (memq theme custom-enabled-themes)
       (load-theme theme t))))
 
-(add-hook! after-make-frame-functions :unless-daemonp-call-immediately #'+load-theme)
+(add-hook 'after-make-frame-functions #'+load-theme)
+(unless (daemonp)
+  (funcall #'+load-theme))
 #+end_src
 
 *** The =init-emacs-theme.el= section to provide the feature
@@ -3032,18 +2967,18 @@ client 帧会把这些组件恢复回来，代码注释里的 workaround 就是�
 
 
 ;; Disable menu/tool/scroll bars in daemon/client frames (no-op if already off)
-(add-hook! after-make-frame-functions
-  (defun +disable-frame-chrome (&optional frame)
-    "Keep daemon/client frames from restoring menu/tool/scroll bars."
-    (let ((frame (or frame (selected-frame))))
-      (when (frame-live-p frame)
-        (unless (eql (frame-parameter frame 'menu-bar-lines) 0)
-          (set-frame-parameter frame 'menu-bar-lines 0))
-        (when (display-graphic-p frame)
-          (unless (eql (frame-parameter frame 'tool-bar-lines) 0)
-            (set-frame-parameter frame 'tool-bar-lines 0))
-          (when (frame-parameter frame 'vertical-scroll-bars)
-            (set-frame-parameter frame 'vertical-scroll-bars nil)))))))
+(defun +disable-frame-chrome (&optional frame)
+  "Keep daemon/client frames from restoring menu/tool/scroll bars."
+  (let ((frame (or frame (selected-frame))))
+    (when (frame-live-p frame)
+      (unless (eql (frame-parameter frame 'menu-bar-lines) 0)
+        (set-frame-parameter frame 'menu-bar-lines 0))
+      (when (display-graphic-p frame)
+        (unless (eql (frame-parameter frame 'tool-bar-lines) 0)
+          (set-frame-parameter frame 'tool-bar-lines 0))
+        (when (frame-parameter frame 'vertical-scroll-bars)
+          (set-frame-parameter frame 'vertical-scroll-bars nil))))))
+(add-hook 'after-make-frame-functions #'+disable-frame-chrome)
 #+end_src
 
 *** The =init-emacs-ui.el= section for the minibuffer and ~mb-depth~
@@ -3118,50 +3053,52 @@ charset 会把 Latin 字体一起顶掉，所以没有那样做。
 (defvar +org-font-available 'unchecked
   "Cached result of checking whether `+org-font' is installed.")
 
-(add-hook! org-mode-hook
-  (defun +org-set-buffer-font ()
-    "Set this Org buffer's face to `+org-font' when available."
-    (when (display-graphic-p)
-      (when (eq +org-font-available 'unchecked)
-        (setq +org-font-available
-              (not (null (find-font (font-spec :family "PragmataPro Liga"))))))
-      (when +org-font-available
-        (let ((face 'org-mode-font-face))
-          (unless (facep face)
-            (make-face face)
-            (set-face-attribute face nil :font +org-font))
-          (buffer-face-set face))))))
+(defun +org-set-buffer-font ()
+  "Set this Org buffer's face to `+org-font' when available."
+  (when (display-graphic-p)
+    (when (eq +org-font-available 'unchecked)
+      (setq +org-font-available
+            (not (null (find-font (font-spec :family "PragmataPro Liga"))))))
+    (when +org-font-available
+      (let ((face 'org-mode-font-face))
+        (unless (facep face)
+          (make-face face)
+          (set-face-attribute face nil :font +org-font))
+        (buffer-face-set face)))))
+(add-hook 'org-mode-hook #'+org-set-buffer-font)
 
-(add-hook! server-after-make-frame-hook :unless-daemonp-call-immediately
-  (defun +setup-fonts ()
-    "Setup global GUI fonts once, falling back cleanly when preferred fonts are absent."
-    (when (and (display-graphic-p) (not +default-fontset-configured-p))
-      (when-let* ((font (seq-find (lambda (name)
-                                    (find-font (font-spec :name name)))
-                                  (list +default-font "SF Mono 14" "Menlo 14"))))
-        (set-face-attribute 'default nil :font font :weight 'normal))
-      (dolist (face '(fixed-pitch fixed-pitch-serif variable-pitch))
-        (+set-face-family-like-default face))
+(defun +setup-fonts ()
+  "Setup global GUI fonts once, falling back cleanly when preferred fonts are absent."
+  (when (and (display-graphic-p) (not +default-fontset-configured-p))
+    (when-let* ((font (seq-find (lambda (name)
+                                  (find-font (font-spec :name name)))
+                                (list +default-font "SF Mono 14" "Menlo 14"))))
+      (set-face-attribute 'default nil :font font :weight 'normal))
+    (dolist (face '(fixed-pitch fixed-pitch-serif variable-pitch))
+      (+set-face-family-like-default face))
 
-      (when (find-font (font-spec :family "LXGW WenKai"))
-        (dolist (charset '(han kana hangul cjk-misc bopomofo))
-          (set-fontset-font t charset (font-spec :family "LXGW WenKai"))))
+    (when (find-font (font-spec :family "LXGW WenKai"))
+      (dolist (charset '(han kana hangul cjk-misc bopomofo))
+        (set-fontset-font t charset (font-spec :family "LXGW WenKai"))))
 
-      (setq use-default-font-for-symbols nil)
-      (let (chosen)
-        (dolist (family '("PragmataPro" "Apple Symbols"))
-          (when (and (not chosen)
-                     (find-font (font-spec :family family)))
-            (set-fontset-font t 'symbol (font-spec :family family) nil 'prepend)
-            (setq chosen t))))
-      (when (find-font (font-spec :family "Apple Color Emoji"))
-        (let ((spec (font-spec :family "Apple Color Emoji")))
-          ;; Also cover EYE and CARD INDEX DIVIDERS, which macOS otherwise
-          ;; draws as text. Do not use the `unicode' charset: that overrides
-          ;; the Latin font.
-          (dolist (target '(emoji #x1F441 #x1F5C2))
-            (set-fontset-font t target spec))))
-      (setq +default-fontset-configured-p t))))
+    (setq use-default-font-for-symbols nil)
+    (let (chosen)
+      (dolist (family '("PragmataPro" "Apple Symbols"))
+        (when (and (not chosen)
+                   (find-font (font-spec :family family)))
+          (set-fontset-font t 'symbol (font-spec :family family) nil 'prepend)
+          (setq chosen t))))
+    (when (find-font (font-spec :family "Apple Color Emoji"))
+      (let ((spec (font-spec :family "Apple Color Emoji")))
+        ;; Also cover EYE and CARD INDEX DIVIDERS, which macOS otherwise
+        ;; draws as text. Do not use the `unicode' charset: that overrides
+        ;; the Latin font.
+        (dolist (target '(emoji #x1F441 #x1F5C2))
+          (set-fontset-font t target spec))))
+    (setq +default-fontset-configured-p t)))
+(add-hook 'server-after-make-frame-hook #'+setup-fonts)
+(unless (daemonp)
+  (funcall #'+setup-fonts))
 #+end_src
 
 *** The =init-emacs-ui.el= section for smooth scrolling
@@ -3216,7 +3153,7 @@ daemon 启动时没有窗口可画。
 (setq window-divider-default-places t
       window-divider-default-bottom-width 0
       window-divider-default-right-width 1)
-(add-hook! window-setup-hook #'window-divider-mode)
+(add-hook 'window-setup-hook #'window-divider-mode)
 #+end_src
 
 *** The =init-emacs-ui.el= section for ~frame-title-format~
@@ -3780,17 +3717,19 @@ telega 段另外收窄了成本：原实现每个未读事件都 ~(telega-chats-
                       telega--on-updateChatUnreadReactionCount))
       (advice-add target :after #'+tab-bar-telega-indicator-update))
 
-    (add-hook! (telega-ready-hook
-                telega-chats-fetched-hook
-                telega-kill-hook
-                telega-online-status-hook)
-      #'+tab-bar-telega-indicator-update))
+    (dolist (hook '(telega-ready-hook
+                     telega-chats-fetched-hook
+                     telega-kill-hook
+                     telega-online-status-hook))
+      (add-hook hook #'+tab-bar-telega-indicator-update)))
 
   ;; WORKAROUND: fresh tab-bar for daemon/client frames (scoped to selected frame)
-  (add-hook! (server-after-make-frame-hook window-setup-hook) :call-immediately
-    (defun +refresh-tab-bar (&rest _)
-      (tab-bar--update-tab-bar-lines (list (selected-frame)))
-      (force-mode-line-update))))
+  (defun +refresh-tab-bar (&rest _)
+    (tab-bar--update-tab-bar-lines (list (selected-frame)))
+    (force-mode-line-update))
+  (dolist (hook '(server-after-make-frame-hook window-setup-hook))
+    (add-hook hook #'+refresh-tab-bar))
+  (funcall #'+refresh-tab-bar))
 #+end_src
 
 *** Removed from =init-emacs-modeline.el=: ~battery~
@@ -4663,7 +4602,7 @@ GUI client 不受影响，仍照常合并。
 
 #+begin_src emacs-lisp :tangle core/init-emacs-edit.el :mkdirp yes
 ;; Make script file executable with `chmod +x' after save
-(add-hook! after-save-hook #'executable-make-buffer-file-executable-if-script-p)
+(add-hook 'after-save-hook #'executable-make-buffer-file-executable-if-script-p)
 #+end_src
 
 *** The =init-emacs-edit.el= section for ~autorevert~
@@ -4879,7 +4818,7 @@ buffer 少两行提示，~flyspell-use-meta-tab nil~ 把 ~M-TAB~ 让给别处，
   :config
   ;; unfold outlines when using ediff
   (with-eval-after-load 'outline
-    (add-hook! ediff-prepare-buffer-hook #'outline-show-all))
+    (add-hook 'ediff-prepare-buffer-hook #'outline-show-all))
 
   ;; Restore window config after quitting ediff (run after `ediff-cleanup-mess').
   (defvar +ediff-saved-window-config nil)
@@ -4888,7 +4827,8 @@ buffer 少两行提示，~flyspell-use-meta-tab nil~ 把 ~M-TAB~ 让给别处，
   (defun +ediff-restore-window-config ()
     (when (window-configuration-p +ediff-saved-window-config)
       (set-window-configuration +ediff-saved-window-config)))
-  (add-hook! (ediff-quit-hook ediff-suspend-hook) :depth 90 #'+ediff-restore-window-config)
+  (dolist (hook '(ediff-quit-hook ediff-suspend-hook))
+    (add-hook hook #'+ediff-restore-window-config 90))
 
   (setq ediff-window-setup-function 'ediff-setup-windows-plain
         ediff-split-window-function 'split-window-horizontally
@@ -4956,7 +4896,7 @@ buffer 少两行提示，~flyspell-use-meta-tab nil~ 把 ~M-TAB~ 让给别处，
       (telega-button-backward 1 nil 'no-error)))
 
   ;; Install explicitly in case `beginend-global-mode' is already enabled.
-  (add-hook! telega-root-mode-hook #'beginend-telega-root-mode))
+  (add-hook 'telega-root-mode-hook #'beginend-telega-root-mode))
 #+end_src
 
 *** The =init-emacs-edit.el= section for ~subword~
@@ -5006,7 +4946,8 @@ buffer 时在 header-line 显示红色警示条，替代原 ~sudo-edit-indicator
     (setq header-line-format
           (propertize "--- WARNING: EDITING AS ROOT! %-"
                       'face '(:background "red3" :foreground "white")))))
-(add-hook! (find-file-hook dired-mode-hook) #'+warn-root-buffer-h)
+(dolist (hook '(find-file-hook dired-mode-hook))
+  (add-hook hook #'+warn-root-buffer-h))
 #+end_src
 
 *** The =init-emacs-edit.el= section for ~expreg~
@@ -5868,16 +5809,16 @@ README：「automatically preview in a side window the file at point in Dired bu
   ;; Automatically truncate compilation buffers so they don't accumulate too
   ;; much data and bog down the rest of Emacs.
   (autoload 'comint-truncate-buffer "comint" nil t)
-  (add-hook! compilation-filter-hook
-    (defun +compilation--truncate-buffer-h (&optional _string)
-      "Rate-limit `comint-truncate-buffer' in compilation buffers."
-      (require 'comint)
-      (when (> (buffer-size)
-               (* 80 comint-buffer-maximum-size))
-        (let ((gc-cons-threshold most-positive-fixnum)
-              (gc-cons-percentage 1.0))
-          (with-silent-modifications
-            (comint-truncate-buffer))))))
+  (defun +compilation--truncate-buffer-h (&optional _string)
+    "Rate-limit `comint-truncate-buffer' in compilation buffers."
+    (require 'comint)
+    (when (> (buffer-size)
+             (* 80 comint-buffer-maximum-size))
+      (let ((gc-cons-threshold most-positive-fixnum)
+            (gc-cons-percentage 1.0))
+        (with-silent-modifications
+          (comint-truncate-buffer)))))
+  (add-hook 'compilation-filter-hook #'+compilation--truncate-buffer-h)
 
   (add-hook 'compilation-filter-hook #'ansi-color-compilation-filter))
 #+end_src
@@ -6012,18 +5953,18 @@ README：「automatically preview in a side window the file at point in Dired bu
   (push '(java-mode . +jdtls-command-contact) eglot-server-programs)
 
   (add-to-list 'eglot-stay-out-of 'flymake-diagnostic-functions)
-  (add-hook! eglot-managed-mode-hook
-    (defun +eglot-managed-mode-h ()
-      "Install or remove integrations as Eglot starts or stops managing."
-      (if (eglot-managed-p)
-          (progn
-            (add-hook! flymake-diagnostic-functions :local #'eglot-flymake-backend)
-            ;; We call Eldoc manually while Eglot is active.
-            (setq-local eldoc-documentation-strategy 'eldoc-documentation-compose-eagerly)
-            (eldoc-mode -1))
-        (remove-hook 'flymake-diagnostic-functions #'eglot-flymake-backend t))
-      (when flymake-mode
-        (flymake-start)))))
+  (defun +eglot-managed-mode-h ()
+    "Install or remove integrations as Eglot starts or stops managing."
+    (if (eglot-managed-p)
+        (progn
+          (add-hook 'flymake-diagnostic-functions #'eglot-flymake-backend nil t)
+          ;; We call Eldoc manually while Eglot is active.
+          (setq-local eldoc-documentation-strategy 'eldoc-documentation-compose-eagerly)
+          (eldoc-mode -1))
+      (remove-hook 'flymake-diagnostic-functions #'eglot-flymake-backend t))
+    (when flymake-mode
+      (flymake-start)))
+  (add-hook 'eglot-managed-mode-hook #'+eglot-managed-mode-h))
 #+end_src
 
 *** The =init-emacs-prog.el= section for ~eglot-tempel~
@@ -6117,7 +6058,9 @@ README：「~Dape~ is a debug adapter client for Emacs. The debug adapter protoc
   (setq dape-buffer-window-arrangement 'right)
   :config
   ;; Save file-visiting buffers before starting a debug session.
-  (add-hook! dape-start-hook (save-some-buffers t t)))
+  (add-hook 'dape-start-hook
+            (lambda (&rest _)
+              (save-some-buffers t t))))
 #+end_src
 
 *** The =init-emacs-prog.el= section for ~flymake~
@@ -6491,7 +6434,7 @@ defcustom ~:set~ 函数，导致 ~major-mode-remap-alist~ 为空；改用 ~setop
 buffer 里怎么显示、怎么折叠、怎么编译」，Org 文件自己的设置在 ~init-emacs-org~。两者共用软换行等写作习惯，
 但各写一遍比抽公共层更省事。
 
-一共 10 个块：8 个包节、一处不是包的 ~add-hook!~（软换行），最后一块是 ~provide~。
+一共 10 个块：8 个包节、一处不是包的 ~add-hook~（软换行），最后一块是 ~provide~。
 
 *** The =init-emacs-writing.el= section for ~visual-line-mode~
 
@@ -6506,7 +6449,8 @@ buffer 里怎么显示、怎么折叠、怎么编译」，Org 文件自己的设
 ;;; -*- lexical-binding: t -*-
 
 ;; [visual-line-mode] Soft line-wrapping
-(add-hook! (org-mode-hook markdown-ts-mode-hook) #'visual-line-mode)
+(dolist (hook '(org-mode-hook markdown-ts-mode-hook))
+  (add-hook hook #'visual-line-mode))
 #+end_src
 
 *** The =init-emacs-writing.el= section for ~markdown-ts-mode~
@@ -6998,17 +6942,17 @@ seconds to avoid repeated synchronous stat() calls during font-lock."
     (set-face-attribute face nil :height 0.85))
 
   ;; Cycle the visible parent heading when point is in or just past folded text.
-  (add-hook! org-cycle-tab-first-hook
-    (defun +org-cycle-visible-heading ()
-      "Cycle the visible parent heading at either edge of a folded subtree."
-      (when-let* ((folded-region (or (org-fold-get-region-at-point 'headline)
-                                     (and (> (point) (point-min))
-                                          (org-fold-get-region-at-point
-                                           'headline (1- (point)))))))
-        (goto-char (car folded-region))
-        (org-back-to-heading t)
-        (org-cycle)
-        t)))
+  (defun +org-cycle-visible-heading ()
+    "Cycle the visible parent heading at either edge of a folded subtree."
+    (when-let* ((folded-region (or (org-fold-get-region-at-point 'headline)
+                                   (and (> (point) (point-min))
+                                        (org-fold-get-region-at-point
+                                         'headline (1- (point)))))))
+      (goto-char (car folded-region))
+      (org-back-to-heading t)
+      (org-cycle)
+      t))
+  (add-hook 'org-cycle-tab-first-hook #'+org-cycle-visible-heading)
 
   ;; Better Org Latex Preview
   (setq org-latex-preview-process-default 'dvisvgm
@@ -7230,14 +7174,14 @@ README.org：用与 ~org-latex-preview~ 相同的界面渲染原生 Typst 公式
    org-archive-subtree-save-file-p t
    org-deadline-warning-days 3)
 
-  (add-hook! org-mode-hook
-    (defun +org-set-project-archive-location ()
-      "Archive entries by source filename and year."
-      (when buffer-file-name
-        (setq-local org-archive-location
-                    (format "archives/%s-%s.org::* Archived"
-                            (file-name-base buffer-file-name)
-                            (format-time-string "%Y"))))))
+  (defun +org-set-project-archive-location ()
+    "Archive entries by source filename and year."
+    (when buffer-file-name
+      (setq-local org-archive-location
+                  (format "archives/%s-%s.org::* Archived"
+                          (file-name-base buffer-file-name)
+                          (format-time-string "%Y")))))
+  (add-hook 'org-mode-hook #'+org-set-project-archive-location)
 
   (defun +org-archive-ensure-directory-a (&rest _)
     "Ensure the target directory for `org-archive-location' exists."
@@ -7460,11 +7404,12 @@ scheduled/deadline、todo/tags/search 块不缩进；过滤上 ~org-agenda-dim-b
   ;; Keep event times compact instead of padding them with dots.
   ;; (setf (nth 2 org-agenda-time-grid) "")
   ;; Defer indentation until an agenda entry is displayed.
-  (add-hook! org-agenda-after-show-hook
-    (when (and (derived-mode-p 'org-mode)
-               org-startup-indented
-               (not (bound-and-true-p org-indent-mode)))
-      (org-indent-mode 1)))
+  (add-hook 'org-agenda-after-show-hook
+            (lambda (&rest _)
+              (when (and (derived-mode-p 'org-mode)
+                         org-startup-indented
+                         (not (bound-and-true-p org-indent-mode)))
+                (org-indent-mode 1))))
 
   (setq org-agenda-files
         (mapcar (lambda (name)
@@ -7583,7 +7528,7 @@ calfw（用 ~get-text-property 'day~ 取日期），内容源两个：Org 与订
   :config
   (setq calfw-calendar-buffer-name "*Org Calendar*"
         calfw-display-calendar-holidays t)
-  (add-hook! calfw-calendar-mode-hook #'+enable-conservative-scrolling)
+  (add-hook 'calfw-calendar-mode-hook #'+enable-conservative-scrolling)
   ;; HACK: hide the sources footer; an upstream rename/refactor makes it silently
   ;;   reappear, so re-check the calendar visually after upgrading calfw.
   (advice-add 'calfw--render-footer :override (lambda (&rest _) (string))
@@ -7905,7 +7850,7 @@ advice；另接两根线：~after-focus-change-function~（仅在失焦到聚焦
 
   ;; Integration with magit
   (with-eval-after-load 'magit
-    (add-hook! magit-post-refresh-hook #'diff-hl-magit-post-refresh))
+    (add-hook 'magit-post-refresh-hook #'diff-hl-magit-post-refresh))
 
   ;; Update on unfocused -> focused transitions only, via `diff-hl-update-once'.
   (defvar +diff-hl--frame-focused-p nil)
@@ -9257,12 +9202,12 @@ text properties are invalid."
                           (apply-partially #'+telega-capf-in-input capf))
                         telega-completions-capf-functions)))
 
-  (add-hook! telega-before-auth-hook
-    (defun +telega-enable-local-proxy-h ()
-      "Add and enable the local SOCKS5 proxy before Telega authorizes."
-      (telega--addProxy '(:server "127.0.0.1" :port 6153 :type (:@type "proxyTypeSocks5"))
-        :enable-p t
-        :comment "Local SOCKS5 proxy")))
+  (defun +telega-enable-local-proxy-h ()
+    "Add and enable the local SOCKS5 proxy before Telega authorizes."
+    (telega--addProxy '(:server "127.0.0.1" :port 6153 :type (:@type "proxyTypeSocks5"))
+      :enable-p t
+      :comment "Local SOCKS5 proxy"))
+  (add-hook 'telega-before-auth-hook #'+telega-enable-local-proxy-h)
 
   ;; HACK: Show full name only in chatbuf
   (defun +telega-message-header-username-only-a
@@ -9373,9 +9318,9 @@ Falls back to `+macos-open-and-raise' / `open' when `qlmanage' is unavailable."
         (+telega-quicklook-file (telega-file--path tl-file)))))
   (advice-add 'telega-image-view-file :around #'+telega-image-view-file-tty-a)
 
-  (add-hook! telega-ready-hook
-    (defun +telega-disable-sponsored-messages-h ()
-      (telega--toggleHasSponsoredMessagesEnabled nil)))
+  (defun +telega-disable-sponsored-messages-h ()
+    (telega--toggleHasSponsoredMessagesEnabled nil))
+  (add-hook 'telega-ready-hook #'+telega-disable-sponsored-messages-h)
 
   ;; HACK: remove filter line in main filter
   (defun +telega-hide-default-filter-footer-a (orig-fn &rest args)
@@ -9707,8 +9652,8 @@ WebKit stores the value as a UTF-16LE blob.  Fall back to whatever
                   :stream t
                   :key (lambda () "magpie")
                   :models '(auto/deepseek-flash)))
-  (add-hook! gptel-post-stream-hook #'gptel-auto-scroll)
-  (add-hook! gptel-post-response-functions #'gptel-end-of-response))
+  (add-hook 'gptel-post-stream-hook #'gptel-auto-scroll)
+  (add-hook 'gptel-post-response-functions #'gptel-end-of-response))
 #+end_src
 
 *** The =init-emacs-ai.el= section for ~gptel-magit~
@@ -10324,13 +10269,14 @@ AVAudioSinkNode RealtimeSafe、Apple SpeechAnalyzer 可用性与已装离线语�
 除了 =core/init-emacs-*.el= 这些配置模块，本配置里还有一层「自己的库」：宏与函数。它们不是
 第三方包，也不打算发布，但被多个模块共用，改动的影响面比单个模块大。
 
-** ~add-hook!~
+** hook 与 advice 的挂法
 
-~add-hook!~ 定义在 ~init-emacs-util~，是全文的基础设施：一次给多个 hook 装一批函数，支持 ~:local~、
-~:append~、~:depth~、~:remove~、~:call-immediately~、~:unless-daemonp-call-immediately~ 等关键字。
-后者用于「非 daemon 启动时立即执行一次」的场景（例如加载主题），daemon 下则推迟到有 frame 时。
+hook 一律用原生 ~add-hook~ / ~remove-hook~：buffer-local 用第四个参数 ~t~，追加用第三个参数 ~t~，
+指定深度就把第三个参数写成数字；一次挂多个 hook 时用 ~dolist~ 包一层。需要「装完立刻跑一次」的场
+景写成一条 ~(funcall ...)~，daemon 下要用 ~(unless (daemonp) ...)~ 延迟到第一个真实帧（例如加载
+主题）。这几个写法在源码里都是显式 Elisp，没有宏展开可查。
 
-advice 不再走自定义宏：每个 advice 都是普通的 ~defun~ + 一条 ~advice-add~（多个目标时用 ~dolist~
+advice 同样不用自定义宏：每个 advice 都是普通的 ~defun~ + 一条 ~advice-add~（多个目标时用 ~dolist~
 包一层），关键字与 ~advice-add~ 完全一致，:~around~ / ~:before~ / ~:after~ / ~:override~ 原样可见。
 
 ** 以 ~+~ 为前缀的函数

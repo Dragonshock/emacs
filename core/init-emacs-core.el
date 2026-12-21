@@ -139,13 +139,13 @@
 ;; core no longer touches it (handoff on 2026-11-21).
 (setq system-time-locale "C")
 
-(add-hook! tty-setup-hook
-  (defun +setup-tty-coding-system (&optional frame)
-    "Use UTF-8 for keyboard input and terminal output in TTY frames."
-    (let ((frame (or frame (selected-frame))))
-      (unless (display-graphic-p frame)
-        (set-keyboard-coding-system 'utf-8-unix frame)
-        (set-terminal-coding-system 'utf-8-unix frame t)))))
+(defun +setup-tty-coding-system (&optional frame)
+  "Use UTF-8 for keyboard input and terminal output in TTY frames."
+  (let ((frame (or frame (selected-frame))))
+    (unless (display-graphic-p frame)
+      (set-keyboard-coding-system 'utf-8-unix frame)
+      (set-terminal-coding-system 'utf-8-unix frame t))))
+(add-hook 'tty-setup-hook #'+setup-tty-coding-system)
 
 ;; History
 ;;; [save-place-mode] save place lastly visited
@@ -207,9 +207,9 @@
   (add-to-list 'recentf-filename-handlers #'substring-no-properties)
 
   ;; Add dired directories to recentf file list.
-  (add-hook! dired-mode-hook
-    (defun +dired--add-to-recentf-h ()
-      (recentf-add-file default-directory))))
+  (defun +dired--add-to-recentf-h ()
+    (recentf-add-file default-directory))
+  (add-hook 'dired-mode-hook #'+dired--add-to-recentf-h))
 
 ;;; [savehist] Save variables to file
 (use-package savehist
@@ -685,33 +685,35 @@ If no project is found, create a temporary Eshell instance in the current direct
                   (eshell/cd dir-name)
                   (eshell-send-input))
                 ;; Add a hook to close the window when Eshell exits
-                (add-hook! eshell-exit-hook :local
-                  (ignore-errors
-                    (delete-window (get-buffer-window popup-buffer-name)))))))))))
+                (add-hook 'eshell-exit-hook
+                          (lambda (&rest _)
+                            (ignore-errors
+                              (delete-window (get-buffer-window popup-buffer-name))))
+                          nil t))))))))
 
-  (add-hook! eshell-first-time-mode-hook
-    (defun +eshell/define-alias ()
-      "Define alias for eshell"
-      (pcase-dolist (`(,name . ,command)
-                     '((eshell-f . find-file)
-                       (eshell-fo . find-file-other-window)
-                       (eshell-d . dired)
-                       (eshell-q . eshell/exit)
-                       (eshell-vim . find-file)
-                       (eshell-vi . find-file)))
-        (defalias name command))
-      (pcase-dolist (`(,name . ,definition)
-                     '(("l" . "ls -lah $*")
-                       ("ll" . "ls -laG $*")
-                       ("rg" . "rg --color=always $*")
-                       ("gst" . "git status $*")
-                       ("ga" . "git add $*")
-                       ("gc" . "git commit $*")
-                       ("gp" . "git push $*")
-                       ("gb" . "git branch $*")
-                       ("gch" . "git checkout $*")
-                       ("gcb" . "git checkout -b $*")))
-        (eshell/alias name definition))))
+  (defun +eshell/define-alias ()
+    "Define alias for eshell"
+    (pcase-dolist (`(,name . ,command)
+                   '((eshell-f . find-file)
+                     (eshell-fo . find-file-other-window)
+                     (eshell-d . dired)
+                     (eshell-q . eshell/exit)
+                     (eshell-vim . find-file)
+                     (eshell-vi . find-file)))
+      (defalias name command))
+    (pcase-dolist (`(,name . ,definition)
+                   '(("l" . "ls -lah $*")
+                     ("ll" . "ls -laG $*")
+                     ("rg" . "rg --color=always $*")
+                     ("gst" . "git status $*")
+                     ("ga" . "git add $*")
+                     ("gc" . "git commit $*")
+                     ("gp" . "git push $*")
+                     ("gb" . "git branch $*")
+                     ("gch" . "git checkout $*")
+                     ("gcb" . "git checkout -b $*")))
+      (eshell/alias name definition)))
+  (add-hook 'eshell-first-time-mode-hook #'+eshell/define-alias)
 
   ;;; A bunch of eshell functions
   ;; [emacs, e, ec, ecc]
@@ -798,13 +800,14 @@ If no project is found, create a temporary Eshell instance in the current direct
                            'kill-buffer)))))
 
   ;; Sync buffer name
-  (add-hook! (eshell-directory-change-hook eshell-mode-hook)
-    (defun +eshell-sync-dir-buffer-name ()
-      "Change eshell buffer name by directory change."
-      (when (and (equal major-mode 'eshell-mode)
-                 ;; avoid renaming buffer name like Eshell-popup: ...
-                 (not (string-match-p "^Eshell-popup: " (buffer-name))))
-        (rename-buffer (concat "Esh: " (abbreviate-file-name default-directory)) t)))))
+  (defun +eshell-sync-dir-buffer-name ()
+    "Change eshell buffer name by directory change."
+    (when (and (equal major-mode 'eshell-mode)
+               ;; avoid renaming buffer name like Eshell-popup: ...
+               (not (string-match-p "^Eshell-popup: " (buffer-name))))
+      (rename-buffer (concat "Esh: " (abbreviate-file-name default-directory)) t)))
+  (dolist (hook '(eshell-directory-change-hook eshell-mode-hook))
+    (add-hook hook #'+eshell-sync-dir-buffer-name)))
 
 ;; [esh-syntax-highlighting] Fish-like syntax highlighting
 (use-package eshell-syntax-highlighting

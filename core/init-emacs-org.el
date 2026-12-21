@@ -188,17 +188,17 @@ seconds to avoid repeated synchronous stat() calls during font-lock."
     (set-face-attribute face nil :height 0.85))
 
   ;; Cycle the visible parent heading when point is in or just past folded text.
-  (add-hook! org-cycle-tab-first-hook
-    (defun +org-cycle-visible-heading ()
-      "Cycle the visible parent heading at either edge of a folded subtree."
-      (when-let* ((folded-region (or (org-fold-get-region-at-point 'headline)
-                                     (and (> (point) (point-min))
-                                          (org-fold-get-region-at-point
-                                           'headline (1- (point)))))))
-        (goto-char (car folded-region))
-        (org-back-to-heading t)
-        (org-cycle)
-        t)))
+  (defun +org-cycle-visible-heading ()
+    "Cycle the visible parent heading at either edge of a folded subtree."
+    (when-let* ((folded-region (or (org-fold-get-region-at-point 'headline)
+                                   (and (> (point) (point-min))
+                                        (org-fold-get-region-at-point
+                                         'headline (1- (point)))))))
+      (goto-char (car folded-region))
+      (org-back-to-heading t)
+      (org-cycle)
+      t))
+  (add-hook 'org-cycle-tab-first-hook #'+org-cycle-visible-heading)
 
   ;; Better Org Latex Preview
   (setq org-latex-preview-process-default 'dvisvgm

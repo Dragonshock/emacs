@@ -10,7 +10,7 @@
 (kill-ring-deindent-mode)
 
 ;; Make script file executable with `chmod +x' after save
-(add-hook! after-save-hook #'executable-make-buffer-file-executable-if-script-p)
+(add-hook 'after-save-hook #'executable-make-buffer-file-executable-if-script-p)
 
 ;; [autorevert] Native global auto-revert (polling, quiet)
 (use-package autorevert
@@ -105,7 +105,7 @@
   :config
   ;; unfold outlines when using ediff
   (with-eval-after-load 'outline
-    (add-hook! ediff-prepare-buffer-hook #'outline-show-all))
+    (add-hook 'ediff-prepare-buffer-hook #'outline-show-all))
 
   ;; Restore window config after quitting ediff (run after `ediff-cleanup-mess').
   (defvar +ediff-saved-window-config nil)
@@ -114,7 +114,8 @@
   (defun +ediff-restore-window-config ()
     (when (window-configuration-p +ediff-saved-window-config)
       (set-window-configuration +ediff-saved-window-config)))
-  (add-hook! (ediff-quit-hook ediff-suspend-hook) :depth 90 #'+ediff-restore-window-config)
+  (dolist (hook '(ediff-quit-hook ediff-suspend-hook))
+    (add-hook hook #'+ediff-restore-window-config 90))
 
   (setq ediff-window-setup-function 'ediff-setup-windows-plain
         ediff-split-window-function 'split-window-horizontally
@@ -158,7 +159,7 @@
       (telega-button-backward 1 nil 'no-error)))
 
   ;; Install explicitly in case `beginend-global-mode' is already enabled.
-  (add-hook! telega-root-mode-hook #'beginend-telega-root-mode))
+  (add-hook 'telega-root-mode-hook #'beginend-telega-root-mode))
 
 ;; [subword] Handling capitalized subwords
 (use-package subword
@@ -174,7 +175,8 @@
     (setq header-line-format
           (propertize "--- WARNING: EDITING AS ROOT! %-"
                       'face '(:background "red3" :foreground "white")))))
-(add-hook! (find-file-hook dired-mode-hook) #'+warn-root-buffer-h)
+(dolist (hook '(find-file-hook dired-mode-hook))
+  (add-hook hook #'+warn-root-buffer-h))
 
 ;; [expreg]
 (use-package expreg
