@@ -431,7 +431,7 @@ echo area 被裁的问题。
 - ~init-emacs-util~ —— helper 层：~+hidden-buffer-p~、~+unfill-region~ 等共用函数。
 - ~init-emacs-straight~ —— 包管理器引导、内置伪包固定与 ~use-package~ 集成。
 - ~init-emacs-core~ —— 没有专属模块的内置行为的收容所，也是全文最长的一节。
-- ~init-emacs-ime~ —— Rime 输入法栈（sis / liberime / rimel），~default-input-method~ 的所有者。
+- ~init-emacs-ime~ —— Rime 输入法栈（liberime / rimel，可选 sis），~default-input-method~ 的所有者。
 
 *** Appearance
 
@@ -2231,7 +2231,8 @@ Emacs 本体，关掉最后一个帧自然退出，出问题重启的也是一�
 
 这一节是 Rime 输入法栈，整节移植自旧配置的 =init-ime.el=（2026-11-21）：
 liberime 把 librime 接进 Emacs，rimel 在其上提供 input-method 前端，sis 在中英文之间自动切换
-系统输入源。~default-input-method~ 的所有权在这一节，core 的编码小节只留了一条 NOTE。加载位置
+系统输入源（sis 由 ~+enable-sis~ 控制，默认关，见下文）。~default-input-method~ 的所有权在这一节，
+core 的编码小节只留了一条 NOTE。加载位置
 紧随 ~init-emacs-core~：liberime 是 native module，构建环境与可用性检测必须在任何一次构建以及
 ~sis~ / ~rimel~ 声明之前就位；若新机器尚未安装 librime 且不存在已编译的 ~liberime-core~，
 本模块仅输出提示并跳过 Rime 栈注册，不阻断启动。
@@ -2332,6 +2333,11 @@ mode 都挂在 ~liberime-after-start~ 上，启动时机交给 liberime。~:stra
 ~+liberime-available~ 下（放到 ~:config~ 以避免启动期提前加载 ~sis~），确保本机缺失 librime、跳过 ~rimel~ 时不会把 ~default-input-method~ 指向
 未注册的输入法。
 
+整块 ~use-package~ 由 ~+enable-sis~（默认 ~nil~）包着，等于一个零成本开关：默认只跑 ~rimel~ 这一层
+（Rime 的 input-method 前端本身已带 disable predicates，可先试用纯 rimel）。要恢复下面这套 sis 辅助
+（自动中英切换、inline 空格收紧、光标配色）就把 ~+enable-sis~ 设为 ~t~——改这个 defcustom 的默认值，
+或在 =early-init.el= 里提前 ~setq~——然后重启；代码原样保留不删。
+
 本节的其余部分是按这份配置定制的收尾：隐藏 native 输入法的 mode-line 标题、按当前选中帧动态解析光标颜色（避免 GUI 亮底与 TTY 暗底共用全局 ~sis-default-cursor-color~ 导致光标隐身）、退出 Emacs 时重置 TTY 光标颜色（日常 TUI 光标颜色恢复在 ~sis-cursor-color-restore-hook~ 为 nil 时已由 ~sis~ 自己发 OSC 12 处理）、inline 模式里英文两侧空格的收紧规则。
 
 + 包名（MELPA，recipe → GitHub laishulu/emacs-smart-input-source）：~sis~
@@ -2340,154 +2346,164 @@ mode 都挂在 ~liberime-after-start~ 上，启动时机交给 liberime。~:stra
 
 #+begin_src emacs-lisp :tangle core/init-emacs-ime.el :mkdirp yes
 ;; [sis] automatically switch input source
-(use-package sis
-  :straight t
-  :hook (;; When add space after chinese char, automatically switch to english mode
-         (liberime-after-start . sis-global-inline-mode)
-         ;; Enable the context-mode for all buffers
-         (liberime-after-start . sis-global-context-mode)
-         ;; Colored cursor
-         (liberime-after-start . sis-global-cursor-color-mode))
-  :config
-  (when +liberime-available
-    ;; Use rimel as default
-    (sis-ism-lazyman-config nil "rimel" 'native)
-    (sis-get)) ; HACK: set sis--ism
-  (defun +ime-hide-input-method-title ()
-    "Do not show the Rime title at the left of the native mode line.
-`activate-input-method' fills `current-input-method-title' before this
-hook runs.  An empty title leaves input active and hides the mark."
-    (setq current-input-method-title ""))
-  (add-hook 'input-method-activate-hook #'+ime-hide-input-method-title)
-  ;; Cache cursor state per frame via frame parameter `+sis-cursor-state' so
-  ;; switching between GUI and Herdr TTY frames via `emacs-call' does not bust
-  ;; a single global cache and emit redundant OSC 12 escapes.
-  (defun +sis-refresh-cursor-color (&optional force)
-    (when sis-global-cursor-color-mode
-      (let* ((frame (selected-frame))
-             (buf (window-buffer (selected-window))))
-        (when (or (minibufferp buf)
-                  (not (string-prefix-p " " (buffer-name buf))))
-          (with-current-buffer buf
-            (let ((state (cons buf current-input-method)))
-              (when (or force
-                        (not (equal state (frame-parameter frame '+sis-cursor-state))))
-                (set-frame-parameter frame '+sis-cursor-state state)
-                (sis--get)
-                (sis--update-cursor-color))))))))
-  (add-hook 'buffer-list-update-hook #'+sis-refresh-cursor-color)
 
-  (defun +sis--frame-cursor-color (frame)
-    "Return the active theme's base cursor color for FRAME.
-Reads `cursor' face `:background' rather than `(face-background \\='cursor)'
-so `set-cursor-color' calls during input-source switches cannot overwrite it."
-    (let ((color (face-attribute 'cursor :background frame)))
-      (if (and (stringp color)
-               (not (string-prefix-p "unspecified" color)))
-          color
-        (if (eq (frame-parameter frame 'background-mode) 'dark)
-            "#ffffff" "#000000"))))
+(defcustom +enable-sis nil
+  "Non-nil to enable `sis' input-source switching helpers.
+They switch between Chinese and English automatically, tighten spaces around
+inline English and recolor the cursor.  Nil keeps just `rimel', which is
+enough for plain Rime input; set this to t to get the `sis' helpers back."
+  :type 'boolean
+  :group 'i18n)
 
-  ;; Resolve cursor colors per selected frame so mixed GUI (light) + TTY (dark)
-  ;; GUI (light) and TTY (dark) frames never paint an invisible cursor.
-  ;; Skip in batch (`noninteractive') so `send-string-to-terminal' does not emit
-  ;; raw OSC 12 escapes onto stdout.
-  (defun +sis-frame-cursor-colors-a (fn &rest args)
-    (unless noninteractive
-      (let* ((frame (selected-frame))
-             (buf (window-buffer (selected-window)))
-             (other-color (face-foreground 'error frame t))
-             (sis-default-cursor-color (+sis--frame-cursor-color frame))
-             (sis-other-cursor-color
-              (if (and (stringp other-color)
-                       (not (string-prefix-p "unspecified" other-color)))
-                  other-color
-                sis-other-cursor-color)))
-        (set-frame-parameter frame '+sis-cursor-state
-                             (cons buf (buffer-local-value 'current-input-method buf)))
-        (apply fn args))))
-  (advice-add 'sis--update-cursor-color :around #'+sis-frame-cursor-colors-a)
+(when +enable-sis
+  (use-package sis
+    :straight t
+    :hook (;; When add space after chinese char, automatically switch to english mode
+           (liberime-after-start . sis-global-inline-mode)
+           ;; Enable the context-mode for all buffers
+           (liberime-after-start . sis-global-context-mode)
+           ;; Colored cursor
+           (liberime-after-start . sis-global-cursor-color-mode))
+    :config
+    (when +liberime-available
+      ;; Use rimel as default
+      (sis-ism-lazyman-config nil "rimel" 'native)
+      (sis-get)) ; HACK: set sis--ism
+    (defun +ime-hide-input-method-title ()
+      "Do not show the Rime title at the left of the native mode line.
+      `activate-input-method' fills `current-input-method-title' before this
+      hook runs.  An empty title leaves input active and hides the mark."
+      (setq current-input-method-title ""))
+    (add-hook 'input-method-activate-hook #'+ime-hide-input-method-title)
+    ;; Cache cursor state per frame via frame parameter `+sis-cursor-state' so
+    ;; switching between GUI and Herdr TTY frames via `emacs-call' does not bust
+    ;; a single global cache and emit redundant OSC 12 escapes.
+    (defun +sis-refresh-cursor-color (&optional force)
+      (when sis-global-cursor-color-mode
+        (let* ((frame (selected-frame))
+               (buf (window-buffer (selected-window))))
+          (when (or (minibufferp buf)
+                    (not (string-prefix-p " " (buffer-name buf))))
+            (with-current-buffer buf
+              (let ((state (cons buf current-input-method)))
+                (when (or force
+                          (not (equal state (frame-parameter frame '+sis-cursor-state))))
+                  (set-frame-parameter frame '+sis-cursor-state state)
+                  (sis--get)
+                  (sis--update-cursor-color))))))))
+    (add-hook 'buffer-list-update-hook #'+sis-refresh-cursor-color)
 
-  ;; Theme change affects every live frame; a new emacsclient frame only needs
-  ;; its own cursor initialized (avoiding cross-frame GUI cursor churn & TTY OSC 12 bursts).
-  (defun +sis-set-cursor-color (&rest _)
-    (dolist (frame (frame-list))
-      (when (frame-live-p frame)
-        (with-selected-frame frame
-          (+sis-refresh-cursor-color t)))))
-  (add-hook 'enable-theme-functions #'+sis-set-cursor-color)
-  (unless (daemonp)
-    (funcall #'+sis-set-cursor-color))
+    (defun +sis--frame-cursor-color (frame)
+      "Return the active theme's base cursor color for FRAME.
+      Reads `cursor' face `:background' rather than `(face-background \\='cursor)'
+      so `set-cursor-color' calls during input-source switches cannot overwrite it."
+      (let ((color (face-attribute 'cursor :background frame)))
+        (if (and (stringp color)
+                 (not (string-prefix-p "unspecified" color)))
+            color
+          (if (eq (frame-parameter frame 'background-mode) 'dark)
+              "#ffffff" "#000000"))))
 
-  ;; Walk `(frame-list)' without `force' so existing frames hit their per-frame
-  ;; `+sis-cursor-state' cache (zero OSC 12 churn) while a newly attached TTY
-  ;; frame initializes even if `selected-frame' still points to GUI.
-  (defun +sis-set-cursor-color-for-frame (&rest _)
-    (dolist (frame (frame-list))
-      (when (frame-live-p frame)
-        (with-selected-frame frame
-          (+sis-refresh-cursor-color)))))
-  (add-hook 'server-after-make-frame-hook #'+sis-set-cursor-color-for-frame)
+    ;; Resolve cursor colors per selected frame so mixed GUI (light) + TTY (dark)
+    ;; GUI (light) and TTY (dark) frames never paint an invisible cursor.
+    ;; Skip in batch (`noninteractive') so `send-string-to-terminal' does not emit
+    ;; raw OSC 12 escapes onto stdout.
+    (defun +sis-frame-cursor-colors-a (fn &rest args)
+      (unless noninteractive
+        (let* ((frame (selected-frame))
+               (buf (window-buffer (selected-window)))
+               (other-color (face-foreground 'error frame t))
+               (sis-default-cursor-color (+sis--frame-cursor-color frame))
+               (sis-other-cursor-color
+                (if (and (stringp other-color)
+                         (not (string-prefix-p "unspecified" other-color)))
+                    other-color
+                  sis-other-cursor-color)))
+          (set-frame-parameter frame '+sis-cursor-state
+                               (cons buf (buffer-local-value 'current-input-method buf)))
+          (apply fn args))))
+    (advice-add 'sis--update-cursor-color :around #'+sis-frame-cursor-colors-a)
 
-  ;; Recover the terminal cursor color when leaving Emacs (TUI only, skip batch).
-  (add-hook 'kill-emacs-hook
-            (lambda (&rest _)
-              (unless noninteractive
-                (sis--reset-tty-cursor-color))))
+    ;; Theme change affects every live frame; a new emacsclient frame only needs
+    ;; its own cursor initialized (avoiding cross-frame GUI cursor churn & TTY OSC 12 bursts).
+    (defun +sis-set-cursor-color (&rest _)
+      (dolist (frame (frame-list))
+        (when (frame-live-p frame)
+          (with-selected-frame frame
+            (+sis-refresh-cursor-color t)))))
+    (add-hook 'enable-theme-functions #'+sis-set-cursor-color)
+    (unless (daemonp)
+      (funcall #'+sis-set-cursor-color))
 
-  ;; Inline-mode
-  (defconst +sis-chinese-puncs "，。？！；：、（）【】「」『』“”‘’《》〈〉")
-  (defconst +sis-chinese-punc-chars (string-to-list +sis-chinese-puncs))
+    ;; Walk `(frame-list)' without `force' so existing frames hit their per-frame
+    ;; `+sis-cursor-state' cache (zero OSC 12 churn) while a newly attached TTY
+    ;; frame initializes even if `selected-frame' still points to GUI.
+    (defun +sis-set-cursor-color-for-frame (&rest _)
+      (dolist (frame (frame-list))
+        (when (frame-live-p frame)
+          (with-selected-frame frame
+            (+sis-refresh-cursor-color)))))
+    (add-hook 'server-after-make-frame-hook #'+sis-set-cursor-color-for-frame)
 
-  (defvar-local +sis-inline-pending-space-pos nil
-    "Position after the space to remove before the next Chinese punctuation.")
+    ;; Recover the terminal cursor color when leaving Emacs (TUI only, skip batch).
+    (add-hook 'kill-emacs-hook
+              (lambda (&rest _)
+                (unless noninteractive
+                  (sis--reset-tty-cursor-color))))
 
-  (defun +sis-inline-clear-space ()
-    (setq-local +sis-inline-pending-space-pos nil)
-    (remove-hook 'pre-command-hook #'+sis-inline-check-next-command t)
-    (remove-hook 'post-self-insert-hook #'+sis-inline-remove-redundant-space t))
+    ;; Inline-mode
+    (defconst +sis-chinese-puncs "，。？！；：、（）【】「」『』“”‘’《》〈〉")
+    (defconst +sis-chinese-punc-chars (string-to-list +sis-chinese-puncs))
 
-  (defun +sis-inline-record-space (fn &rest args)
-    (let ((english-tail-p (and (eq sis--inline-lang 'english)
-                               (overlayp sis--inline-overlay)
-                               (= (point) (overlay-end sis--inline-overlay)))))
-      (prog1 (apply fn args)
-        (+sis-inline-clear-space)
-        (when (and sis-inline-mode english-tail-p
+    (defvar-local +sis-inline-pending-space-pos nil
+      "Position after the space to remove before the next Chinese punctuation.")
+
+    (defun +sis-inline-clear-space ()
+      (setq-local +sis-inline-pending-space-pos nil)
+      (remove-hook 'pre-command-hook #'+sis-inline-check-next-command t)
+      (remove-hook 'post-self-insert-hook #'+sis-inline-remove-redundant-space t))
+
+    (defun +sis-inline-record-space (fn &rest args)
+      (let ((english-tail-p (and (eq sis--inline-lang 'english)
+                                 (overlayp sis--inline-overlay)
+                                 (= (point) (overlay-end sis--inline-overlay)))))
+        (prog1 (apply fn args)
+          (+sis-inline-clear-space)
+          (when (and sis-inline-mode english-tail-p
+                     (eq this-command 'self-insert-command)
+                     (eq (char-before) ?\s))
+            (setq-local +sis-inline-pending-space-pos (point))
+            (add-hook 'pre-command-hook #'+sis-inline-check-next-command nil t)
+            (add-hook 'post-self-insert-hook #'+sis-inline-remove-redundant-space nil t)))))
+    (advice-add 'sis--inline-deactivate :around #'+sis-inline-record-space)
+
+    (defun +sis-inline-check-next-command ()
+      (unless (and sis-inline-mode
                    (eq this-command 'self-insert-command)
-                   (eq (char-before) ?\s))
-          (setq-local +sis-inline-pending-space-pos (point))
-          (add-hook 'pre-command-hook #'+sis-inline-check-next-command nil t)
-          (add-hook 'post-self-insert-hook #'+sis-inline-remove-redundant-space nil t)))))
-  (advice-add 'sis--inline-deactivate :around #'+sis-inline-record-space)
+                   (eql (point) +sis-inline-pending-space-pos))
+        (+sis-inline-clear-space)))
 
-  (defun +sis-inline-check-next-command ()
-    (unless (and sis-inline-mode
-                 (eq this-command 'self-insert-command)
-                 (eql (point) +sis-inline-pending-space-pos))
-      (+sis-inline-clear-space)))
+    (defun +sis-inline-remove-redundant-space ()
+      (when-let* ((pos +sis-inline-pending-space-pos))
+        ;; A composing input method may not have inserted anything yet.
+        (unless (= (point) pos)
+          (+sis-inline-clear-space)
+          (when (and (> (point) pos)
+                     (eq (char-before pos) ?\s)
+                     (memq (char-after pos) +sis-chinese-punc-chars))
+            (delete-region (1- pos) pos)))))
 
-  (defun +sis-inline-remove-redundant-space ()
-    (when-let* ((pos +sis-inline-pending-space-pos))
-      ;; A composing input method may not have inserted anything yet.
-      (unless (= (point) pos)
-        (+sis-inline-clear-space)
-        (when (and (> (point) pos)
-                   (eq (char-before pos) ?\s)
-                   (memq (char-after pos) +sis-chinese-punc-chars))
-          (delete-region (1- pos) pos)))))
+    ;; Chinese punc adjustment for inline mode
+    (defun +sis-remove-head-space-after-cc-punc (_)
+      (when (or (memq (char-before) +sis-chinese-punc-chars)
+                (bolp))
+        (delete-char 1)))
+    (setq sis-inline-tighten-head-rule #'+sis-remove-head-space-after-cc-punc)
 
-  ;; Chinese punc adjustment for inline mode
-  (defun +sis-remove-head-space-after-cc-punc (_)
-    (when (or (memq (char-before) +sis-chinese-punc-chars)
-              (bolp))
-      (delete-char 1)))
-  (setq sis-inline-tighten-head-rule #'+sis-remove-head-space-after-cc-punc)
-
-  ;; Leave exactly one space at the end of an inline English span.
-  ;; `+sis-remove-tail-space-before-cc-punc' deletes that space whenever
-  ;; the span ends, so pressing RET after English drops it.
-  (setq sis-inline-tighten-tail-rule 'one))
+    ;; Leave exactly one space at the end of an inline English span.
+    ;; `+sis-remove-tail-space-before-cc-punc' deletes that space whenever
+    ;; the span ends, so pressing RET after English drops it.
+    (setq sis-inline-tighten-tail-rule 'one)))
 #+end_src
 
 *** The =init-emacs-ime.el= section for the ~read-key~ advice
@@ -3579,20 +3595,12 @@ configuration，所以它是工作区，不是 buffer 列表。~tab-bar-format~ 
 设成 ~'(meta)~ 让 ~M-1~ 到 ~M-9~ 直接选标签，再绑 ~M-t~ / ~M-q~ / ~M-<tab>~ / ~M-S-<tab>~ 四个命
 令。
 
-第二层是 ~tab-bar-format~。默认模板是 history + tabs + separator + add-tab，这里换成「两个缓存指示
-器 + 标签列表」：org-agenda（~appt-time-msg-list~ 里的到期条目，带 24 字符预览，点开是当天的
-~org-agenda-list~）、telega（未读数，在线时反白）。如果 ~agent-shell-attention~ 在，还会插一段它自
-己的格式。两段用同一个模式：先定义 ~+tab-bar-*-indicator-cache~，再挂 advice 在事件发生时重算缓存
-并 ~force-mode-line-update~，而不是让 ~tab-bar-format~ 每次 redisplay 都去问一遍——后者会在每个
-redisplay 周期里跑 ~telega-chats-list~ 这类重函数。org-agenda 与 telega 两段的刷新带 equal 守卫：
-新值与缓存相同就不 setq、不刷，避免同值事件串反复整行重画 tab-bar；跨帧一致性保留（刷新时仍带
-~t~）。两段都装在 ~with-eval-after-load~ 里，相应包不在就不存在。
-
-telega 段另外收窄了成本：原实现每个未读事件都 ~(telega-chats-list)~ 后跑两次
-~telega-filter-chats~ 汇总 mention/reaction，TUI 下事件成串到达会与重绘竞争；现在只读
-~unread_unmuted_count~，并在缓存更新后显式 ~force-mode-line-update~（此前漏了，指示器会
-停在旧值）；值不变则不刷（equal 守卫），同值事件串不再反复整行重画 tab-bar，跨帧一致性保留
-（仍带 ~t~）。上游可参考 #161（root buffer 更新拖慢 Emacs）与 #164（updateFile 已按进度节流）。
+第二层是 ~tab-bar-format~。默认模板是 history + tabs + separator + add-tab；这里只保留
+~'(tab-bar-format-tabs)~——一行标签列表，没有额外指示器。此前曾在 tab-bar 里塞 org-agenda 与 telega
+的角标，靠 5 条 advice 监听 ~appt-check~ / ~org-agenda-to-appt~ 与 3 个 ~telega--on-update*~ 内部
+函数来刷新缓存（约 70 行）。2026-12 起全部删除：appt 提醒继续走系统桌面通知
+（~org-show-notification~），telega 未读数看它自己的 buffer / mode-line，tab-bar 只做工作区切换。
+如果 ~agent-shell-attention~ 在，仍会往 ~tab-bar-format~ 里插它自己的一段格式。
 
 第三层是 daemon 下的 workaround：新建帧与 ~window-setup~ 时手动重建一次 tab-bar 行
 （~tab-bar--update-tab-bar-lines~ 加 ~force-mode-line-update~），否则 client 帧会缺标签。
@@ -3627,71 +3635,10 @@ telega 段另外收窄了成本：原实现每个未读事件都 ~(telega-chats-
           (lambda (name &rest _) (concat " " name " "))
           tab-bar-tab-name-format-face))
 
-  (defvar +tab-bar-telega-indicator-cache nil)
-  (defvar +tab-bar-org-agenda-indicator-cache nil)
-
-  (setopt tab-bar-format '((lambda () +tab-bar-org-agenda-indicator-cache)
-                             (lambda () +tab-bar-telega-indicator-cache)
-                             tab-bar-format-tabs))
+  (setopt tab-bar-format '(tab-bar-format-tabs))
 
   (with-eval-after-load 'agent-shell-attention
     (add-to-list 'tab-bar-format 'agent-shell-attention-tab-bar-format))
-
-  (with-eval-after-load 'appt
-    (defun +tab-bar-org-agenda-indicator-update (&rest _)
-      (let* ((count (length appt-time-msg-list))
-             (notification (and appt-mode-string (cadar appt-time-msg-list)))
-             (preview (and notification
-                           (truncate-string-to-width notification 24 nil nil "…")))
-             (text (propertize (format " %d%s " count
-                                       (if preview (concat " " preview) ""))
-                               'face 'font-lock-keyword-face))
-             (new `((tab-bar-org-agenda menu-item ,text
-                                        (lambda ()
-                                          (interactive)
-                                          (org-agenda-list nil nil 'day))))))
-        (unless (equal-including-properties new +tab-bar-org-agenda-indicator-cache)
-          (setq +tab-bar-org-agenda-indicator-cache new)
-          (force-mode-line-update t))))
-    (dolist (target '(appt-check org-agenda-to-appt))
-      (advice-add target :after #'+tab-bar-org-agenda-indicator-update))
-    (+tab-bar-org-agenda-indicator-update))
-
-  (with-eval-after-load 'telega
-    (defun +tab-bar-telega-indicator-update (&rest _)
-      "Update the cached Telega status in the tab bar."
-      ;; 只读 `unread_unmuted_count'，不再为每个未读事件遍历全部 chat
-      ;; 并跑两次 `telega-filter-chats'（上游 telega-core.el 的
-      ;; `telega-chats-list' 是 hash-table-values，O(N) 分配）。
-      ;; `online-p' 可能为符号 `unknown'（`frame-focus-state' 返回值），
-      ;; 而 `:inverse-video' 只接受 t/nil，故先强制成布尔。
-      ;; `telega-kill-hook' 触发时 server 已断开，此时把缓存清为 nil 以移除残留角标。
-      (let ((new (when (and (featurep 'telega)
-                            (telega-server-live-p))
-                   (let* ((online-p (funcall telega-online-status-function))
-                          (count (or (plist-get telega--unread-chat-count :unread_unmuted_count) 0))
-                          (text (propertize (concat " T" (unless (zerop count) (number-to-string count)) " ")
-                                            'face `(:inherit font-lock-keyword-face :inverse-video ,(and online-p t)))))
-                     `((tab-bar-telega menu-item ,text telega
-                                       :help "Open Telega"))))))
-        ;; `equal' ignores text properties, and the online indicator
-        ;; lives only in the face (:inverse-video); compare properties
-        ;; too or online flips get skipped.  Keep the lambda in the
-        ;; cache as a data list: a closure would make `equal' degrade
-        ;; to `eq' and the guard would silently always refresh.
-        (unless (equal-including-properties new +tab-bar-telega-indicator-cache)
-          (setq +tab-bar-telega-indicator-cache new)
-          (force-mode-line-update t))))
-    (dolist (target '(telega--on-updateUnreadChatCount
-                      telega--on-updateChatUnreadMentionCount
-                      telega--on-updateChatUnreadReactionCount))
-      (advice-add target :after #'+tab-bar-telega-indicator-update))
-
-    (dolist (hook '(telega-ready-hook
-                     telega-chats-fetched-hook
-                     telega-kill-hook
-                     telega-online-status-hook))
-      (add-hook hook #'+tab-bar-telega-indicator-update)))
 
   ;; WORKAROUND: fresh tab-bar for daemon/client frames (scoped to selected frame)
   (defun +refresh-tab-bar (&rest _)
@@ -6705,13 +6652,18 @@ org-link-frame-setup) #'find-file)~ 让 file 链接原地打开；~+org-file-lin
 链接换成 warning 脸（先判断 ~file-remote-p~ 避免触发 TRAMP，本地 ~file-exists-p~ 结果按规范路径做
 60 秒 TTL 缓存以避开 jit-lock 期间重复同步 stat），挂在 ~org-link-set-parameters~ 上；
 ~org-src-mode-map~ 里把 ~C-c C-c~ 绑成 ~org-edit-src-exit~（在源码块编辑 buffer 里直接收工）；
-~+org-src-fontify-delay-mode-hooks-a~ 在 ~org-src-font-lock-fontify-block~ 执行期间用
-~unwind-protect~ 临时把 ~delay-mode-hooks~ 的 default 值设为 ~t~（该变量是 buffer-local，
-而函数内部会切到复用的隐藏 buffer ~*org-src-fontification:<mode>*~，故只有 ~setq-default~
-能跨 buffer 生效），避免隐藏 buffer 拉起 Flymake、Flyspell、Envrc、Symbol-Overlay 等
-minor mode，同时不影响 ~font-lock-ensure~ 正常语法着色；并把 ~org-src-lang-modes~ 的
-~"conf"~ 显式映射到 ~conf-unix~（~delay-mode-hooks~ 非 nil 时 ~conf-mode~ 不会自动派发，
-否则会丢掉 ~#~ 注释高亮）；
+~+org-src-fontify-delay-mode-hooks-a~ 把 ~delay-mode-hooks~ 只设进复用的隐藏 buffer
+~*org-src-fontification:<mode>*~ 里，不再改它的 default 值：该 buffer 的 major-mode hook 不跑，
+隐藏 buffer 不会拉起 ~corfu-mode~，~bash-ts-mode~ 也不会因为本机 shell 是 zsh 而退回 ~sh-mode~，
+同时不影响 ~font-lock-ensure~ 正常语法着色。隐藏 buffer 的定位优先用已安装 Org 10.0-pre 里存在的
+~org-src-get-lang-mode-if-bound~、回退 ~org-src-get-lang-mode~；本机 Emacs 31.1 实测
+~(get 'delay-mode-hooks 'permanent-local)~ 为 ~t~，所以这个 buffer-local 绑定能跨过 mode 初始化里的
+~kill-all-local-variables~，调用结束后再按调用前的局部状态恢复原值（或清除局部绑定）。batch 实测
+（sh/python/emacs-lisp/conf）：去掉这条 advice 后 Flymake、Flyspell、Envrc、Eglot 都不会被触发
+（它们都有 ~+hidden-buffer-p~ 保护或只走 find-file 路径），唯一会被拉起的是 ~corfu-mode~（经
+~prog-mode-hook~），另外 sh 块会退回 ~sh-mode~；因此保留 advice，但作用域收窄到隐藏 buffer。
+~org-src-lang-modes~ 的 ~"conf"~ 仍显式映射到 ~conf-unix~（~delay-mode-hooks~ 非 nil 时
+~conf-mode~ 不会自动派发，否则会丢掉 ~#~ 注释高亮）；
 ~+org-fontify-special-blocks~ 在调用 ~org-element-at-point~ 前先跳过 7 类内建块（~center~ / ~comment~ /
 ~example~ / ~export~ / ~quote~ / ~src~ / ~verse~），只为真正的自定义 special block 附加 ~org-block~ face。
 （表格那条 post-command 自动重对齐 hook ~+org-realign-table-maybe-h~ 已于 2026-11-22 移除。）
@@ -6860,23 +6812,47 @@ seconds to avoid repeated synchronous stat() calls during font-lock."
   (keymap-set org-src-mode-map "C-c C-c" #'org-edit-src-exit)
 
   ;; Fontifying source blocks runs the block's major mode in a hidden, reused
-  ;; " *org-src-fontification:<mode>*" buffer.  The `delay-mode-hooks' macro
-  ;; only binds the variable buffer-locally, which does not survive the buffer
-  ;; switch inside `org-src-font-lock-fontify-block'.  Binding its default value
-  ;; suppresses all major-mode and `after-change-major-mode-hook' minor modes
-  ;; (Flymake, Flyspell, Envrc, Symbol-Overlay, Corfu, etc.) and prevents
-  ;; `bash-ts-mode' from redirecting to `sh-mode' on every `sh' block under zsh.
+  ;; " *org-src-fontification:<mode>*" buffer.  `delay-mode-hooks' is
+  ;; buffer-local and `permanent-local' (verified on Emacs 31.1:
+  ;; (get 'delay-mode-hooks 'permanent-local) => t), so a local binding set
+  ;; here survives the `kill-all-local-variables' that happens while the mode
+  ;; is initialized.  Set it in that hidden buffer only: its major-mode hooks
+  ;; (including `corfu-mode' from `prog-mode-hook') stay unrun, and
+  ;; `bash-ts-mode' does not redirect to `sh-mode' when the guessed shell is
+  ;; not bash/sh.  The variable's default value is never touched.
   ;; Map generic `conf' blocks to `conf-unix' because `conf-mode' skips its
   ;; auto-dispatch when `delay-mode-hooks' is non-nil.
   (add-to-list 'org-src-lang-modes '("conf" . conf-unix))
+  (defun +org-src--fontification-buffer (lang)
+    "Return the hidden fontification buffer org-src uses for LANG, or nil."
+    (when-let* ((get-mode (cond ((fboundp 'org-src-get-lang-mode-if-bound)
+                                 #'org-src-get-lang-mode-if-bound)
+                                ((fboundp 'org-src-get-lang-mode)
+                                 #'org-src-get-lang-mode)))
+                (lang-mode (funcall get-mode lang))
+                ((symbolp lang-mode)))
+      (get-buffer-create (format " *org-src-fontification:%s*" lang-mode))))
   (defun +org-src-fontify-delay-mode-hooks-a (fn lang start end)
-    "Fontify LANG between START and END with `delay-mode-hooks' defaulted to t."
-    (let ((old (default-value 'delay-mode-hooks)))
-      (unwind-protect
-          (progn
-            (setq-default delay-mode-hooks t)
-            (funcall fn lang start end))
-        (setq-default delay-mode-hooks old))))
+    "Fontify LANG between START and END with mode hooks delayed in the hidden buffer.
+Set `delay-mode-hooks' locally in the hidden fontification buffer for the
+duration of the call, then restore that buffer's previous local state (the
+old value, or the absence of a local binding)."
+    (let ((hidden (+org-src--fontification-buffer lang)))
+      (if (not hidden)
+          (funcall fn lang start end)
+        (let (old-value old-local)
+          (with-current-buffer hidden
+            (setq old-local (local-variable-p 'delay-mode-hooks))
+            (setq old-value (and old-local delay-mode-hooks))
+            (make-local-variable 'delay-mode-hooks)
+            (setq delay-mode-hooks t))
+          (unwind-protect
+              (funcall fn lang start end)
+            (when (buffer-live-p hidden)
+              (with-current-buffer hidden
+                (if old-local
+                    (setq delay-mode-hooks old-value)
+                  (kill-local-variable 'delay-mode-hooks)))))))))
   (advice-add 'org-src-font-lock-fontify-block :around #'+org-src-fontify-delay-mode-hooks-a)
 
   ;; Give custom blocks such as #+begin_question the usual block face,
@@ -9535,10 +9511,12 @@ C/C++/ObjC 写的隐藏 Helper 里本地完成、零 Python 依赖，只有可�
 backend 是三处约束的合成：~gptel-make-openai~ 指向本机 Magpie 网关（~127.0.0.1:3425~，~http~）——
 host 不是 ~api.openai.com~ 所以走 =/v1/chat/completions=；~:stream t~ 必须显式给，否则不流式；
 ~:models~ 里没列出的模型会被丢掉。用 ~setq-default~ 是因为 ~gptel-backend~ 是 buffer-local。
-模型 id 不在本文件里定：~+gptel-magpie-store~ 是本机 Magpie（一个 WebKit 应用）的
-~localstorage.sqlite3~ 路径，~+gptel-magpie-model~ 先确认数据库与 ~sqlite3~ 存在，再用
-~call-process~（丢弃 stderr 并检查退出码为 0）读出十六进制值并在纯 Elisp 里按 ~utf-16-le~ 解码，
-读不到或出错时干净退回 ~gptel-model~（不再经由 shell 管道，避免 stderr 被当成模型名 ~intern~）。
+模型 id 不在本文件里定：~+gptel-magpie-store~ 用通配符定位本机 Magpie（一个 WebKit 应用）最新的
+~localstorage.sqlite3~（WebKit 重建容器时会换掉路径里的 hash）。~+gptel-magpie-model~ 把
+~(文件 mtime 取用时间 模型 id)~ 一起缓存 30 秒：TTL 内直接复用，连目录通配与 ~sqlite3~ 都不跑；TTL
+过期后才重新定位文件，只有「文件或 mtime 变了」才真正 ~call-process~ 读一次（读时丢弃 stderr 并检查
+退出码为 0，在纯 Elisp 里按 ~utf-16-le~ 解码），否则只刷新取用时间。读不到或出错时干净退回
+~gptel-model~（不再经由 shell 管道，避免 stderr 被当成模型名 ~intern~）。
 =auto/deepseek-flash= 不是 picker 的选择，而是 WorkBuddy 自己的 model id（gptel 不跟随 picker）。
 两个都定义在 ~:init~ 而不是 ~:config~：下一个包的配置要读它们，而那时 ~gptel~ 可能还没加载。
 
@@ -9559,43 +9537,93 @@ host 不是 ~api.openai.com~ 所以走 =/v1/chat/completions=；~:stream t~ 必�
   ;; `auto' is not that choice: it is WorkBuddy's own model id and
   ;; always resolves there.  Defined in :init so agent-shell can read
   ;; it without loading gptel.  gptel does not follow the picker.
-  (defvar +gptel-magpie-store
+  ;; WebKit rebuilds the container hash whenever it recreates the app's
+  ;; website data, so locate the store by wildcard instead of hardcoding a
+  ;; hash; (FILE . MTIME) is reused for 30 seconds so repeated model lookups
+  ;; neither crawl WebKit's tree nor fork `sqlite3'.
+  (defconst +gptel-magpie-store-pattern
     (expand-file-name
      (concat "Library/WebKit/com.yetone.magpie/WebsiteData/Default/"
-             "W7EjdJuyWhjGnN4UoO9On1R3uVoFOb07LV8R479DUDo/"
-             "W7EjdJuyWhjGnN4UoO9On1R3uVoFOb07LV8R479DUDo/"
-             "LocalStorage/localstorage.sqlite3")
+             "*/*/LocalStorage/localstorage.sqlite3")
      "~"))
+
+  (defvar +gptel-magpie-store-cache-ttl 30
+    "Seconds to keep the resolved Magpie store path, mtime and model id.")
+
+  (defvar +gptel-magpie-model--cache nil
+    "List (FILE MTIME CACHED-AT MODEL) cached by `+gptel-magpie-model'.")
+
+  (defun +gptel-magpie-store ()
+    "Return the newest Magpie store as (FILE . MTIME), or nil.
+Wildcards tolerate WebKit rebuilding the container hash; the model cache
+calls this only when it is empty or expired."
+    (let ((newest
+           (car (sort (file-expand-wildcards +gptel-magpie-store-pattern t)
+                      (lambda (a b)
+                        (time-less-p
+                         (file-attribute-modification-time (file-attributes b))
+                         (file-attribute-modification-time (file-attributes a))))))))
+      (when newest
+        (cons newest
+              (file-attribute-modification-time (file-attributes newest))))))
+
+  (defun +gptel-magpie--read-model (store)
+    "Read the model id from the sqlite STORE, or nil when unreadable."
+    (when (and store
+               (file-exists-p store)
+               (executable-find "sqlite3"))
+      (with-temp-buffer
+        (when (eql 0 (call-process
+                      "sqlite3" nil (list (current-buffer) nil) nil
+                      "-readonly" store
+                      "select hex(value) from ItemTable where key='magpie.model'"))
+          (let* ((hex (string-trim (buffer-string)))
+                 (len (length hex)))
+            (when (and (> len 0)
+                       (zerop (% len 4))
+                       (string-match-p "\\`[0-9A-Fa-f]+\\'" hex))
+              (let ((bytes nil)
+                    (i 0))
+                (while (< i len)
+                  (push (string-to-number (substring hex i (+ i 2)) 16) bytes)
+                  (setq i (+ i 2)))
+                (string-trim
+                 (decode-coding-string
+                  (apply #'unibyte-string (nreverse bytes))
+                  'utf-16-le)))))))))
 
   (defun +gptel-magpie-model ()
     "Return the model currently chosen in Magpie's gateway picker.
-WebKit stores the value as a UTF-16LE blob.  Fall back to whatever
-`gptel-model' already is when the store cannot be read."
-    (let ((chosen
-           (when (and (file-exists-p +gptel-magpie-store)
-                      (executable-find "sqlite3"))
-             (with-temp-buffer
-               (when (eql 0 (call-process
-                             "sqlite3" nil (list (current-buffer) nil) nil
-                             "-readonly" +gptel-magpie-store
-                             "select hex(value) from ItemTable where key='magpie.model'"))
-                 (let* ((hex (string-trim (buffer-string)))
-                        (len (length hex)))
-                   (when (and (> len 0)
-                              (zerop (% len 4))
-                              (string-match-p "\\`[0-9A-Fa-f]+\\'" hex))
-                     (let ((bytes nil)
-                           (i 0))
-                       (while (< i len)
-                         (push (string-to-number (substring hex i (+ i 2)) 16) bytes)
-                         (setq i (+ i 2)))
-                       (string-trim
-                        (decode-coding-string
-                         (apply #'unibyte-string (nreverse bytes))
-                         'utf-16-le))))))))))
-      (if (or (null chosen) (string-empty-p chosen))
-          gptel-model
-        (intern chosen))))
+WebKit stores the value as a UTF-16LE blob.  The result is cached with the
+store's path and mtime for `+gptel-magpie-store-cache-ttl' seconds: within
+the TTL neither the filesystem lookup nor `sqlite3' runs, and after it only
+a changed (file . mtime) triggers another read.  Fall back to `gptel-model'
+when the store cannot be read."
+    (let* ((cache +gptel-magpie-model--cache)
+           (now (float-time))
+           (fresh (and cache
+                       (<= (- now (nth 2 cache))
+                           +gptel-magpie-store-cache-ttl))))
+      (if fresh
+          ;; Within the TTL: reuse both the path and the model id.
+          (or (nth 3 cache) gptel-model)
+        (let ((store (+gptel-magpie-store)))
+          (cond
+           ((null store)
+            gptel-model)
+           ;; Same file and mtime: keep the model, only refresh the clock.
+           ((and cache
+                 (equal (car store) (nth 0 cache))
+                 (equal (cdr store) (nth 1 cache)))
+            (setf (nth 2 cache) now)
+            (or (nth 3 cache) gptel-model))
+           ;; New or rewritten store: read it once and refresh the cache.
+           (t
+            (let ((model (+gptel-magpie--read-model (car store))))
+              (setq +gptel-magpie-model--cache
+                    (list (car store) (cdr store) now model))
+              (or model gptel-model))))))))
+
   :config
   ;; A host other than api.openai.com uses /v1/chat/completions.
   ;; Streaming is ignored unless the backend sets :stream, and a model

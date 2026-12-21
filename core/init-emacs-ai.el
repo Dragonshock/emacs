@@ -10,43 +10,93 @@
   ;; `auto' is not that choice: it is WorkBuddy's own model id and
   ;; always resolves there.  Defined in :init so agent-shell can read
   ;; it without loading gptel.  gptel does not follow the picker.
-  (defvar +gptel-magpie-store
+  ;; WebKit rebuilds the container hash whenever it recreates the app's
+  ;; website data, so locate the store by wildcard instead of hardcoding a
+  ;; hash; (FILE . MTIME) is reused for 30 seconds so repeated model lookups
+  ;; neither crawl WebKit's tree nor fork `sqlite3'.
+  (defconst +gptel-magpie-store-pattern
     (expand-file-name
      (concat "Library/WebKit/com.yetone.magpie/WebsiteData/Default/"
-             "W7EjdJuyWhjGnN4UoO9On1R3uVoFOb07LV8R479DUDo/"
-             "W7EjdJuyWhjGnN4UoO9On1R3uVoFOb07LV8R479DUDo/"
-             "LocalStorage/localstorage.sqlite3")
+             "*/*/LocalStorage/localstorage.sqlite3")
      "~"))
+
+  (defvar +gptel-magpie-store-cache-ttl 30
+    "Seconds to keep the resolved Magpie store path, mtime and model id.")
+
+  (defvar +gptel-magpie-model--cache nil
+    "List (FILE MTIME CACHED-AT MODEL) cached by `+gptel-magpie-model'.")
+
+  (defun +gptel-magpie-store ()
+    "Return the newest Magpie store as (FILE . MTIME), or nil.
+Wildcards tolerate WebKit rebuilding the container hash; the model cache
+calls this only when it is empty or expired."
+    (let ((newest
+           (car (sort (file-expand-wildcards +gptel-magpie-store-pattern t)
+                      (lambda (a b)
+                        (time-less-p
+                         (file-attribute-modification-time (file-attributes b))
+                         (file-attribute-modification-time (file-attributes a))))))))
+      (when newest
+        (cons newest
+              (file-attribute-modification-time (file-attributes newest))))))
+
+  (defun +gptel-magpie--read-model (store)
+    "Read the model id from the sqlite STORE, or nil when unreadable."
+    (when (and store
+               (file-exists-p store)
+               (executable-find "sqlite3"))
+      (with-temp-buffer
+        (when (eql 0 (call-process
+                      "sqlite3" nil (list (current-buffer) nil) nil
+                      "-readonly" store
+                      "select hex(value) from ItemTable where key='magpie.model'"))
+          (let* ((hex (string-trim (buffer-string)))
+                 (len (length hex)))
+            (when (and (> len 0)
+                       (zerop (% len 4))
+                       (string-match-p "\\`[0-9A-Fa-f]+\\'" hex))
+              (let ((bytes nil)
+                    (i 0))
+                (while (< i len)
+                  (push (string-to-number (substring hex i (+ i 2)) 16) bytes)
+                  (setq i (+ i 2)))
+                (string-trim
+                 (decode-coding-string
+                  (apply #'unibyte-string (nreverse bytes))
+                  'utf-16-le)))))))))
 
   (defun +gptel-magpie-model ()
     "Return the model currently chosen in Magpie's gateway picker.
-WebKit stores the value as a UTF-16LE blob.  Fall back to whatever
-`gptel-model' already is when the store cannot be read."
-    (let ((chosen
-           (when (and (file-exists-p +gptel-magpie-store)
-                      (executable-find "sqlite3"))
-             (with-temp-buffer
-               (when (eql 0 (call-process
-                             "sqlite3" nil (list (current-buffer) nil) nil
-                             "-readonly" +gptel-magpie-store
-                             "select hex(value) from ItemTable where key='magpie.model'"))
-                 (let* ((hex (string-trim (buffer-string)))
-                        (len (length hex)))
-                   (when (and (> len 0)
-                              (zerop (% len 4))
-                              (string-match-p "\\`[0-9A-Fa-f]+\\'" hex))
-                     (let ((bytes nil)
-                           (i 0))
-                       (while (< i len)
-                         (push (string-to-number (substring hex i (+ i 2)) 16) bytes)
-                         (setq i (+ i 2)))
-                       (string-trim
-                        (decode-coding-string
-                         (apply #'unibyte-string (nreverse bytes))
-                         'utf-16-le))))))))))
-      (if (or (null chosen) (string-empty-p chosen))
-          gptel-model
-        (intern chosen))))
+WebKit stores the value as a UTF-16LE blob.  The result is cached with the
+store's path and mtime for `+gptel-magpie-store-cache-ttl' seconds: within
+the TTL neither the filesystem lookup nor `sqlite3' runs, and after it only
+a changed (file . mtime) triggers another read.  Fall back to `gptel-model'
+when the store cannot be read."
+    (let* ((cache +gptel-magpie-model--cache)
+           (now (float-time))
+           (fresh (and cache
+                       (<= (- now (nth 2 cache))
+                           +gptel-magpie-store-cache-ttl))))
+      (if fresh
+          ;; Within the TTL: reuse both the path and the model id.
+          (or (nth 3 cache) gptel-model)
+        (let ((store (+gptel-magpie-store)))
+          (cond
+           ((null store)
+            gptel-model)
+           ;; Same file and mtime: keep the model, only refresh the clock.
+           ((and cache
+                 (equal (car store) (nth 0 cache))
+                 (equal (cdr store) (nth 1 cache)))
+            (setf (nth 2 cache) now)
+            (or (nth 3 cache) gptel-model))
+           ;; New or rewritten store: read it once and refresh the cache.
+           (t
+            (let ((model (+gptel-magpie--read-model (car store))))
+              (setq +gptel-magpie-model--cache
+                    (list (car store) (cdr store) now model))
+              (or model gptel-model))))))))
+
   :config
   ;; A host other than api.openai.com uses /v1/chat/completions.
   ;; Streaming is ignored unless the backend sets :stream, and a model

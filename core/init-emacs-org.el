@@ -137,23 +137,47 @@ seconds to avoid repeated synchronous stat() calls during font-lock."
   (keymap-set org-src-mode-map "C-c C-c" #'org-edit-src-exit)
 
   ;; Fontifying source blocks runs the block's major mode in a hidden, reused
-  ;; " *org-src-fontification:<mode>*" buffer.  The `delay-mode-hooks' macro
-  ;; only binds the variable buffer-locally, which does not survive the buffer
-  ;; switch inside `org-src-font-lock-fontify-block'.  Binding its default value
-  ;; suppresses all major-mode and `after-change-major-mode-hook' minor modes
-  ;; (Flymake, Flyspell, Envrc, Symbol-Overlay, Corfu, etc.) and prevents
-  ;; `bash-ts-mode' from redirecting to `sh-mode' on every `sh' block under zsh.
+  ;; " *org-src-fontification:<mode>*" buffer.  `delay-mode-hooks' is
+  ;; buffer-local and `permanent-local' (verified on Emacs 31.1:
+  ;; (get 'delay-mode-hooks 'permanent-local) => t), so a local binding set
+  ;; here survives the `kill-all-local-variables' that happens while the mode
+  ;; is initialized.  Set it in that hidden buffer only: its major-mode hooks
+  ;; (including `corfu-mode' from `prog-mode-hook') stay unrun, and
+  ;; `bash-ts-mode' does not redirect to `sh-mode' when the guessed shell is
+  ;; not bash/sh.  The variable's default value is never touched.
   ;; Map generic `conf' blocks to `conf-unix' because `conf-mode' skips its
   ;; auto-dispatch when `delay-mode-hooks' is non-nil.
   (add-to-list 'org-src-lang-modes '("conf" . conf-unix))
+  (defun +org-src--fontification-buffer (lang)
+    "Return the hidden fontification buffer org-src uses for LANG, or nil."
+    (when-let* ((get-mode (cond ((fboundp 'org-src-get-lang-mode-if-bound)
+                                 #'org-src-get-lang-mode-if-bound)
+                                ((fboundp 'org-src-get-lang-mode)
+                                 #'org-src-get-lang-mode)))
+                (lang-mode (funcall get-mode lang))
+                ((symbolp lang-mode)))
+      (get-buffer-create (format " *org-src-fontification:%s*" lang-mode))))
   (defun +org-src-fontify-delay-mode-hooks-a (fn lang start end)
-    "Fontify LANG between START and END with `delay-mode-hooks' defaulted to t."
-    (let ((old (default-value 'delay-mode-hooks)))
-      (unwind-protect
-          (progn
-            (setq-default delay-mode-hooks t)
-            (funcall fn lang start end))
-        (setq-default delay-mode-hooks old))))
+    "Fontify LANG between START and END with mode hooks delayed in the hidden buffer.
+Set `delay-mode-hooks' locally in the hidden fontification buffer for the
+duration of the call, then restore that buffer's previous local state (the
+old value, or the absence of a local binding)."
+    (let ((hidden (+org-src--fontification-buffer lang)))
+      (if (not hidden)
+          (funcall fn lang start end)
+        (let (old-value old-local)
+          (with-current-buffer hidden
+            (setq old-local (local-variable-p 'delay-mode-hooks))
+            (setq old-value (and old-local delay-mode-hooks))
+            (make-local-variable 'delay-mode-hooks)
+            (setq delay-mode-hooks t))
+          (unwind-protect
+              (funcall fn lang start end)
+            (when (buffer-live-p hidden)
+              (with-current-buffer hidden
+                (if old-local
+                    (setq delay-mode-hooks old-value)
+                  (kill-local-variable 'delay-mode-hooks)))))))))
   (advice-add 'org-src-font-lock-fontify-block :around #'+org-src-fontify-delay-mode-hooks-a)
 
   ;; Give custom blocks such as #+begin_question the usual block face,
