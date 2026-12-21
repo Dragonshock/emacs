@@ -141,7 +141,7 @@
   :config
   (setq eldoc-echo-area-prefer-doc-buffer t
         eldoc-echo-area-use-multiline-p nil)
-  (+setopt! eldoc-help-at-pt t))
+  (setopt eldoc-help-at-pt t))
 
 ;; [help]
 (use-package help

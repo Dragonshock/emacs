@@ -63,7 +63,7 @@
                     ("^\\\\begin{[^}]+}" "^\\\\end{[^}]+}")))
       (add-to-list 'ispell-skip-region-alist pair)))
 
-  (+setopt! ispell-program-name "aspell")
+  (setopt ispell-program-name "aspell")
   (setq ispell-dictionary "en_US"
         ispell-personal-dictionary (no-littering-expand-var-file-name "ispell/.pws"))
   (make-directory (file-name-directory ispell-personal-dictionary) t))
@@ -94,7 +94,7 @@
     (interactive)
     (flyspell-goto-next-error t))
 
-  (+setopt! flyspell-use-meta-tab nil)
+  (setopt flyspell-use-meta-tab nil)
   (setq flyspell-issue-message-flag nil
         flyspell-issue-welcome-flag nil
         flyspell-delay-use-timer t))
@@ -120,7 +120,7 @@
         ediff-split-window-function 'split-window-horizontally
         ediff-merge-split-window-function 'split-window-horizontally)
   ;; turn off whitespace checking
-  (+setopt! ediff-diff-options "-w"))
+  (setopt ediff-diff-options "-w"))
 
 ;; [line-movement] Built-in DWIM C-a / C-e (replaces mwim)
 (defun +beginning-of-line-dwim (&optional arg)
@@ -278,7 +278,7 @@
   ;; today.  Follow up when upstream fixes the inconsistency.
   :hook (substitute-post-replace . substitute-report-operation)
   :config
-  (+setopt! substitute-highlight t)
+  (setopt substitute-highlight t)
   (setq substitute-fixed-letter-case nil))
 
 ;; [goto-chg] Jump to the last change

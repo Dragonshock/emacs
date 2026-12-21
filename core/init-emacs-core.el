@@ -110,7 +110,7 @@
   (remove-hook 'text-mode-hook #'+enable-word-wrap-by-category-h)
   (remove-hook 'prog-mode-hook #'+enable-word-wrap-by-category-h)
   (remove-hook 'find-file-hook #'+enable-word-wrap-by-category-h)
-  (+setopt! word-wrap-by-category t))
+  (setopt word-wrap-by-category t))
 (add-hook 'text-mode-hook #'+enable-word-wrap-by-category-h)
 (add-hook 'prog-mode-hook #'+enable-word-wrap-by-category-h)
 (add-hook 'find-file-hook #'+enable-word-wrap-by-category-h)
@@ -157,7 +157,7 @@
   (add-hook 'save-place-mode-hook
             (defun +save-place-set-autosave-interval-h ()
               (when save-place-mode
-                (+setopt! save-place-autosave-interval 1000))))
+                (setopt save-place-autosave-interval 1000))))
 
   ;; Avoid autoloading TRAMP when normalizing saved remote paths, while keeping
   ;; other file name handlers active.
@@ -183,12 +183,12 @@
   :config
   ;; Set `recentf-auto-cleanup' before `recentf-mode' executes its body so
   ;; startup cleanup is actually skipped; `recentf-autosave-interval' needs
-  ;; `+setopt!' after the mode activates to arm its timer.
+  ;; `setopt' after the mode activates to arm its timer.
   (setq recentf-auto-cleanup 'never)
   (add-hook 'recentf-mode-hook
             (defun +recentf-set-autosave-options-h ()
               (when recentf-mode
-                (+setopt! recentf-autosave-interval 1000))))
+                (setopt recentf-autosave-interval 1000))))
   (setq recentf-max-saved-items 200
         recentf-exclude (list "/\\.cache/" "/\\.cask/" "/url/" "COMMIT_EDITMSG\\'" "/bookmarks\\'"
                               "/\\.?ido\\.last\\'" "\\.revive\\'" "/G?TAGS\\'" "/\\.elfeed/"
@@ -223,7 +223,7 @@
   (add-hook 'savehist-mode-hook
             (defun +savehist-set-autosave-interval-h ()
               (when savehist-mode
-                (+setopt! savehist-autosave-interval 1000))))
+                (setopt savehist-autosave-interval 1000))))
 
   (defadvice! +savehist-clean-values-a (save &rest args)
     :around #'savehist-save
@@ -291,7 +291,7 @@
 ;; [glyphless-display] Suppress zero-width format/variation characters on TTY.
 ;; `glyphless-char-display-control' is built-in; do NOT hook `glyphless-display-mode'
 ;; (a buffer-local mode that forces acronym boxes like "VS16"/"ZWJ").
-(+setopt! glyphless-char-display-control
+(setopt glyphless-char-display-control
         '((format-control . zero-width)
           (variation-selectors . zero-width)
           (no-font . hex-code)))

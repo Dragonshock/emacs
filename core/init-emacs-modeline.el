@@ -44,7 +44,7 @@
         tab-bar-new-tab-choice "*scratch*"
         tab-bar-tab-name-truncated-max 20
         tab-bar-auto-width nil)
-  (+setopt! tab-bar-close-button-show nil
+  (setopt tab-bar-close-button-show nil
             tab-bar-tab-hints t
             tab-bar-show 1
             tab-bar-select-tab-modifiers '(meta))
@@ -59,7 +59,7 @@
   (defvar +tab-bar-telega-indicator-cache nil)
   (defvar +tab-bar-org-agenda-indicator-cache nil)
 
-  (+setopt! tab-bar-format '((lambda () +tab-bar-org-agenda-indicator-cache)
+  (setopt tab-bar-format '((lambda () +tab-bar-org-agenda-indicator-cache)
                              (lambda () +tab-bar-telega-indicator-cache)
                              tab-bar-format-tabs))
 

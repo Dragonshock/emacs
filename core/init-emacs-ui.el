@@ -16,7 +16,7 @@
 (blink-cursor-mode -1)
 
 ;; [Line & column numbers] relative line numbers in code buffers only
-(+setopt! display-line-numbers-type 'relative)
+(setopt display-line-numbers-type 'relative)
 (add-hook 'prog-mode-hook #'display-line-numbers-mode)
 (add-hook 'conf-mode-hook #'display-line-numbers-mode)
 (column-number-mode 1)
@@ -84,9 +84,9 @@
 (use-package mb-depth
   :hook (after-init . minibuffer-depth-indicate-mode))
 ;; Keep the cursor out of the read-only portions of the minibuffer.
-;; `+setopt!' triggers `minibuffer-prompt-properties--setter', which installs
-;; `cursor-intangible-mode' on `minibuffer-setup-hook' without loading `cus-edit'.
-(+setopt! minibuffer-prompt-properties '(read-only t
+;; `setopt' triggers `minibuffer-prompt-properties--setter', which installs
+;; `cursor-intangible-mode' on `minibuffer-setup-hook'.
+(setopt minibuffer-prompt-properties '(read-only t
                                          cursor-intangible t
                                          face minibuffer-prompt))
 ;; Allow emacs to query passphrase through minibuffer
@@ -156,7 +156,7 @@
       (setq +default-fontset-configured-p t))))
 
 ;; Smooth Scroll (less "jumpy" than defaults)
-(+setopt! mouse-wheel-scroll-amount '(2 ((shift) . hscroll)))
+(setopt mouse-wheel-scroll-amount '(2 ((shift) . hscroll)))
 (setq mouse-wheel-scroll-amount-horizontal 1
       mouse-wheel-progressive-speed nil)
 

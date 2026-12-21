@@ -76,11 +76,11 @@
 (use-package treesit
   :when (treesit-available-p)
   :init
-  ;; Avoid eager `(require 'treesit)' during startup: in Emacs 31.1,
-  ;; `treesit-major-mode-remap-alist' is already preloaded (26 entries), so we
-  ;; can install all mode remappings immediately (including for files passed on
-  ;; the CLI) without mapping `treesit.eln'.
-  (+setopt! treesit-enabled-modes t
+  ;; Native `setopt' loads `treesit' (via `custom-load-symbol') to reach the
+  ;; defcustom's `:set' handler.  In Emacs 31.1 `treesit-major-mode-remap-alist'
+  ;; is already available, so install all remappings immediately (including for
+  ;; files passed on the CLI).
+  (setopt treesit-enabled-modes t
             treesit-auto-install-grammar 'always)
   (when (boundp 'treesit-major-mode-remap-alist)
     (dolist (m treesit-major-mode-remap-alist)
@@ -88,7 +88,7 @@
   :config
   ;; Re-run via `treesit-enabled-modes' `:set' handler once `treesit' actually
   ;; loads so any dynamically registered remappings are picked up too.
-  (+setopt! treesit-enabled-modes t
+  (setopt treesit-enabled-modes t
             treesit-auto-install-grammar 'always))
 
 (provide 'init-emacs-langs)

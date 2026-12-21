@@ -44,7 +44,7 @@
          (org-mode . (lambda () (setq-local dabbrev-abbrev-skip-leading-regexp "[=*]"))))
   :config
   ;; Keep generated LaTeX previews in org-persist's cache.
-  (+setopt! org-latex-preview-cache 'persist)
+  (setopt org-latex-preview-cache 'persist)
   (setq
    ;; Recognize a), A), a., and A. as list markers.
    org-list-allow-alphabetical t

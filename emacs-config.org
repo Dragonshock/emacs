@@ -243,7 +243,8 @@ prot 的 =early-init.el= 长在多桌面环境（bspwm/i3/GNOME）与两种 Emac
 ~auto-mode-case-fold~ 关掉，省掉每个文件名的两次大小写匹配。~command-line-x-option-alist~ 在
 非 X11/pgtk frame 下清空——macOS 上不需要解析 X11 的选项表。ns 选项表则不再反向清空
 （2026-11-27 macOS-only 简化后，那条分支永远不会执行，已删除）。
-（启动期避免加载 ~cus-edit~ 由 ~init-emacs-util~ 的 ~+setopt!~ 宏负责；此前此处针对
+（自定义选项统一用 Emacs 31.1 原生 ~setopt~ 设置：它经 =cus-edit.el= autoload，首次展开会把
+Custom UI 拉进启动路径；本配置常驻 server、启动一次长期复用，这点开销无感。此前此处针对
 ~setopt--set~ 的 ~early-init~ advice 因 ~setopt--set~ 尚未加载而为死代码，已移除。）
 
 #+begin_src emacs-lisp :tangle early-init.el
@@ -628,27 +629,6 @@ DOCSTRING and BODY are as in `defun'.
        (dolist (targets (list ,@(nreverse where-alist)))
          (dolist (target (cdr targets))
            (advice-add target (car targets) #',symbol))))))
-#+end_src
-
-*** The =init-emacs-util.el= section for ~+setopt!~
-
-内置 ~setopt~ 是来自 =cus-edit.el= 的 autoload 宏：启动路径上第一次展开它就会把 ~cus-edit~、
-~wid-edit~、~icons~、~cus-load~、~cus-start~、~pp~ 一并拉进来（实测约 21 ms）。但启动期已加载库
-的 ~defcustom~ 其 ~custom-set~ 属性早已挂在符号上，~+setopt!~ 直接调用符号的 ~custom-set~ 回调
-（缺省退回 ~set-default~），既保留完整的 ~:set~ 语义（如 ~word-wrap-by-category~ 加载 ~kinsoku~、
-~treesit-enabled-modes~ 填充 ~major-mode-remap-alist~），又避免把整个 Custom UI 拉进启动路径。
-
-#+begin_src emacs-lisp :tangle core/init-emacs-util.el :mkdirp yes
-(defmacro +setopt! (&rest pairs)
-  "Set custom variables PAIRS via their `:set' handler without loading `cus-edit'."
-  (let (forms)
-    (while pairs
-      (let ((var (pop pairs))
-            (val (pop pairs)))
-        (push `(funcall (or (get ',var 'custom-set) #'set-default)
-                        ',var ,val)
-              forms)))
-    `(progn ,@(nreverse forms))))
 #+end_src
 
 *** The =init-emacs-util.el= section for ~+unfill-region~ and ~+enable-conservative-scrolling~
@@ -1050,7 +1030,7 @@ auto-save、elpa、ispell 个人词典、tramp-rpc 与 ghostel 的缓存目录�
   (remove-hook 'text-mode-hook #'+enable-word-wrap-by-category-h)
   (remove-hook 'prog-mode-hook #'+enable-word-wrap-by-category-h)
   (remove-hook 'find-file-hook #'+enable-word-wrap-by-category-h)
-  (+setopt! word-wrap-by-category t))
+  (setopt word-wrap-by-category t))
 (add-hook 'text-mode-hook #'+enable-word-wrap-by-category-h)
 (add-hook 'prog-mode-hook #'+enable-word-wrap-by-category-h)
 (add-hook 'find-file-hook #'+enable-word-wrap-by-category-h)
@@ -1138,7 +1118,7 @@ advice 在规范化保存路径时摘掉 TRAMP 的 autoload handler，免得为�
   (add-hook 'save-place-mode-hook
             (defun +save-place-set-autosave-interval-h ()
               (when save-place-mode
-                (+setopt! save-place-autosave-interval 1000))))
+                (setopt save-place-autosave-interval 1000))))
 
   ;; Avoid autoloading TRAMP when normalizing saved remote paths, while keeping
   ;; other file name handlers active.
@@ -1180,12 +1160,12 @@ File 菜单里的子项、以及列出成 buffer 的 ~recentf-open-files~（这�
   :config
   ;; Set `recentf-auto-cleanup' before `recentf-mode' executes its body so
   ;; startup cleanup is actually skipped; `recentf-autosave-interval' needs
-  ;; `+setopt!' after the mode activates to arm its timer.
+  ;; `setopt' after the mode activates to arm its timer.
   (setq recentf-auto-cleanup 'never)
   (add-hook 'recentf-mode-hook
             (defun +recentf-set-autosave-options-h ()
               (when recentf-mode
-                (+setopt! recentf-autosave-interval 1000))))
+                (setopt recentf-autosave-interval 1000))))
   (setq recentf-max-saved-items 200
         recentf-exclude (list "/\\.cache/" "/\\.cask/" "/url/" "COMMIT_EDITMSG\\'" "/bookmarks\\'"
                               "/\\.?ido\\.last\\'" "\\.revive\\'" "/G?TAGS\\'" "/\\.elfeed/"
@@ -1237,7 +1217,7 @@ kill-ring 里带属性的字符串会显著撑大历史文件。
   (add-hook 'savehist-mode-hook
             (defun +savehist-set-autosave-interval-h ()
               (when savehist-mode
-                (+setopt! savehist-autosave-interval 1000))))
+                (setopt savehist-autosave-interval 1000))))
 
   (defadvice! +savehist-clean-values-a (save &rest args)
     :around #'savehist-save
@@ -1390,7 +1370,7 @@ buffer-local 的 ~hl-line-mode~，所以下面同时 advice ~global-hl-line-high
 ;; [glyphless-display] Suppress zero-width format/variation characters on TTY.
 ;; `glyphless-char-display-control' is built-in; do NOT hook `glyphless-display-mode'
 ;; (a buffer-local mode that forces acronym boxes like "VS16"/"ZWJ").
-(+setopt! glyphless-char-display-control
+(setopt glyphless-char-display-control
         '((format-control . zero-width)
           (variation-selectors . zero-width)
           (no-font . hex-code)))
@@ -3010,7 +2990,7 @@ buffer 永久跳过」语义带来的 15 个 hook。
 
 #+begin_src emacs-lisp :tangle core/init-emacs-ui.el :mkdirp yes
 ;; [Line & column numbers] relative line numbers in code buffers only
-(+setopt! display-line-numbers-type 'relative)
+(setopt display-line-numbers-type 'relative)
 (add-hook 'prog-mode-hook #'display-line-numbers-mode)
 (add-hook 'conf-mode-hook #'display-line-numbers-mode)
 (column-number-mode 1)
@@ -3121,9 +3101,9 @@ docstring 明说只有在 ~enable-recursive-minibuffers~ 非 nil 时才有用，
 (use-package mb-depth
   :hook (after-init . minibuffer-depth-indicate-mode))
 ;; Keep the cursor out of the read-only portions of the minibuffer.
-;; `+setopt!' triggers `minibuffer-prompt-properties--setter', which installs
-;; `cursor-intangible-mode' on `minibuffer-setup-hook' without loading `cus-edit'.
-(+setopt! minibuffer-prompt-properties '(read-only t
+;; `setopt' triggers `minibuffer-prompt-properties--setter', which installs
+;; `cursor-intangible-mode' on `minibuffer-setup-hook'.
+(setopt minibuffer-prompt-properties '(read-only t
                                          cursor-intangible t
                                          face minibuffer-prompt))
 ;; Allow emacs to query passphrase through minibuffer
@@ -3228,7 +3208,7 @@ Emacs，终端自己的 Shift+滚轮行为照旧由终端处理，这一项在�
 
 #+begin_src emacs-lisp :tangle core/init-emacs-ui.el :mkdirp yes
 ;; Smooth Scroll (less "jumpy" than defaults)
-(+setopt! mouse-wheel-scroll-amount '(2 ((shift) . hscroll)))
+(setopt mouse-wheel-scroll-amount '(2 ((shift) . hscroll)))
 (setq mouse-wheel-scroll-amount-horizontal 1
       mouse-wheel-progressive-speed nil)
 #+end_src
@@ -3548,7 +3528,7 @@ face，~hl-todo-require-punctuation t~ 则要求那个冒号必须存在，于�
         hl-todo-highlight-punctuation ":")
   ;; Use face symbols rather than single-theme hex strings so `hl-todo' and
   ;; `magit-todos' adapt per-frame across GUI (light) and TTY (dark).
-  (+setopt! hl-todo-keyword-faces
+  (setopt hl-todo-keyword-faces
           '(("TODO"       . +hl-todo-error-face)
             ("FIXME"      . +hl-todo-error-face)
             ("FAIL"       . +hl-todo-error-face)
@@ -3757,7 +3737,7 @@ telega 段另外收窄了成本：原实现每个未读事件都 ~(telega-chats-
         tab-bar-new-tab-choice "*scratch*"
         tab-bar-tab-name-truncated-max 20
         tab-bar-auto-width nil)
-  (+setopt! tab-bar-close-button-show nil
+  (setopt tab-bar-close-button-show nil
             tab-bar-tab-hints t
             tab-bar-show 1
             tab-bar-select-tab-modifiers '(meta))
@@ -3772,7 +3752,7 @@ telega 段另外收窄了成本：原实现每个未读事件都 ~(telega-chats-
   (defvar +tab-bar-telega-indicator-cache nil)
   (defvar +tab-bar-org-agenda-indicator-cache nil)
 
-  (+setopt! tab-bar-format '((lambda () +tab-bar-org-agenda-indicator-cache)
+  (setopt tab-bar-format '((lambda () +tab-bar-org-agenda-indicator-cache)
                              (lambda () +tab-bar-telega-indicator-cache)
                              tab-bar-format-tabs))
 
@@ -4841,7 +4821,7 @@ Markdown 是反引号代码、代码块、模板插值（~{{…}}~）与数学�
                     ("^\\\\begin{[^}]+}" "^\\\\end{[^}]+}")))
       (add-to-list 'ispell-skip-region-alist pair)))
 
-  (+setopt! ispell-program-name "aspell")
+  (setopt ispell-program-name "aspell")
   (setq ispell-dictionary "en_US"
         ispell-personal-dictionary (no-littering-expand-var-file-name "ispell/.pws"))
   (make-directory (file-name-directory ispell-personal-dictionary) t))
@@ -4895,7 +4875,7 @@ buffer 少两行提示，~flyspell-use-meta-tab nil~ 把 ~M-TAB~ 让给别处，
     (interactive)
     (flyspell-goto-next-error t))
 
-  (+setopt! flyspell-use-meta-tab nil)
+  (setopt flyspell-use-meta-tab nil)
   (setq flyspell-issue-message-flag nil
         flyspell-issue-welcome-flag nil
         flyspell-delay-use-timer t))
@@ -4941,7 +4921,7 @@ buffer 少两行提示，~flyspell-use-meta-tab nil~ 把 ~M-TAB~ 让给别处，
         ediff-split-window-function 'split-window-horizontally
         ediff-merge-split-window-function 'split-window-horizontally)
   ;; turn off whitespace checking
-  (+setopt! ediff-diff-options "-w"))
+  (setopt ediff-diff-options "-w"))
 #+end_src
 
 *** The =init-emacs-edit.el= section for ~C-a~ / ~C-e~ DWIM line movement
@@ -5300,7 +5280,7 @@ key"。这里显式补上 ~(autoload 'substitute-prefix-map "substitute" nil t '
   ;; today.  Follow up when upstream fixes the inconsistency.
   :hook (substitute-post-replace . substitute-report-operation)
   :config
-  (+setopt! substitute-highlight t)
+  (setopt substitute-highlight t)
   (setq substitute-fixed-letter-case nil))
 #+end_src
 
@@ -6108,7 +6088,7 @@ README：「Simple shim adapter to use the tempel templating library with eglot,
   :config
   (setq eldoc-echo-area-prefer-doc-buffer t
         eldoc-echo-area-use-multiline-p nil)
-  (+setopt! eldoc-help-at-pt t))
+  (setopt eldoc-help-at-pt t))
 #+end_src
 
 *** The =init-emacs-prog.el= section for ~help~
@@ -6482,11 +6462,11 @@ ts」，~treesit-auto-install-grammar 'always~ 是「缺语法时不问、直接
 tree-sitter 支持的构建静默跳过这一段。
 
 **2026-11-21 已修**：早先这里误用了 ~setq~，绕过了 Emacs 31.1 里 ~treesit-enabled-modes~ 的
-defcustom ~:set~ 函数，导致 ~major-mode-remap-alist~ 为空；换用 ~setopt~ 时还需在前面显式
-~(require 'treesit)~，因为 ~early-init.el~ 里的 ~setopt--set~ advice 会阻止启动期自动加载
-~treesit.el~。修复后，重启即填充 26 条 ~major-mode-remap-alist~ 映射（c/python/js/rust/toml
-等全部映射到内置 ts 版本），~treesit-auto-install-grammar 'always~ 首次打开缺 grammar 的语言时
-自动联网安装到 ~var/treesit/~；验证断言保存在 ~scripts/test-init-treesit.sh~。
+defcustom ~:set~ 函数，导致 ~major-mode-remap-alist~ 为空；改用 ~setopt~ 后（原生 ~setopt~ 经
+~custom-load-symbol~ 会加载 ~treesit~ 以取得它的 defcustom 与 ~:set~ 函数）重启即填充 26 条
+~major-mode-remap-alist~ 映射（c/python/js/rust/toml 等全部映射到内置 ts 版本），
+~treesit-auto-install-grammar 'always~ 首次打开缺 grammar 的语言时自动联网安装到 ~var/treesit/~；
+验证断言保存在 ~scripts/test-init-treesit.sh~。
 
 正因为 ~treesit-enabled-modes t~ 已由 Emacs 31 原生接管，本模块移除了三个外部 mode：
 - 外部 ~rust-mode~：Emacs 31 内置 ~auto-mode-alist~ 已将 ~\.rs\'~ 映射到 ~rust-ts-mode-maybe~，
@@ -6507,11 +6487,11 @@ defcustom ~:set~ 函数，导致 ~major-mode-remap-alist~ 为空；换用 ~setop
 (use-package treesit
   :when (treesit-available-p)
   :init
-  ;; Avoid eager `(require 'treesit)' during startup: in Emacs 31.1,
-  ;; `treesit-major-mode-remap-alist' is already preloaded (26 entries), so we
-  ;; can install all mode remappings immediately (including for files passed on
-  ;; the CLI) without mapping `treesit.eln'.
-  (+setopt! treesit-enabled-modes t
+  ;; Native `setopt' loads `treesit' (via `custom-load-symbol') to reach the
+  ;; defcustom's `:set' handler.  In Emacs 31.1 `treesit-major-mode-remap-alist'
+  ;; is already available, so install all remappings immediately (including for
+  ;; files passed on the CLI).
+  (setopt treesit-enabled-modes t
             treesit-auto-install-grammar 'always)
   (when (boundp 'treesit-major-mode-remap-alist)
     (dolist (m treesit-major-mode-remap-alist)
@@ -6519,7 +6499,7 @@ defcustom ~:set~ 函数，导致 ~major-mode-remap-alist~ 为空；换用 ~setop
   :config
   ;; Re-run via `treesit-enabled-modes' `:set' handler once `treesit' actually
   ;; loads so any dynamically registered remappings are picked up too.
-  (+setopt! treesit-enabled-modes t
+  (setopt treesit-enabled-modes t
             treesit-auto-install-grammar 'always))
 #+end_src
 
@@ -6900,7 +6880,7 @@ minor mode，同时不影响 ~font-lock-ensure~ 正常语法着色；并把 ~org
          (org-mode . (lambda () (setq-local dabbrev-abbrev-skip-leading-regexp "[=*]"))))
   :config
   ;; Keep generated LaTeX previews in org-persist's cache.
-  (+setopt! org-latex-preview-cache 'persist)
+  (setopt org-latex-preview-cache 'persist)
   (setq
    ;; Recognize a), A), a., and A. as list markers.
    org-list-allow-alphabetical t
@@ -8548,7 +8528,7 @@ Emacs default."
 (defun +mu4e-apply ()
   "Apply the local mu4e settings. Safe to call again after private.el changes."
   (require 'message)
-  (+setopt! mu4e-mu-binary (+mu4e-program "mu")
+  (setopt mu4e-mu-binary (+mu4e-program "mu")
           mu4e-get-mail-command (format "%s -a" (+mu4e-program "mbsync"))
           mu4e-update-interval 300
           mu4e-attachment-dir "~/Desktop"
